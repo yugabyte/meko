@@ -181,6 +181,13 @@ describe('sessions on Kiro (real session host + git, fake kiro-cli)', () => {
       claims: { claims: [], summary: 'LGTM', findings: [] },
       diff: { summary: 'LGTM', findings: [{ file: 'src/a.ts', line: 2, severity: 'blocker', comment: 'Off by one.', gotchas: [] }] },
     }));
+    // The round's write-up, its last step: one more turn, on the large tier's model.
+    writeFileSync(join(process.env.FAKE_KIRO_DIR!, 'review-writeups.json'), JSON.stringify({
+      r1w: {
+        change: { what: 'It adds f.', where: [{ file: 'src/a.ts', line: 1, does: 'The new function.' }] }, notes: '',
+        problems: [{ title: 'f is one off', happens: 'It returns n + 1.', fix: 'Return n.', unsure: '', findings: ['1:1'] }],
+      },
+    }));
     const p = await env.core.projects.create({ repoPath: env.repo, name: 'Demo', datapack: { mode: 'none' } });
     const s = await env.core.sessions.create(p.id, { name: 'Kiro task', prompt: 'hi', start: 'code', harness: 'kiro' });
     await waitFor(() => env.core.sessions.get(s.id).status, (st) => st === 'idle', 10000, 'the first turn to end');
@@ -200,19 +207,21 @@ describe('sessions on Kiro (real session host + git, fake kiro-cli)', () => {
     (env.core.reviews as unknown as { queued: Map<string, unknown> }).queued.clear();
     rmSync(fakeFile('review-hold'));
     const done = await waitFor(() => env.core.sessions.get(s.id).codeReview, (r) => r?.state === 'done' || r?.state === 'failed', 30000, 'the review to finish');
-    // The diff pass is still sent, though Kode had already asked again once: its finding is scored and kept.
+    // The diff pass is still sent, though Kode had already asked again once: its finding is scored, kept and written up.
     expect(done).toMatchObject({ state: 'done', counts: { blocker: 1, major: 0, minor: 0 } });
+    expect(env.core.reviews.detail(s.id).findings).toMatchObject([{ kept: true, title: 'f is one off' }]);
     // Each step in a turn of its own on its tier's model, and every report taken.
     const calls = lines(env, 'review-calls.jsonl') as { step: string; model: string; status: number }[];
     expect(calls.map((c) => [c.step, c.model, c.status])).toEqual([
       ['r1s1:dependents', 'claude-opus-4.5', 200], ['r1s1:history', 'claude-opus-4.5', 200], ['r1s1:claims', 'claude-opus-4.5', 200],
       ['r1s1:guide', 'claude-opus-4.5', 200], ['r1s1:diff', 'claude-haiku-4.5', 200], ['r1c1', 'claude-haiku-4.5', 200],
+      ['r1w', 'claude-opus-4.5', 200],
     ]);
     // The first step started the review session on its model; each after it cleared the conversation first.
     expect(lines(env, 'commands.jsonl').map((c) => (c as { command: string }).command)).toEqual([
       '/clear', '/model claude-haiku-4.5', '/clear', '/model claude-opus-4.5', '/clear', '/model claude-opus-4.5',
       '/clear', '/model claude-opus-4.5', '/clear', '/model claude-opus-4.5', '/clear', '/model claude-haiku-4.5',
-      '/clear', '/model claude-haiku-4.5',
+      '/clear', '/model claude-haiku-4.5', '/clear', '/model claude-opus-4.5',
     ]);
   });
 

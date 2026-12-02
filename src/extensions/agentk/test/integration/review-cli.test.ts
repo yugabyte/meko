@@ -106,18 +106,30 @@ describe('meko kode review', () => {
       // Outside the diff: Validate withholds it.
       history: { summary: 'LGTM', findings: [{ file: 'README.md', line: 1, severity: 'minor', comment: 'Not this change.', gotchas: [] }] },
     });
+    // The write-up, the review's last step: one more claude -p, reporting as the passes do.
+    fake('review-writeups.json', {
+      r1w: {
+        change: { what: 'It adds login.', where: [{ file: 'src/a.ts', line: 1, does: 'The new function.' }] }, notes: '',
+        problems: [{ title: 'login returns a number', happens: 'Callers expect a session.', fix: 'Return the session.', unsure: '', findings: ['1:1'] }],
+      },
+    });
     expect(await runReview(paths, ['--json', '--description', 'Adds the login page.'], io())).toBe(0);
     const r = JSON.parse(out.join('\n'));
     expect(r).toMatchObject({
       repo: 'demo-repo', branch: 'feat/login', base: 'main', strategy: 'sagittarius-3.0', depth: 1, files: 2, counts: { blocker: 0, major: 1, minor: 0 },
-      findings: [{ key: '1:1', file: 'src/a.ts', line: 2, severity: 'major', comment: 'Returns a number where a session is expected.', confidence: 90, passes: ['diff'] }],
+      change: { what: 'It adds login.', where: [{ file: 'src/a.ts', line: 1, does: 'The new function.', changed: true }] },
+      findings: [{
+        key: '1:1', file: 'src/a.ts', line: 2, severity: 'major', comment: 'Returns a number where a session is expected.', confidence: 90, passes: ['diff'],
+        title: 'login returns a number', fix: 'Return the session.',
+      }],
     });
     // Each pass's run and the scorers', what each spent ($0.25 a step here).
     expect(r.passes).toEqual(['guide', 'diff', 'dependents', 'history', 'claims'].map((name) => ({
       name, sweep: 1, reported: true, findings: name === 'diff' || name === 'history' ? 1 : 0, costUsd: 0.25, error: null,
     })));
     expect(r.scoring).toEqual({ steps: 2, reported: 2, costUsd: 0.5 });
-    expect(r.costUsd).toBe(1.75);
+    // The write-up's step is in the total only.
+    expect(r.costUsd).toBe(2);
     // The description reached the passes, quoted as data.
     expect(steps()[0].file).toContain('> Adds the login page.');
     // Two scorers: one per candidate.
@@ -221,15 +233,16 @@ describe('meko kode review', () => {
     const files = readdirSync(kept).sort();
     expect(files).toEqual(expect.arrayContaining([
       'base.md', 'r1c1.jsonl', 'r1s1-claims.jsonl', 'r1s1-dependents.jsonl', 'r1s1-diff.jsonl', 'r1s1-guide.jsonl', 'r1s1-history.jsonl',
-      'review.json', 's1-claims.md', 's1-diff.md', 'score-1.md',
+      // The write-up, which never reports here, and its ask-again.
+      'r1w.2.jsonl', 'r1w.jsonl', 'review.json', 's1-claims.md', 's1-diff.md', 'score-1.md', 'writeup.md',
     ]));
     expect(files).not.toContain('mcp.json');
     const transcript = readFileSync(join(kept, 'r1s1-guide.jsonl'), 'utf8').split('\n');
     expect(JSON.parse(transcript[0])).toMatchObject({ type: 'assistant' });
     expect(JSON.parse(transcript[1])).toMatchObject({ type: 'result', total_cost_usd: 0.25 });
-    // The result read from the stream's last line: what each step spent still adds up.
+    // The result read from the stream's last line: what each step spent still adds up (five passes, a scorer, the write-up twice).
     const r = JSON.parse(out.join('\n'));
-    expect(r.costUsd).toBe(1.5);
+    expect(r.costUsd).toBe(2);
     expect(JSON.parse(readFileSync(join(kept, 'review.json'), 'utf8'))).toEqual(r);
 
     // A folder with a run in it already, a file, or a folder in the reviewed repo is refused before anything is recorded.
@@ -256,7 +269,7 @@ describe('meko kode review', () => {
       return null;
     };
     expect(await runReview(paths, ['--json', '--out-dir', gone], io({ meko }))).toBe(0);
-    expect(JSON.parse(out.join('\n')).costUsd).toBe(1.5);
+    expect(JSON.parse(out.join('\n')).costUsd).toBe(2);
     expect(err.join('')).toContain(`Couldn't keep the result in ${gone}: `);
     expect(records().map((x) => x.state)).toEqual(['done', 'done']);
   });
@@ -268,9 +281,9 @@ describe('meko kode review', () => {
     expect(await runReview(paths, ['--json', '--model', 'sonnet'], io())).toBe(0);
     const model = (x: Step) => x.args[x.args.indexOf('--model') + 1];
     const byStep = Object.fromEntries(steps().map((x) => [x.file.match(/"step": "([^"]+)"/)![1], model(x)]));
-    // The four large passes on sonnet; diff and the scorer stay on the small tier's haiku.
+    // The four large passes and the write-up on sonnet; diff and the scorer stay on the small tier's haiku.
     expect(byStep).toEqual({
-      'r1s1:guide': 'sonnet', 'r1s1:dependents': 'sonnet', 'r1s1:history': 'sonnet', 'r1s1:claims': 'sonnet', 'r1s1:diff': 'haiku', r1c1: 'haiku',
+      'r1s1:guide': 'sonnet', 'r1s1:dependents': 'sonnet', 'r1s1:history': 'sonnet', 'r1s1:claims': 'sonnet', 'r1s1:diff': 'haiku', r1c1: 'haiku', r1w: 'sonnet',
     });
     expect(JSON.parse(out.join('\n')).models).toEqual({ large: 'sonnet', mid: 'sonnet', small: 'haiku' });
   });

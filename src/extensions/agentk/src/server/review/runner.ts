@@ -5,7 +5,7 @@ import {
   DEFAULT_STRATEGY, DESCRIBE_INTERRUPTED, DESCRIBE_LOST, DISMISSED_BY_YOU, MAX_FINDING_NOTE, REVIEW_LEFT_CODE, REVIEW_LEFT_REVIEW, YOU_CANCELLED, caughtWithMeko, countsText, meAkReviewLine, noCounts,
   resolveReview, reviewHolds, reviewRunning, strategyName, totalCount,
   type CodeReviewDetail, type CodeReviewFinding, type CodeReviewState, type CodeReviewSummary, type FindingChoice, type FindingOutcome,
-  type ReviewSettings, type ReviewStrategyId, type SeverityCounts,
+  type ReviewSettings, type ReviewStrategyId, type ReviewWriteup, type SeverityCounts,
 } from '../../shared/codereview.js';
 import { HARNESS_CAPS, harnessOf, type HarnessId } from '../../shared/harnesses.js';
 import { parseGithubRef } from '../../shared/github-refs.js';
@@ -22,11 +22,13 @@ import type { FixAfter } from '../prompts.js';
 import { parseSettings, projectRow, sessionRepo, sessionReview, sessionRow, type SessionRow } from '../store.js';
 import { TOOLS_SERVER } from '../tooldefs.js';
 import { readChange, writeIssue } from './context.js';
-import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, countsOf, findingCredits, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
-import { basePrompt, passPrompt, scoreBase, scorePrompt, stepList, sweepContext } from './prompt.js';
-import { checkOutcomes, checkReport, checkScore } from './schemas.js';
+import {
+  ASK_AGAIN, SCORE_BATCH, SCORER_TIER, WRITEUP_TIER, applyWriteup, countsOfFindings, findingCredits, judgeRound, mergeNotes, mergeSweep, moreSweeps, taskFindings,
+} from './merge.js';
+import { basePrompt, passPrompt, scoreBase, scorePrompt, stepList, sweepContext, writeupBase, writeupPrompt } from './prompt.js';
+import { checkOutcomes, checkReport, checkScore, checkWriteup, writeupCovers } from './schemas.js';
 import { strategyFor } from './strategies.js';
-import type { Candidate, Diff, PassReport, PriorRound, ReviewContext, ReviewDatapack, ReviewIssue, ScoreReport, Tier } from './types.js';
+import type { Candidate, Diff, PassReport, PriorRound, ReviewContext, ReviewDatapack, ReviewIssue, ScoreReport, Tier, Writeup } from './types.js';
 
 /** The review tools' names, as Kode's MCP server (`kode_sessions`) has them. */
 export const REVIEW_TOOLS = ['review_report', 'review_score', 'review_outcome'] as const;
@@ -154,7 +156,9 @@ const json = <T>(s: string | null, fallback: T): T => {
  * a fresh step on its model tier. The steps report through Kode's tools; this class keeps their
  * reports in `code_review_steps`, applies the cloud reviewer's rules (merge, sweeps, the refutation
  * gate, keepScored, Validate) and moves the review on at each of its session's turn ends: sweeps,
- * scoring, then the task fixes the findings (re-review rounds) or opens the PR with the
+ * scoring, the round's write-up when it kept findings (Kode's own step: what the change does and one
+ * short entry for each problem, for the person who reads them), then the task fixes the findings
+ * (re-review rounds) or opens the PR with the
  * `me_kode_review:` line. A review in a running state holds the task's Open PR; a failed one, or one the
  * user cancelled, holds it for the user's Retry or Open anyway (one cancelled because the task left
  * Code doesn't: `reviewHolds`). The user can also run one (`runNow`), in Code or in Pull Request: it
@@ -239,6 +243,7 @@ export class CodeReviews {
       detail: r.detail,
       onDemand: r.purpose === 'demand',
       ...(r.hand_off ? {} : { firstLook: true }),
+      ...(r.state === 'scoring' && this.writeupStep(r).asked ? { writing: true } : {}),
       stage: r.stage,
     };
   }
@@ -256,8 +261,21 @@ export class CodeReviews {
       settings: { strategy: r.strategy as ReviewStrategyId, rounds: r.rounds, depth: r.depth, check: this.settingsFor(this.core.sessions.row(r.task_id)).check },
       datapacks: json<ReviewDatapack[]>(r.datapacks_json, []).map((d) => ({ name: d.name, id: d.id, gotchas: d.gotchas })),
       notes: json<{ round: number; text: string }[]>(r.notes_json, []),
+      writeups: this.writeups(r, findings),
       findings,
     };
+  }
+
+  /** Each round's write-up, for the rounds whose findings carry one (a stored one the round went on without isn't shown). */
+  private writeups(r: ReviewRow, findings: CodeReviewFinding[]): ReviewWriteup[] {
+    const out: ReviewWriteup[] = [];
+    for (const s of this.steps(r.id, 'r')) {
+      const m = /^r(\d+)w$/.exec(s.step);
+      const w = s.report as Writeup | null;
+      const round = Number(m?.[1]);
+      if (m && w && findings.some((f) => f.round === round && f.title)) out.push({ round, what: w.what, where: w.where, notes: w.notes });
+    }
+    return out.sort((a, b) => a.round - b.round);
   }
 
   private pendingFindings(r: ReviewRow): CodeReviewFinding[] {
@@ -626,12 +644,19 @@ export class CodeReviews {
 
   /** The earlier rounds of this review, with what the task did with each finding, and what the user said or dismissed. */
   private prior(r: ReviewRow): PriorRound[] {
-    const findings = json<CodeReviewFinding[]>(r.findings_json, []).filter((f) => (f.kept || f.dropped === DISMISSED_BY_YOU) && f.round < r.round);
-    const rounds = [...new Set(findings.map((f) => f.round))];
+    const earlier = json<CodeReviewFinding[]>(r.findings_json, []).filter((f) => f.round < r.round);
+    const byKey = new Map(earlier.map((f) => [f.key, f]));
+    // A finding the write-up folded into another is told too, as the passes wrote it, with what
+    // became of the finding that stands for it: the passes raise each place, so each is named.
+    const findings = earlier.flatMap((f) => {
+      const main = f.mergedInto ? byKey.get(f.mergedInto) : f;
+      return main && (main.kept || main.dropped === DISMISSED_BY_YOU) ? [{ f, main }] : [];
+    });
+    const rounds = [...new Set(findings.map(({ f }) => f.round))];
     return rounds.map((round) => ({
       round,
-      findings: findings.filter((f) => f.round === round).map((f) => ({
-        file: f.file, line: f.line, severity: f.severity, comment: f.comment, outcome: f.outcome, dismissed: !f.kept, note: f.you?.note ?? '',
+      findings: findings.filter(({ f }) => f.round === round).map(({ f, main }) => ({
+        file: f.file, line: f.line, severity: f.severity, comment: f.comment, outcome: main.outcome, dismissed: !main.kept, note: main.you?.note ?? '',
       })),
     }));
   }
@@ -685,6 +710,39 @@ export class CodeReviews {
       tool: agentToolName(harness, 'review_score'),
       batch: SCORE_BATCH,
     });
+  }
+
+  /**
+   * The round's write-up step, once its scores are in and it kept findings (`kept`): one step that
+   * says what the change does and writes each problem up for the person who reads the findings. Its
+   * row in `code_review_steps` (`r<round>w`) is there from the first ask, with no report yet
+   * (`writeupStep`): that's how the round knows it has been asked for.
+   */
+  private async sendWriteup(id: string, kept: CodeReviewFinding[]): Promise<void> {
+    const r = this.mustReview(id);
+    const task = this.core.sessions.row(r.task_id);
+    const { ctx, diff } = this.loadRound(r);
+    const step = `r${r.round}w`;
+    const tool = agentToolName(harnessOf(task.harness), 'review_report');
+    const file = join(this.runDir(r), 'writeup.md');
+    const notes = json<{ round: number; text: string }[]>(r.notes_json, []).filter((n) => n.round === r.round).map((n) => n.text).join('\n');
+    writeFileSync(file, writeupPrompt(writeupBase(ctx, diff), kept, notes, { tool, step }));
+    if (!this.writeupStep(r).asked) this.keep(id, step, null);
+    await this.sendSteps(r, task, 'code-review-sweep', [{ name: 'write-up', tier: WRITEUP_TIER, file }], {
+      what: `the write-up of the ${kept.length} finding${kept.length === 1 ? '' : 's'} it kept`,
+      tool,
+    });
+  }
+
+  /** The round's write-up step: whether it has been asked for, and its report once Kode has it. */
+  private writeupStep(r: ReviewRow): { asked: boolean; report: Writeup | null } {
+    const row = this.steps(r.id, `r${r.round}w`).find((s) => s.step === `r${r.round}w`);
+    return { asked: !!row, report: (row?.report as Writeup | null | undefined) ?? null };
+  }
+
+  /** Forgets the round's write-up step, asked for or reported: the round asks for it afresh. */
+  private dropWriteup(r: ReviewRow): void {
+    run(this.db, 'DELETE FROM code_review_steps WHERE review_id = ? AND step = ?', r.id, `r${r.round}w`);
   }
 
   /**
@@ -786,6 +844,7 @@ export class CodeReviews {
     const r = row.kind === 'code-review' ? this.bySession(row.id) : undefined;
     if (!r || !RUNNING.includes(r.state)) return { text: 'This session has no code review running.', error: true };
     const step = typeof input.step === 'string' ? input.step.trim() : '';
+    if (tool === 'review_report' && step === `r${r.round}w`) return this.onWriteup(r, step, input.report);
     if (tool === 'review_report') {
       const m = /^r(\d+)s(\d+):([a-z-]+)$/.exec(step);
       const pass = m && Number(m[1]) === r.round && Number(m[2]) === r.sweep ? strategyFor(r.strategy).passes.find((p) => p.name === m[3]) : undefined;
@@ -804,6 +863,16 @@ export class CodeReviews {
     if ('error' in checked) return { text: `The score doesn't fit the schema: ${checked.error}. Fix it and call ${tool} again.`, error: true };
     this.keep(r.id, step, checked);
     return { text: `Kode has the score for finding ${n}.`, error: false };
+  }
+
+  /** The round's write-up (`review_report`, step `r<round>w`): checked against the findings the round keeps, and kept. */
+  private onWriteup(r: ReviewRow, step: string, report: unknown): { text: string; error: boolean } {
+    if (r.state !== 'scoring' || !this.writeupStep(r).asked) return { text: `"${step}" isn't a step this review is waiting for. Use the step your file names.`, error: true };
+    const keys = this.judge(r).filter((f) => f.kept).map((f) => f.key);
+    const checked = checkWriteup(report, keys, this.loadRound(r).diff.files.map((f) => f.path));
+    if ('error' in checked) return { text: `The write-up doesn't fit: ${checked.error}. Fix it and call review_report again.`, error: true };
+    this.keep(r.id, step, checked);
+    return { text: `Kode has the write-up (${checked.problems.length} problem${checked.problems.length === 1 ? '' : 's'}).`, error: false };
   }
 
   /** What the task did with each finding of a round (`review_outcome`), for the panel and the next round. */
@@ -920,16 +989,23 @@ export class CodeReviews {
       await this.sweepDone(id);
       return;
     }
-    const cands = json<Candidate[]>(r.candidates_json, []);
-    const done = new Set(this.steps(id, `r${r.round}c`).map((s) => Number(s.step.slice(`r${r.round}c`.length))));
-    const missing = cands.map((_, i) => i + 1).filter((n) => !done.has(n));
+    // While the write-up's row is there, the scores are settled and the turn that ended was its
+    // own: scores sent again after it (a Retry) take the row away first (`sendUnreported`).
+    const missing = this.writeupStep(r).asked ? [] : this.missingScores(r);
     if (missing.length && !interrupted && r.asked < ASK_AGAIN) {
       this.set(id, { asked: r.asked + 1 });
       await this.sendScores(id, missing);
       return;
     }
     if (missing.length && interrupted) return;
-    await this.finishRound(id);
+    await this.finishRound(id, { interrupted });
+  }
+
+  /** The round's candidates no scorer has reported on: none for a strategy that doesn't score. */
+  private missingScores(r: ReviewRow): number[] {
+    if (!strategyFor(r.strategy).scored) return [];
+    const done = new Set(this.steps(r.id, `r${r.round}c`).map((s) => Number(s.step.slice(`r${r.round}c`.length))));
+    return json<Candidate[]>(r.candidates_json, []).map((_, i) => i + 1).filter((n) => !done.has(n));
   }
 
   /**
@@ -975,24 +1051,38 @@ export class CodeReviews {
     this.set(id, { notes_json: JSON.stringify(notes) });
   }
 
-  /**
-   * A round is done: the scorers' verdicts applied (refuted findings dropped, unverified ones kept
-   * at MIN_CONFIDENCE and above), then Validate. Kept findings go to the task (`handOff`), or first
-   * wait for the user to note or dismiss them (`triage`) when the task's settings check them and Run
-   * to merge is off. Run again for the same round (a Retry), it replaces that round's findings.
-   */
-  private async finishRound(id: string): Promise<void> {
-    const r = this.mustReview(id);
+  /** The round's candidates as findings: the scorers' verdicts applied, then Validate (`judgeRound`). */
+  private judge(r: ReviewRow): CodeReviewFinding[] {
     const cands = json<Candidate[]>(r.candidates_json, []);
     const prefix = `r${r.round}c`;
-    const scores = new Map(this.steps(id, prefix).map((s) => [Number(s.step.slice(prefix.length)), s.report as ScoreReport]));
-    const { diff } = this.loadRound(r);
-    const judged = judgeRound({ round: r.round, cands, scores, diff, scored: strategyFor(r.strategy).scored });
-    const post = judged.post;
-    const findings = json<CodeReviewFinding[]>(r.findings_json, []).filter((f) => f.round !== r.round).concat(judged.findings);
+    const scores = new Map(this.steps(r.id, prefix).map((s) => [Number(s.step.slice(prefix.length)), s.report as ScoreReport]));
+    return judgeRound({ round: r.round, cands, scores, diff: this.loadRound(r).diff, scored: strategyFor(r.strategy).scored });
+  }
+
+  /**
+   * A round is done: the scorers' verdicts applied (refuted findings dropped, unverified ones kept
+   * at MIN_CONFIDENCE and above), then Validate, then the round's write-up when it kept findings
+   * (asked for first, when Kode doesn't have it: the round ends at the turn end after). Kept findings
+   * go to the task (`handOff`), or first wait for the user to note or dismiss them (`triage`) when
+   * the task's settings check them and Run to merge is off. Run again for the same round (a Retry),
+   * it replaces that round's findings. `interrupted`: the turn that ended was interrupted.
+   * `resend`: a write-up asked for and not here is sent again without counting (`sendUnreported`).
+   */
+  private async finishRound(id: string, o: { interrupted?: boolean; resend?: boolean } = {}): Promise<void> {
+    const r = this.mustReview(id);
+    const judged = this.judge(r);
+    const kept = judged.filter((f) => f.kept);
+    if (kept.length) {
+      const { report } = this.writeupStep(r);
+      // One written for other findings (a Retry scored the round again) isn't this round's.
+      if (report && writeupCovers(report, kept.map((f) => f.key))) applyWriteup(judged, report);
+      else if (await this.askForWriteup(r, kept, o)) return;
+    }
+    const post = judged.filter((f) => f.kept);
+    const findings = json<CodeReviewFinding[]>(r.findings_json, []).filter((f) => f.round !== r.round).concat(judged);
     this.set(id, { findings_json: JSON.stringify(findings), counts_json: JSON.stringify(keptCounts(findings)), last_kept: post.length });
     const task = this.core.sessions.row(r.task_id);
-    const roundCounts = countsOf(post);
+    const roundCounts = countsOfFindings(post);
     const caught = caughtWithMeko(findings.filter((f) => f.round === r.round));
     this.core.sessions.event(task.id, 'review', `Code review, round ${r.round}: ${totalCount(roundCounts) ? countsText(roundCounts) : 'LGTM'}${caught ? `, ${caught}` : ''}`);
     // A first look's findings stay with it: the review is done, and nothing goes to the task.
@@ -1009,6 +1099,27 @@ export class CodeReviews {
       return;
     }
     await this.handOff(id);
+  }
+
+  /**
+   * Asks the review session for the round's write-up, when Kode has none for the findings it kept:
+   * true when the round now waits for it. It's asked for once, and once more when it didn't come
+   * (`asked`, counted from 0 again for this step); past an interrupted turn it waits, as a sweep
+   * does. `resend` sends it again whatever the count, and leaves the count as it is: a Retry, or a
+   * step whose turn a restart lost. False when the round goes on without one: its findings show as
+   * the passes wrote them. A write-up never fails a review.
+   */
+  private async askForWriteup(r: ReviewRow, kept: CodeReviewFinding[], o: { interrupted?: boolean; resend?: boolean }): Promise<boolean> {
+    const first = !this.writeupStep(r).asked;
+    const again = !first && !o.resend;
+    if (again && o.interrupted) return true;
+    if (again && r.asked >= ASK_AGAIN) {
+      this.core.sessions.event(r.task_id, 'review', `The code review's write-up didn't come: round ${r.round}'s findings show as the passes wrote them`);
+      return false;
+    }
+    this.set(r.id, { state: 'scoring', asked: first ? 0 : r.asked + (again ? 1 : 0) });
+    await this.sendWriteup(r.id, kept);
+    return true;
   }
 
   /** A round's findings wait for the user: the task's review settings check them, and Run to merge is off (read now, not from `by`). */
@@ -1162,13 +1273,9 @@ export class CodeReviews {
     if (r?.state === 'done' && r.finished_at) this.set(r.id, { finished_at: null });
   }
 
-  /** A round's kept findings, numbered by their keys, for the task's prompt. */
+  /** A round's kept findings, numbered by their keys, for the task's prompt (`taskFindings`). */
   private findingsText(r: ReviewRow, round: number): string {
-    return json<CodeReviewFinding[]>(r.findings_json, []).filter((f) => f.round === round && f.kept).map((f) => {
-      const gotchas = f.gotchas.length ? ` (Meko gotcha ${f.gotchas.join(', ')})` : '';
-      const note = f.you?.note ? `\n  - The user's note: ${f.you.note.replace(/\s*\n\s*/g, ' ')}` : '';
-      return `- [${f.key}] \`${f.file}:${f.line}\` **${f.severity}**${gotchas}: ${f.comment.trim()}${note}`;
-    }).join('\n');
+    return taskFindings(json<CodeReviewFinding[]>(r.findings_json, []).filter((f) => f.round === round));
   }
 
   /** How the task reports what it did with each finding: Kode's tool when it has it, else in its reply. */
@@ -1260,7 +1367,11 @@ export class CodeReviews {
     // Stopped before round 1 had the task's PR description: the task is asked for it again first
     // (not in Pull Request, where the PR has one).
     const describe = !resumable && r.round === 1 && r.stage === 'code' && !existsSync(this.core.sessions.prDescriptionPath(this.core.sessions.row(taskId)));
-    const state = resumable ? (json<Candidate[]>(r.candidates_json, []).length && this.steps(r.id, `r${r.round}c`).length ? 'scoring' : 'sweeping') : describe ? 'describing' : 'preparing';
+    // Past its sweeps once a score is in, or once the write-up was asked for: a strategy without
+    // scorers, or a round no scorer reported in, has only the write-up's row to show for it, and
+    // the sweep run again would add the round's notes a second time.
+    const scoring = (json<Candidate[]>(r.candidates_json, []).length > 0 && this.steps(r.id, `r${r.round}c`).length > 0) || this.writeupStep(r).asked;
+    const state = resumable ? (scoring ? 'scoring' : 'sweeping') : describe ? 'describing' : 'preparing';
     this.set(r.id, { state, detail: null, asked: 0 });
     this.core.sessions.event(taskId, 'review', 'Code review retried');
     this.core.changed();
@@ -1273,16 +1384,23 @@ export class CodeReviews {
   }
 
   /**
-   * Sends the current sweep's or scoring's steps that haven't reported, or moves on when none is
-   * left, without counting it as asking again (`asked`): a Retry, or a review on a harness without
-   * subagents whose steps still to send were lost (`turnEnded`).
+   * Sends the current sweep's or scoring's steps that haven't reported (the round's write-up among
+   * them, once its scores are in), or moves on when none is left, without counting it as asking
+   * again (`asked`): a Retry, or a review on a harness without subagents whose steps still to send
+   * were lost (`turnEnded`).
    */
   private async sendUnreported(id: string): Promise<void> {
     const cur = this.mustReview(id);
     if (cur.state === 'scoring') {
-      const done = new Set(this.steps(id, `r${cur.round}c`).map((s) => Number(s.step.slice(`r${cur.round}c`.length))));
-      const missing = json<Candidate[]>(cur.candidates_json, []).map((_, i) => i + 1).filter((n) => !done.has(n));
-      return missing.length ? this.sendScores(id, missing) : this.finishRound(id);
+      const missing = this.missingScores(cur);
+      if (missing.length) {
+        // The scores aren't settled after all, so a write-up asked for before them goes: until they
+        // are in, a turn's end asks again for a score (`stepsEnded`), and the tab says scoring. The
+        // round asks for its write-up afresh after, for the findings it then keeps.
+        this.dropWriteup(cur);
+        return this.sendScores(id, missing);
+      }
+      return this.finishRound(id, { resend: true });
     }
     const done = new Set(this.steps(id, `r${cur.round}s${cur.sweep}:`).map((s) => s.step.split(':')[1]));
     const missing = strategyFor(cur.strategy).passes.map((p) => p.name).filter((n) => !done.has(n));

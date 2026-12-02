@@ -3,14 +3,15 @@
  * (`review_report`), a scorer's verdict (`review_score`) and the task's outcome for each finding
  * (`review_outcome`). The schemas are the agent-k reviewer's (`review_schema.json`,
  * `dependents_schema.json`, `claims_schema.json`, `score_schema.json`), except that a finding's
- * gotchas are the pass's own Meko finds, each credited with the sentence it instantiates.
+ * gotchas are the pass's own Meko finds, each credited with the sentence it instantiates. The
+ * round's write-up (`WRITEUP_SCHEMA`, also through `review_report`) is Kode's own.
  *
  * A required field is an instruction the model can't answer by not answering, which is the failure
  * prose mandates have (passes.go), so a report missing one is refused with the path at fault and the
  * step calls the tool again.
  */
 import { SEVERITIES, type Severity } from '../../shared/codereview.js';
-import type { Finding, Pass, ScoreReport } from './types.js';
+import type { Finding, Pass, ScoreReport, Writeup } from './types.js';
 
 type Schema = Record<string, unknown>;
 
@@ -287,9 +288,76 @@ export const OUTCOME_SCHEMA: Schema = {
 };
 
 /**
+ * A round's write-up, for the person who reads the findings (`review_report`, step `r<round>w`).
+ * The limits are the point: a field over its length is refused, and the step writes it shorter.
+ */
+export const WRITEUP_SCHEMA: Schema = {
+  type: 'object',
+  required: ['change', 'problems', 'notes'],
+  properties: {
+    change: {
+      type: 'object',
+      required: ['what', 'where'],
+      properties: {
+        what: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 800,
+          description: 'What the change does, in two to four short sentences, for a reader who has not seen the code: what the code did before, and what it does now.',
+        },
+        where: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 6,
+          description: 'The places to look, in the order to read them.',
+          items: {
+            type: 'object',
+            required: ['file', 'line', 'does'],
+            properties: {
+              file: { type: 'string', minLength: 1, description: 'Repo-relative path.' },
+              line: { type: 'integer', minimum: 1, description: 'The line to start reading at, in the file as it is in the working tree.' },
+              does: { type: 'string', minLength: 1, maxLength: 200, description: 'One sentence: what this place does in the change.' },
+            },
+          },
+        },
+      },
+    },
+    problems: {
+      type: 'array',
+      minItems: 1,
+      description: 'One entry for each problem. Every finding goes in exactly one entry.',
+      items: {
+        type: 'object',
+        required: ['title', 'happens', 'fix', 'unsure', 'findings'],
+        properties: {
+          title: { type: 'string', minLength: 1, maxLength: 120, description: 'One line: what goes wrong, in plain words.' },
+          happens: { type: 'string', minLength: 1, maxLength: 600, description: 'The result first, then when it happens. At most three sentences.' },
+          fix: { type: 'string', minLength: 1, maxLength: 300, description: 'One sentence: what to change.' },
+          unsure: { type: 'string', maxLength: 300, description: 'What the review could not check, in one sentence. Empty when there is nothing.' },
+          findings: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'string' },
+            description: 'The keys of the findings this entry covers, as given in brackets. The first is the one whose line the entry is shown at.',
+          },
+        },
+      },
+    },
+    notes: {
+      type: 'string',
+      maxLength: 600,
+      description:
+        'Anything else the reader must know that is not one of the findings: a problem from an earlier round that is still in the code, or ' +
+        'something the review could not reach. Empty when there is nothing, which is the usual case.',
+    },
+  },
+};
+
+/**
  * The first place `v` doesn't meet `schema`, as `path: problem`, or null when it does. Enough of
- * JSON schema for the ones above: type, required, enum, properties, items, minimum, maximum and
- * minItems. Keys a schema doesn't name are left alone; nothing reads them.
+ * JSON schema for the ones above: type, required, enum, properties, items, minimum, maximum,
+ * minItems, maxItems, minLength and maxLength. Keys a schema doesn't name are left alone; nothing
+ * reads them.
  */
 export function schemaError(schema: Schema, v: unknown, path = '$'): string | null {
   const type = schema.type as string | undefined;
@@ -312,6 +380,8 @@ export function schemaError(schema: Schema, v: unknown, path = '$'): string | nu
       if (!Array.isArray(v)) return `${path}: must be an array`;
       const min = schema.minItems as number | undefined;
       if (min !== undefined && v.length < min) return `${path}: needs at least ${min} item${min === 1 ? '' : 's'}`;
+      const max = schema.maxItems as number | undefined;
+      if (max !== undefined && v.length > max) return `${path}: takes at most ${max} item${max === 1 ? '' : 's'}, and has ${v.length}`;
       const items = schema.items as Schema | undefined;
       if (items) {
         for (let i = 0; i < v.length; i++) {
@@ -321,9 +391,13 @@ export function schemaError(schema: Schema, v: unknown, path = '$'): string | nu
       }
       return null;
     }
-    case 'string':
+    case 'string': {
       if (typeof v !== 'string') return `${path}: must be a string`;
+      const length = v.trim().length;
+      if (typeof schema.minLength === 'number' && length < schema.minLength) return `${path}: must not be empty`;
+      if (typeof schema.maxLength === 'number' && length > schema.maxLength) return `${path}: must be at most ${schema.maxLength} characters, and is ${length}. Say it shorter`;
       break;
+    }
     case 'boolean':
       if (typeof v !== 'boolean') return `${path}: must be true or false`;
       return null;
@@ -440,6 +514,49 @@ export function checkScore(input: unknown): ScoreReport | { error: string } {
     confidence: s.confidence,
     reason: s.reason.trim(),
   };
+}
+
+/** A finding's key as a write-up gives it: `1:2`, or `[1:2]` as the prompt shows it. */
+const bareKey = (k: string) => k.trim().replace(/^\[|\]$/g, '');
+
+/**
+ * A round's write-up checked against WRITEUP_SCHEMA and against the findings the round kept
+ * (`keys`): every one of them in exactly one problem, and no other. A place is marked `changed`
+ * when its file is one the change touches (`files`). The first thing wrong comes back for the
+ * step to fix: a write-up can't drop a finding, or add one.
+ */
+export function checkWriteup(input: unknown, keys: string[], files: Iterable<string>): Writeup | { error: string } {
+  const e = schemaError(WRITEUP_SCHEMA, input, 'report');
+  if (e) return { error: e };
+  const raw = input as { change: { what: string; where: { file: string; line: number; does: string }[] }; problems: Writeup['problems']; notes: string };
+  const at = new Map<string, number>();
+  const problems: Writeup['problems'] = [];
+  for (const [i, p] of raw.problems.entries()) {
+    if (/[\r\n]/.test(p.title.trim())) return { error: `report.problems[${i}].title: must be one line` };
+    const findings = p.findings.map(bareKey);
+    for (const k of findings) {
+      if (!keys.includes(k)) return { error: `report.problems[${i}].findings: "${k}" isn't one of the findings (${keys.join(', ')})` };
+      const before = at.get(k);
+      if (before !== undefined) return { error: `report.problems[${i}].findings: ${k} is already in problems[${before}], and every finding goes in exactly one entry` };
+      at.set(k, i);
+    }
+    problems.push({ title: p.title.trim(), happens: p.happens.trim(), fix: p.fix.trim(), unsure: p.unsure.trim(), findings });
+  }
+  const left = keys.filter((k) => !at.has(k));
+  if (left.length) return { error: `report.problems: ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} in no entry, and every finding goes in exactly one` };
+  const changed = new Set(files);
+  return {
+    what: raw.change.what.trim(),
+    where: raw.change.where.map((w) => ({ file: cleanPath(w.file), line: w.line, does: w.does.trim(), changed: changed.has(cleanPath(w.file)) })),
+    problems,
+    notes: raw.notes.trim(),
+  };
+}
+
+/** A stored write-up still covers exactly the findings a round keeps (`keys`): a Retry may have changed them. */
+export function writeupCovers(w: Writeup, keys: string[]): boolean {
+  const covered = w.problems.flatMap((p) => p.findings);
+  return covered.length === keys.length && keys.every((k) => covered.includes(k));
 }
 
 export interface OutcomeInput {

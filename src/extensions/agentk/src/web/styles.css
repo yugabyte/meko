@@ -2199,7 +2199,7 @@ textarea.input {
   text-transform: uppercase;
   color: var(--muted);
 }
-/* Dismissed: a group's dropped findings, below the rest. */
+/* Dismissed by you: the findings of a group the user dismissed, below the rest. */
 .rv-section h4 {
   font-size: 11px;
 }
@@ -2244,6 +2244,63 @@ button.rv-where {
   button.rv-where {
     min-height: 36px;
   }
+}
+/* A written-up finding: what goes wrong, in the head beside its severity, then its places. */
+.rv-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rv-at {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+/* The places a write-up says to look at, under what the change does. */
+.rv-places {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+/* What stays closed until asked for: how the review got to a finding, the findings it dropped, what the passes also said. */
+.rv-more {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.rv-more > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.rv-more > summary:hover {
+  color: var(--ink);
+}
+.rv-more[open] > summary {
+  margin-bottom: 6px;
+}
+@media (pointer: coarse) {
+  /* A toggle is a touch target: 36 px whatever its text's size. It stays a list item, for its marker. */
+  .rv-more > summary {
+    box-sizing: border-box;
+    min-height: 36px;
+    padding-block: 9px;
+  }
+}
+/* Under a finding: what each pass wrote, and the scorer's verdict on it. */
+.rv-source + .rv-source {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+.rv-source .rv-comment {
+  margin-top: 2px;
 }
 .rv-kept {
   margin-left: auto;
