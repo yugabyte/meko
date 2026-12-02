@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOutcomes, checkReport, checkScore } from '../../src/server/review/schemas.js';
+import { checkOutcomes, checkReport, checkScore, checkWriteup, writeupCovers } from '../../src/server/review/schemas.js';
 import { strategyFor } from '../../src/server/review/strategies.js';
 
 const passes = strategyFor('sagittarius-3.0').passes;
@@ -82,6 +82,45 @@ describe("a scorer's verdict and the task's outcomes", () => {
       { key: '1:0', status: 'declined', note: 'not reachable' },
     ]);
     expect(checkOutcomes({ outcomes: [] })).toEqual({ error: 'input.outcomes: needs at least 1 item' });
+  });
+});
+
+describe("a round's write-up", () => {
+  const problem = (over: Record<string, unknown> = {}) => ({ title: 'The loop skips the first item', happens: 'The count is one short.', fix: 'Start at zero.', unsure: '', findings: ['1:1', '1:2'], ...over });
+  const writeup = (over: Record<string, unknown> = {}) => ({
+    change: { what: ' It counts from one now. ', where: [{ file: './src/a.ts', line: 2, does: ' The loop. ' }, { file: 'src/caller.ts', line: 9, does: 'Where it is called.' }] },
+    problems: [problem()], notes: ' ', ...over,
+  });
+  const check = (input: unknown) => checkWriteup(input, ['1:1', '1:2'], ['src/a.ts']);
+
+  // A write-up can't drop a finding or add one, and a field over its length is written again, shorter.
+  it.each([
+    [writeup({ problems: [problem({ findings: ['1:1'] })] }), 'report.problems: 1:2 is in no entry, and every finding goes in exactly one'],
+    [writeup({ problems: [problem(), problem({ findings: ['1:2'] })] }), 'report.problems[1].findings: 1:2 is already in problems[0], and every finding goes in exactly one entry'],
+    [writeup({ problems: [problem({ findings: ['1:1', '1:2', '1:9'] })] }), 'report.problems[0].findings: "1:9" isn\'t one of the findings (1:1, 1:2)'],
+    [writeup({ problems: [problem({ title: 'x'.repeat(121) })] }), 'report.problems[0].title: must be at most 120 characters, and is 121. Say it shorter'],
+    [writeup({ problems: [problem({ title: 'Two\nlines' })] }), 'report.problems[0].title: must be one line'],
+    [writeup({ problems: [problem({ fix: ' ' })] }), 'report.problems[0].fix: must not be empty'],
+    [writeup({ problems: [] }), 'report.problems: needs at least 1 item'],
+    [writeup({ change: { what: 'x', where: Array(7).fill({ file: 'a', line: 1, does: 'd' }) } }), 'report.change.where: takes at most 6 items, and has 7'],
+    [writeup({ notes: undefined }), 'report.notes: is required'],
+  ])('refuses %j, naming %s', (input, error) => {
+    expect(check(input)).toEqual({ error });
+  });
+
+  it('reads a good one: keys bare, text trimmed, a place marked when the change touches its file', () => {
+    const out = check(writeup({ problems: [problem({ findings: ['[1:2]', ' 1:1 '] })] }));
+    expect(out).toEqual({
+      what: 'It counts from one now.',
+      where: [{ file: 'src/a.ts', line: 2, does: 'The loop.', changed: true }, { file: 'src/caller.ts', line: 9, does: 'Where it is called.', changed: false }],
+      problems: [{ title: 'The loop skips the first item', happens: 'The count is one short.', fix: 'Start at zero.', unsure: '', findings: ['1:2', '1:1'] }],
+      notes: '',
+    });
+    if ('error' in out) throw new Error(out.error);
+    // A round scored again may keep other findings: a write-up for the old ones isn't its own.
+    expect(writeupCovers(out, ['1:1', '1:2'])).toBe(true);
+    expect(writeupCovers(out, ['1:1'])).toBe(false);
+    expect(writeupCovers(out, ['1:1', '1:3'])).toBe(false);
   });
 });
 

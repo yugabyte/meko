@@ -5,23 +5,24 @@
  * reports through the review's tools (`review_report`, `review_score`) over a private socket this
  * process answers (`serveTools`), checked against the same schemas as a task's review. The
  * algorithm is the one `runner.ts` drives (`merge.ts`, `prompt.ts`): sweeps up to the depth,
- * ask-again once for a step that didn't report, scorers in batches, then `judgeRound`. It reports
- * only: one round, no fixes, no PR.
+ * ask-again once for a step that didn't report, scorers in batches, then `judgeRound`, and the
+ * round's write-up when it kept findings (`applyWriteup`). It reports only: one round, no fixes, no
+ * PR.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, openSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { SEVERITIES, noCounts, type CodeReviewFinding, type SeverityCounts } from '../../shared/codereview.js';
+import { SEVERITIES, type CodeReviewFinding, type ReviewPlace, type SeverityCounts } from '../../shared/codereview.js';
 import { listenPrivate } from '../hooks.js';
 import { claudePath } from '../paths.js';
 import { TOOLS_SERVER } from '../tooldefs.js';
 import { reviewStepArgs } from '../claude.js';
-import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, countsOf, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
-import { passPrompt, scoreBase, scorePrompt, sweepContext } from './prompt.js';
-import { checkReport, checkScore } from './schemas.js';
-import type { Candidate, Diff, Pass, PassReport, ReviewContext, ScoreReport, Strategy, Tier } from './types.js';
+import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, WRITEUP_TIER, applyWriteup, countsOfFindings, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
+import { passPrompt, scoreBase, scorePrompt, sweepContext, writeupBase, writeupPrompt } from './prompt.js';
+import { checkReport, checkScore, checkWriteup } from './schemas.js';
+import type { Candidate, Diff, Pass, PassReport, ReviewContext, ScoreReport, Strategy, Tier, Writeup } from './types.js';
 
 /** The report tools as a step's Claude Code calls them. */
 export const REPORT_TOOL = `mcp__${TOOLS_SERVER}__review_report`;
@@ -33,7 +34,7 @@ export const STEP_TIMEOUT_MS = 20 * 60 * 1000;
 /** The most of a step's output kept (its JSON result is a few kilobytes). */
 const OUTPUT_MAX = 1024 * 1024;
 
-/** One step: a pass of a sweep (`r1s<sweep>:<pass>`) or a scorer (`r1c<n>`), the tier it runs on and the prompt file it reads. */
+/** One step: a pass of a sweep (`r1s<sweep>:<pass>`), a scorer (`r1c<n>`) or the write-up (`r1w`), the tier it runs on and the prompt file it reads. */
 export interface HeadlessStep {
   id: string;
   tier: Tier;
@@ -71,7 +72,8 @@ export type StepRunner = (step: HeadlessStep, signal: AbortSignal) => Promise<St
 /** Where a review is, for the progress line. */
 export type HeadlessProgress =
   | { phase: 'sweep'; sweep: number; depth: number; done: number; total: number }
-  | { phase: 'score'; done: number; total: number };
+  | { phase: 'score'; done: number; total: number }
+  | { phase: 'writeup' };
 
 /** A review that couldn't finish, with why in words. */
 export class ReviewFailed extends Error {}
@@ -102,8 +104,13 @@ export interface HeadlessResult {
   passes: PassRun[];
   /** The scorers: how many ran, how many reported, and what they spent. */
   scoring: { steps: number; reported: number; usage: StepUsage };
-  /** The passes' summaries worth showing (`mergeNotes`), or ''. */
+  /**
+   * What the reader must know beside the findings, or '': the write-up's notes when the review has
+   * one, else the passes' summaries worth showing (`mergeNotes`).
+   */
   notes: string;
+  /** The write-up's account of the change, or null without one (nothing kept, or the step didn't report). */
+  change: { what: string; where: ReviewPlace[] } | null;
   usage: StepUsage;
 }
 
@@ -114,9 +121,9 @@ const rank = (f: CodeReviewFinding) => SEVERITIES.indexOf(f.severity);
  * socket), which takes a report only for a step of the sweep or scoring under way.
  */
 export class HeadlessReview {
-  /** The steps of the sweep or scoring under way, by id: a pass's, or a candidate's number. */
-  private open = new Map<string, { pass: Pass } | { candidate: number }>();
-  private reports = new Map<string, PassReport | ScoreReport>();
+  /** The steps under way, by id: a pass's, a candidate's number, or the write-up's kept findings' keys. */
+  private open = new Map<string, { pass: Pass } | { candidate: number } | { writeup: string[] }>();
+  private reports = new Map<string, PassReport | ScoreReport | Writeup>();
   private usage = noUsage();
   /** What each step spent, its ask-again included, and its last error, by step id. */
   private stepUsage = new Map<string, StepUsage>();
@@ -151,6 +158,12 @@ export class HeadlessReview {
     const i = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
     const step = typeof i.step === 'string' ? i.step.trim() : '';
     const want = this.open.get(step);
+    if (tool === 'review_report' && want && 'writeup' in want) {
+      const checked = checkWriteup(i.report, want.writeup, this.o.diff.files.map((f) => f.path));
+      if ('error' in checked) return { text: `The write-up doesn't fit: ${checked.error}. Fix it and call ${tool} again.`, isError: true };
+      this.reports.set(step, checked);
+      return { text: `Kode has the write-up (${checked.problems.length} problem${checked.problems.length === 1 ? '' : 's'}).`, isError: false };
+    }
     if (tool === 'review_report') {
       if (!want || !('pass' in want)) return { text: `"${step}" isn't a pass this review is waiting for. Use the step your file names.`, isError: true };
       const checked = checkReport(want.pass, i.report);
@@ -230,11 +243,35 @@ export class HeadlessReview {
       });
       Object.assign(scoring, { steps: steps.length, reported: scores.size });
     }
-    const { findings, post } = judgeRound({ round: 1, cands, scores, diff: this.o.diff, scored: strategy.scored });
+    const findings = judgeRound({ round: 1, cands, scores, diff: this.o.diff, scored: strategy.scored });
+    const writeup = await this.writeUp(findings.filter((f) => f.kept), notes.join('\n'));
+    if (writeup) applyWriteup(findings, writeup);
     const kept = findings.filter((f) => f.kept).sort((a, b) => rank(a) - rank(b) || a.file.localeCompare(b.file) || a.line - b.line);
     return {
-      findings, kept, counts: post.length ? countsOf(post) : noCounts(), candidates: cands.length, sweeps, passes, scoring, notes: notes.join('\n'), usage: this.usage,
+      findings, kept, counts: countsOfFindings(kept), candidates: cands.length, sweeps, passes, scoring, notes: writeup ? writeup.notes : notes.join('\n'),
+      change: writeup ? { what: writeup.what, where: writeup.where } : null, usage: this.usage,
     };
+  }
+
+  /**
+   * The round's write-up, when it kept findings: one more step, asked again once when it doesn't
+   * report (`runSteps`). Null without one: the findings then go out as the passes wrote them.
+   */
+  private async writeUp(kept: CodeReviewFinding[], notes: string): Promise<Writeup | null> {
+    if (!kept.length) return null;
+    const id = 'r1w';
+    const file = join(this.o.dir, 'writeup.md');
+    writeFileSync(file, writeupPrompt(writeupBase(this.o.ctx, this.o.diff), kept, notes, { tool: REPORT_TOOL, step: id }));
+    this.open.set(id, { writeup: kept.map((f) => f.key) });
+    this.o.progress?.({ phase: 'writeup' });
+    try {
+      await this.runSteps([{ id, tier: WRITEUP_TIER, file }], 1, () => undefined);
+    } catch (e) {
+      // A write-up never fails a review: only a stop does.
+      if (!(e instanceof ReviewFailed)) throw e;
+    }
+    this.open.clear();
+    return (this.reports.get(id) as Writeup | undefined) ?? null;
   }
 
   /**
