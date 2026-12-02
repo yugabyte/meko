@@ -94,6 +94,15 @@ describe('the base prompt', () => {
     expect(base).toContain('`adlc/repo/demo-repo/gotchas` (datapack_id `g-id`) — gotchas: Gotchas.');
     expect(base).toContain('`context_search`');
     expect(base).toContain('When unsure,\ncredit none');
+    expect(base).not.toContain('conversation_id');
+  });
+
+  it('gives the passes the Meko conversation_id when there is one', () => {
+    const base = basePrompt(ctx({
+      datapacks: [{ name: 'adlc/repo/demo-repo/gotchas', id: 'g-id', about: '', gotchas: true }],
+      mekoConversation: '0b5c5d8e-3f2a-4a4e-9c1d-2f6b7a8e9d10',
+    }), diff);
+    expect(base).toContain('Pass conversation_id "0b5c5d8e-3f2a-4a4e-9c1d-2f6b7a8e9d10" on every Meko call.');
   });
 
   it('lists written issues to read and others by their titles', () => {

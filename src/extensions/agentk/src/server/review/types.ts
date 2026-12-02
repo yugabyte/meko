@@ -198,4 +198,9 @@ export interface ReviewContext {
   worktree: string;
   /** The review's run folder (absolute): prompts, patches, issues. Kode's spelling, as `worktree`. */
   runDir: string;
+  /**
+   * The conversation_id the passes send on their Meko calls, a new UUID per review when there are
+   * datapacks: Meko Cloud requires one, a UUID, and a pass left to make one up sends one it refuses.
+   */
+  mekoConversation?: string;
 }

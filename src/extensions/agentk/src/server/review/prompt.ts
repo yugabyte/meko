@@ -357,6 +357,7 @@ The repository's MEKO.md files list these Meko datapacks for the code this
 change touches:
 
 ${rows.join('\n')}`];
+  if (ctx.mekoConversation) parts.push(`Pass conversation_id "${ctx.mekoConversation}" on every Meko call.`);
   if (gotchas.length) {
     parts.push(`Before you conclude anything, search ${gotchas.length === 1 ? 'the gotchas datapack' : 'each gotchas datapack'} with Meko's
 \`knowledgebase_search\`, passing its \`datapack_id\`. It holds gotchas mined from

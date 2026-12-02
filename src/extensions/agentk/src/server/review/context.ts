@@ -4,6 +4,7 @@
  * task's review in its worktree (`runner.ts`) and `meko kode review` in the folder it runs in
  * (`headless.ts`), so they review the same change the same way.
  */
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isGotchasDatapack, parseMekoMd } from '../../shared/mekomd.js';
@@ -103,6 +104,7 @@ export async function readChange(a: ChangeAccount): Promise<{ ctx: ReviewContext
   const head = (await git(wt, 'rev-parse', 'HEAD')).trim();
   const dirty = !!(await git(wt, 'status', '--porcelain')).trim();
   const paths = diff.files.map((f) => f.path);
+  const datapacks = a.meko ? datapacksIn(wt, paths) : [];
   return {
     diff,
     ctx: {
@@ -120,7 +122,8 @@ export async function readChange(a: ChangeAccount): Promise<{ ctx: ReviewContext
       guides: findGuides(wt, paths),
       history: await readHistory(wt, mergeBase, diff),
       issues: await a.issues(),
-      datapacks: a.meko ? datapacksIn(wt, paths) : [],
+      datapacks,
+      ...(datapacks.length ? { mekoConversation: randomUUID() } : {}),
       prior: a.prior,
       // As Claude is told every path: Claude Code asks before reading through /net.
       worktree: claudePath(wt),
