@@ -70,7 +70,7 @@ func (t Target) owns(s *server) bool {
 // state is what a meko server (nil with none) is to the target.
 func (t Target) state(s *server) string {
 	switch {
-	case s == nil:
+	case s == nil || s.disabled:
 		return StateNone
 	case sameURL(s.url, t.URL) && (s.unresolved || bearerToken(s.auth) == t.Token):
 		return StateConnected
@@ -106,6 +106,7 @@ func onThisComputer(raw string) bool {
 type server struct {
 	url, auth  string
 	unresolved bool
+	disabled   bool
 }
 
 var bearer = regexp.MustCompile(`(?i)^\s*Bearer\s+(\S+)\s*$`)

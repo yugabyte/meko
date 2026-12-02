@@ -58,10 +58,10 @@ func entryOf(raw json.RawMessage) *server {
 	}
 	var e mcpEntry
 	_ = json.Unmarshal(raw, &e)
-	if e.Disabled || e.Enabled != nil && !*e.Enabled {
-		return nil
+	s := &server{
+		url:      e.URL,
+		disabled: e.Disabled || e.Enabled != nil && !*e.Enabled,
 	}
-	s := &server{url: e.URL}
 	for k, v := range e.Headers {
 		if strings.EqualFold(k, "Authorization") {
 			s.auth = v
