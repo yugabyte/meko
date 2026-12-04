@@ -267,6 +267,7 @@ func (w *webListener) report(cfg config.Config) {
 	w.set(func(s *server.WebStatus) {
 		s.URL, s.Access, s.Enabled, s.Listening, s.Error = webURL(cfg.Web, w.port), cfg.Web.Access, cfg.Web.Enabled, true,
 			w.certErr
+		s.SignIn = cfg.Web.SignIn
 		if w.host != "" {
 			s.Fingerprint, s.SelfSigned = "", false
 		}
@@ -448,15 +449,26 @@ func (w *webListener) stop() {
 
 // closeWebSockets closes the WebSockets the extensions' proxies upgraded: Kode's terminals.
 func (w *webListener) closeWebSockets() {
+	for _, p := range w.proxies() {
+		p.CloseAll()
+	}
+}
+
+// closeSessionWebSockets closes those upgraded under a browser session, when every session ends.
+func (w *webListener) closeSessionWebSockets() {
+	for _, p := range w.proxies() {
+		p.CloseSessions()
+	}
+}
+
+func (w *webListener) proxies() []*extproxy.Proxy {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	proxies := make([]*extproxy.Proxy, 0, len(w.proxied))
 	for _, p := range w.proxied {
 		proxies = append(proxies, p)
 	}
-	w.mu.Unlock()
-	for _, p := range proxies {
-		p.CloseAll()
-	}
+	return proxies
 }
 
 // Proxies are the registered extensions with a web UI, read from the registry each time, so one
