@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -306,13 +308,17 @@ func TestSignInRefusals(t *testing.T) {
 	if got, out, ck := finishSignIn(t, base, c, state, nonce, ""); got != 200 || ck == "" {
 		t.Fatalf("finish after the refused one: %d %s", got, out)
 	}
-	// The callback's address copied to another browser (no nonce, or another's) signs no one in.
-	b, _ = startSignIn(t, base)
-	c, state, _ = cloud.allow(t, b, true)
+	// The callback's address copied to another browser (no nonce, or another's) signs no one in, and
+	// uses the sign-in up. Each case starts its own, so the second meets a live one, not a used one.
 	for _, other := range []string{"", "someone-elses"} {
+		b, nonce = startSignIn(t, base)
+		c, state, _ = cloud.allow(t, b, true)
 		if got, out, ck := finishSignIn(t, base, c, state, other, ""); got != 400 ||
 			!strings.Contains(out, "SIGNIN_EXPIRED") || ck != "" {
 			t.Fatalf("finish from another browser (%q): %d %s", other, got, out)
+		}
+		if got, out, ck := finishSignIn(t, base, c, state, nonce, ""); got != 400 || ck != "" {
+			t.Fatalf("the starting browser after %q: %d %s", other, got, out)
 		}
 	}
 	// An expired session is refused.
@@ -362,5 +368,69 @@ func TestSafeNextAndSameAddress(t *testing.T) {
 		if got := sameAddress(tc.host, tc.address); got != tc.want {
 			t.Errorf("sameAddress(%q, %q) = %t", tc.host, tc.address, got)
 		}
+	}
+}
+
+// A signed-in browser's extension WebSocket (a Kode terminal) closes when it signs out, since the
+// proxy hijacked it and deleting the session row doesn't reach it; another browser's stays open.
+func TestSigningOutClosesItsWebSockets(t *testing.T) {
+	base, _, st, _ := startSignInWeb(t)
+	ctx, host := context.Background(), strings.TrimPrefix(base, "https://")
+	for _, c := range []string{"alice", "bob"} {
+		if err := st.CreateSession(ctx, tokenSHA256(c), time.Now().Add(time.Hour), "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alice := dialWebSocketAs(t, host, "/ext/kode/ws/events", "alice")
+	bob := dialWebSocketAs(t, host, "/ext/kode/ws/events", "bob")
+	for _, ws := range []net.Conn{alice, bob} {
+		wsEcho(t, ws)
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, base+signOutRoute, nil)
+	req.Header.Set("Cookie", SessionCookie+"=alice")
+	if got, out, _ := body(t, req); got != 200 {
+		t.Fatalf("sign out: %d %s", got, out)
+	}
+	// Closed means the read ends (EOF or reset), not that it timed out with the socket still open.
+	_ = alice.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var ne net.Error
+	if _, err := alice.Read(make([]byte, 1)); err == nil || (errors.As(err, &ne) && ne.Timeout()) {
+		t.Fatalf("the signed-out browser's WebSocket stayed open: %v", err)
+	}
+	wsEcho(t, bob)
+}
+
+// dialWebSocketAs is dialWebSocket for a browser holding the session cookie.
+func dialWebSocketAs(t *testing.T, host, path, cookie string) net.Conn {
+	t.Helper()
+	//nolint:gosec // G402: the test's own certificate
+	c, err := tls.Dial("tcp", host, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	_, _ = fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: %s=%s\r\n\r\n",
+		path, host, SessionCookie, cookie)
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("upgrade as %s: %v %v", cookie, resp, err)
+	}
+	return &bufConn{Conn: c, r: br}
+}
+
+// wsEcho checks a WebSocket through the fake extension is still open.
+func wsEcho(t *testing.T, ws net.Conn) {
+	t.Helper()
+	_ = ws.SetDeadline(time.Now().Add(5 * time.Second))
+	defer func() { _ = ws.SetDeadline(time.Time{}) }()
+	if _, err := ws.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(ws, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("echo: %q %v", buf, err)
 	}
 }

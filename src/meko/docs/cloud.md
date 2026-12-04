@@ -194,7 +194,7 @@ What Meko does and relies on (`internal/cloudlink`'s `browser_signin.go`, `inter
   `CLOUD_SYNC_UNSUPPORTED`.
 - **The session** is a random 32-byte cookie, `__Host-meko_session` (HttpOnly, Secure,
   SameSite=Lax, 7 days); `auth_sessions` keeps its SHA-256, its expiry, the User-Agent and the
-  peer's address. Signing out deletes it. **Any change to the link** ends every session, through
+  peer's address. Signing out deletes it and closes the extension WebSockets it opened. **Any change to the link** ends every session, and closes every WebSocket opened under one, through
   the server (the `Changed` hook) or `meko cloud-link` with no server running: the link says who
   the owner is. It also voids the sign-ins started under the link before: the waiting ones are
   dropped, and `finish` keeps a session only if the link it asked about is still the one saved

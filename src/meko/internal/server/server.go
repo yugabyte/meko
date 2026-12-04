@@ -106,6 +106,9 @@ type WebStatus struct {
 	// Enabled is [web] enabled, as the listener has taken it up: false while meko ui stop keeps
 	// browsers out (the port stays open to agents and the CLI, on 127.0.0.1).
 	Enabled bool `json:"enabled"`
+	// SignIn is [web] signin as the listener has taken it up: none, or cloud. Empty from an older
+	// Meko, which has no sign-in.
+	SignIn string `json:"signin,omitempty"`
 }
 
 // UploadBodyLimit caps an upload link's body: a 50 MiB file and its multipart framing.

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -45,23 +44,31 @@ func TestEndSessions(t *testing.T) {
 }
 
 // meko ui opens this computer's own address while remote access asks other computers to sign in,
-// so the owner here never meets the sign-in page; else the server's link.
+// so the owner here never meets the sign-in page; else the server's link. Both the sign-in mode
+// and the port are the running server's (its status), whatever config.toml says.
 func TestLocalUILink(t *testing.T) {
-	t.Setenv("MEKO_PORT", "7123") // another test's server may have set it
-	l := paths.New(t.TempDir())
-	remote := &server.WebStatus{URL: "https://my-meko.example:7123", Access: config.AccessRemote}
-	link := remote.URL + "/"
-	if got := localUILink(l, remote, link); got != link {
-		t.Errorf("no config, so no sign-in: %q", got)
+	remote := func(signin string) server.StatusReply {
+		return server.StatusReply{Port: 7123,
+			Web: &server.WebStatus{URL: "https://my-meko.example:7123", Access: config.AccessRemote, SignIn: signin}}
 	}
-	if err := os.WriteFile(l.Config, []byte("[server]\nport = 7123\n\n[web]\nsignin = \"cloud\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := localUILink(l, remote, link); got != "http://127.0.0.1:7123/" {
+	link := "https://my-meko.example:7123/"
+	if got := localUILink(remote(config.SignInCloud), link); got != "http://127.0.0.1:7123/" {
 		t.Errorf("remote with sign-in: %q", got)
 	}
-	local := &server.WebStatus{URL: "http://127.0.0.1:7123", Access: config.AccessLocal}
-	if got := localUILink(l, local, local.URL+"/"); got != local.URL+"/" {
+	// A port from --port or the service's MEKO_PORT is the one the server reports.
+	moved := remote(config.SignInCloud)
+	moved.Port = 9555
+	if got := localUILink(moved, link); got != "http://127.0.0.1:9555/" {
+		t.Errorf("server on another port: %q", got)
+	}
+	for _, signin := range []string{config.SignInNone, ""} { // "" is an older Meko, with no sign-in
+		if got := localUILink(remote(signin), link); got != link {
+			t.Errorf("remote without sign-in (%q): %q", signin, got)
+		}
+	}
+	local := server.StatusReply{Port: 7123,
+		Web: &server.WebStatus{URL: "http://127.0.0.1:7123", Access: config.AccessLocal, SignIn: config.SignInCloud}}
+	if got := localUILink(local, local.Web.URL+"/"); got != local.Web.URL+"/" {
 		t.Errorf("local access: %q", got)
 	}
 }

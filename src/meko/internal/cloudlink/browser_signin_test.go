@@ -216,11 +216,18 @@ func TestBrowserSignInNeedsALink(t *testing.T) {
 func TestBrowserSignInIsTheStartingBrowsers(t *testing.T) {
 	ctx := context.Background()
 	s, f := signInService(t)
-	start, _ := s.StartBrowserSignIn(ctx, callback, "/", br)
-	code, state := f.allow(t, start, true)
+	// Each case starts its own sign-in: one finish uses it up, so a second would only meet a missing one.
 	for _, other := range []string{"", "browser-2"} {
-		if _, err := s.FinishBrowserSignIn(ctx, code, state, other); !errors.Is(err, ErrSignInExpired) {
+		start, err := s.StartBrowserSignIn(ctx, callback, "/", br)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, state := f.allow(t, start, true)
+		if _, err = s.FinishBrowserSignIn(ctx, code, state, other); !errors.Is(err, ErrSignInExpired) {
 			t.Fatalf("browser %q: %v", other, err)
+		}
+		if _, err = s.FinishBrowserSignIn(ctx, code, state, br); !errors.Is(err, ErrSignInExpired) {
+			t.Fatalf("browser %q left the sign-in usable: %v", other, err)
 		}
 	}
 	if f.exchanges != 0 {

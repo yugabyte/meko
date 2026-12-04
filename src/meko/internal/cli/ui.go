@@ -79,7 +79,7 @@ func runUI(l paths.Layout, stdout, stderr io.Writer) int {
 	}
 	link := w.URL + "/"
 	if canOpenBrowser() {
-		link = localUILink(l, w, link)
+		link = localUILink(st, link)
 		if err = openBrowser(link); err != nil {
 			fmt.Fprintf(stderr, "meko: couldn't open the browser (%v); open the link below instead\n", err)
 		}
@@ -89,16 +89,14 @@ func runUI(l paths.Layout, stdout, stderr io.Writer) int {
 }
 
 // localUILink is the link to open in a browser on this computer: this computer's own address while
-// remote access asks other computers to sign in, else link.
-func localUILink(l paths.Layout, w *server.WebStatus, link string) string {
-	if w.Access != config.AccessRemote {
+// remote access asks other computers to sign in, else link. Both come from the running server (its
+// status), not config.toml, so a port or sign-in set by flag or the service's environment holds.
+func localUILink(st server.StatusReply, link string) string {
+	w := st.Web
+	if w == nil || w.Access != config.AccessRemote || w.SignIn != config.SignInCloud || st.Port == 0 {
 		return link
 	}
-	cfg, err := config.Load(l.Config, os.Getenv, config.Overrides{})
-	if err != nil || cfg.Web.SignIn != config.SignInCloud {
-		return link
-	}
-	return webURL(config.Web{Access: config.AccessLocal}, cfg.Server.Port) + "/"
+	return webURL(config.Web{Access: config.AccessLocal}, st.Port) + "/"
 }
 
 var errWebOff = errors.New("the web UI is off. Turn it on with meko ui start")

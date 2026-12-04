@@ -377,6 +377,9 @@ func Serve(ctx context.Context, o ServeOptions) (err error) {
 			if err := st.DeleteAllSessions(context.WithoutCancel(ctx)); err != nil {
 				log.Error("ending the browsers' sessions after a Meko Cloud link change", "error", err)
 			}
+			// And their open extension WebSockets (Kode's terminals), which the proxies hijacked, so
+			// deleting the rows doesn't reach them. This computer's own, opened without a session, stay.
+			web.closeSessionWebSockets()
 			go cloud.CloudTools(context.WithoutCancel(ctx))
 			web.notify(ctx, "cloud")
 		},

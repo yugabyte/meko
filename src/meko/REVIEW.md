@@ -43,7 +43,8 @@ findings by severity: **blocker** (breaks a rule below, loses data, or opens a s
       `__Host-meko_session` (only its SHA-256 stored, 7 days), missing one is a 401
       `SIGNIN_REQUIRED` (a 303 to `/signin` for an extension's page), the sign-in starts and returns
       only at Meko's configured address (never the request's Host), Meko keeps no Meko Cloud
-      credential of the person's, and any change to the Meko Cloud link ends every session
+      credential of the person's, and any change to the Meko Cloud link ends every session; ending a
+      session (that, or signing out) closes the extension WebSockets it opened
       ([docs/cloud.md](docs/cloud.md#signing-in-to-remote-access-through-meko-cloud)). `[web] signin`
       is read from `config.toml` only, never `web.toml`. While the web UI is off (`meko ui stop`) no browser gets in, `/` and
       `/ext/<name>/` answer 404, agents keep the port, and the WebSockets the proxy upgraded close

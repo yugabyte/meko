@@ -19,6 +19,7 @@ import (
 	"github.com/yugabyte/meko/src/meko/internal/cloudlink"
 	"github.com/yugabyte/meko/src/meko/internal/config"
 	"github.com/yugabyte/meko/src/meko/internal/envelope"
+	"github.com/yugabyte/meko/src/meko/internal/extproxy"
 )
 
 // Sign-in through Meko Cloud for remote access ([web] signin = "cloud", docs/web.md and
@@ -213,11 +214,37 @@ func (s *Server) signInFinish(c echo.Context) error {
 	return envelope.OK(c, map[string]string{"next": got.Next})
 }
 
+// withSession marks a request a signed-in browser sent with its session, so an extension
+// WebSocket it opens (a Kode terminal) closes when that session ends; the proxies' hijacked
+// connections outlive the session row otherwise. The credential check has already let it in.
+func (s *Server) withSession(r *http.Request) *http.Request {
+	if r.TLS == nil || !s.signInRequired() || s.opts.Web.Sessions == nil {
+		return r
+	}
+	ck, err := r.Cookie(SessionCookie)
+	if err != nil || ck.Value == "" {
+		return r
+	}
+	id, sessions := tokenSHA256(ck.Value), s.opts.Web.Sessions
+	return extproxy.WithSession(r, id, func() bool {
+		ok, err := sessions.SessionValid(context.WithoutCancel(r.Context()), id, time.Now())
+		if err != nil {
+			s.opts.Logger.Error("reading a browser session", "error", err)
+		}
+		return ok
+	})
+}
+
 func (s *Server) signOut(c echo.Context) error {
 	r := c.Request()
 	if ck, err := r.Cookie(SessionCookie); err == nil && ck.Value != "" && s.opts.Web.Sessions != nil {
-		if err = s.opts.Web.Sessions.DeleteSession(r.Context(), tokenSHA256(ck.Value)); err != nil {
+		id := tokenSHA256(ck.Value)
+		if err = s.opts.Web.Sessions.DeleteSession(r.Context(), id); err != nil {
 			return err
+		}
+		// After the delete: a WebSocket opening meanwhile finds the session gone, or is closed here.
+		for _, p := range s.opts.Web.Extensions() {
+			p.CloseSession(id)
 		}
 	}
 	c.SetCookie(&http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,

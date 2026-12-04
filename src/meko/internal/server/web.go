@@ -386,6 +386,6 @@ func (s *Server) extension(c echo.Context) error {
 	if p == nil {
 		return echo.ErrNotFound
 	}
-	p.ServeHTTP(c.Response(), c.Request())
+	p.ServeHTTP(c.Response(), s.withSession(c.Request()))
 	return nil
 }
