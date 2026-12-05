@@ -4,7 +4,7 @@
  * task's review in its worktree (`runner.ts`) and `meko kode review` in the folder it runs in
  * (`headless.ts`), so they review the same change the same way.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isGotchasDatapack, parseMekoMd } from '../../shared/mekomd.js';
@@ -89,9 +89,28 @@ export interface ChangeAccount {
   design: string | null;
   /** Read only when the MEKO.md files may be trusted and there's a Meko to search. */
   meko: boolean;
+  /**
+   * The conversation_id the passes send on their Meko calls when there are datapacks, or null to give
+   * them none: a task's review gives the same one every round (`reviewConversation`), `meko kode review`
+   * a new one per run.
+   */
+  conversation: string | null;
   /** Read after the diff, with it in hand. */
   issues: () => Promise<ReviewIssue[]>;
   prior: PriorRound[];
+}
+
+/**
+ * The conversation_id a task's review gives its passes: a UUID derived from the review's id, so every
+ * round (each reads the change again) and every restart sends the same one. Null when the steps run
+ * as turns of the review session (`reviewSteps: 'turns'`, Kiro) and its system prompt already gives
+ * the session's own (`ownConversation`: the project has datapacks), which two ids would contradict.
+ * Subagents need it: they see neither the session's system prompt nor its SessionStart context.
+ */
+export function reviewConversation(reviewId: string, steps: 'subagents' | 'turns', ownConversation: boolean): string | null {
+  if (steps === 'turns' && ownConversation) return null;
+  const h = createHash('sha256').update(`kode-review:${reviewId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
 /** What the passes read: the diff from the merge-base to the working tree, and everything around it. */
@@ -123,7 +142,7 @@ export async function readChange(a: ChangeAccount): Promise<{ ctx: ReviewContext
       history: await readHistory(wt, mergeBase, diff),
       issues: await a.issues(),
       datapacks,
-      ...(datapacks.length ? { mekoConversation: randomUUID() } : {}),
+      ...(datapacks.length && a.conversation ? { mekoConversation: a.conversation } : {}),
       prior: a.prior,
       // As Claude is told every path: Claude Code asks before reading through /net.
       worktree: claudePath(wt),

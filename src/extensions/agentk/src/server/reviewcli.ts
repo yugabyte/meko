@@ -7,7 +7,7 @@
  * record the server counts (`review/clirecords.ts`).
  */
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -556,7 +556,7 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     const prDescription = pr ? `${pr.title}\n\n${pr.body ?? ''}`.trim() : a.description?.trim() || null;
     const { ctx, diff } = await readChange({
       folder, repo: folder, base, dir, branch, title: pr?.title || branch, prDescription, description: '', design: null,
-      meko: !!meko, issues: () => readIssues(folder, dir, issueRefs, io), prior,
+      meko: !!meko, conversation: randomUUID(), issues: () => readIssues(folder, dir, issueRefs, io), prior,
     });
     if (!diff.files.length) {
       finish('done', { detail: 'nothing changed against the base' });

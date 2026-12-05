@@ -516,9 +516,14 @@ here keeps its old text through Retry; the scorers' base is rendered again at ea
 
 **Meko.** In a trusted repo, Kode reads the `MEKO.md` files that apply (the root's and each
 changed file's ancestors': a table of Datapack, ID and What's in it, `src/shared/mekomd.ts`) and
-lists their datapacks in the base prompt, with a conversation_id for every Meko call (a new UUID per
-review: Meko Cloud refuses a call without one or with one that isn't a UUID, and a pass left to
-make one up sends a name such as `cli-805d4c18f3-s1`). The passes search the gotchas datapack (its name ends in
+lists their datapacks in the base prompt, with a conversation_id for every Meko call: Meko Cloud
+refuses a call without one or with one that isn't a UUID, and a pass left to make one up sends a
+name such as `cli-805d4c18f3-s1`. A task's review gives a UUID derived from the review's id, so
+every round sends the same one (`reviewConversation` in `review/context.ts`); `meko kode review` a
+new one per run. Subagent passes need it, since they see neither the review session's system prompt
+nor its SessionStart context. Kiro runs each step as a turn of the review session, whose system
+prompt already gives the session's own conversation when the project has datapacks, so there the
+base prompt gives none. The passes search the gotchas datapack (its name ends in
 `/gotchas`, as the cloud's miner names them) themselves with `knowledgebase_search` and its id, and
 may search the others with `context_search`; a finding credits a gotcha (`MG-<n>`) only with the
 sentence it instantiates, and Kode drops a credit without one. A credit keeps that sentence
