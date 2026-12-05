@@ -62,7 +62,9 @@ a repo's own stage prompts get them too, and only when the project has datapacks
 > `--settings` file sessions launch with turns the Meko plugin off (`enabledPlugins` set to
 > `false` for each `meko-agent-skills@…` key in Claude Code's plugin registry, and for
 > `meko-agent-skills@meko-agent-skills`), so its SessionStart, PreCompact and SessionEnd hooks and
-> its checkpoint timer don't run either. A session launched before the change keeps the plugin
+> its checkpoint timer don't run either. A code review's subagents still get the plugin's
+> `meko-mcp-tools` skill, from Kode's copy of the skill alone, which has no hooks
+> ([code-review.md](code-review.md)). A session launched before the change keeps the plugin
 > until it's launched again. Sessions also get `MEKO_CHECKPOINT_INTERVAL=2147483`, the longest
 > interval Node's `setInterval` honours (a larger one would fire every millisecond), for a plugin
 > that still runs; with capture on, the launcher clears any inherited `MEKO_CHECKPOINT_INTERVAL`.

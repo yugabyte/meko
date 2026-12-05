@@ -167,7 +167,21 @@ as the cloud's separate processes do (`HARNESS_CAPS.reviewSteps`):
   depend on the order: reports are keyed by step. The turn's end is the sweep's end, so the
   subagents must run inside it: Claude Code backgrounds a subagent by default, which ends the turn
   before any step reports, so a Claude Code review session launches with
-  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`.
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`. Claude Code's subagents also get the meko-agent-skills
+  plugin's `meko-mcp-tools` skill preloaded (`"skills"` in `--agents`, `REVIEW_SKILL`), so a pass
+  follows it when it calls Meko. It has to be the bare name, since a plugin-namespaced one doesn't
+  load. Every tier gets it, because a tier runs passes and scorers alike. If no plugin the session
+  loads has the skill, Claude Code ignores the name without a word.
+  The skill comes from the user's own installed and enabled plugin, but the session often won't
+  load that plugin. While `[meko] capture_transcripts` is off (the default), Kode's `--settings`
+  turns it off in every session (see datapacks.md). On a home under `/net`, Claude Code refuses an
+  install whose recorded path is on a network drive. In either case the session loads a copy of
+  the skill alone, `kode-meko-skill`, in `run/mod/meko-skill` (`mekoReviewPluginDir` in
+  `src/server/mekoskill.ts`). The copy is the skill's folder (SKILL.md and its references) with a
+  manifest of its own and no hooks, so the plugin's capture hooks never run because of it. With
+  capture on and a local install, the session loads the user's plugin and gets no copy.
+  The skill doesn't give a pass a `conversation_id`, and without one a pass that has the skill
+  skips Meko, so it relies on the id in the base prompt.
 - `turns` (Kiro): each step is a turn of its own. The first starts the review session (on its
   tier's model, when one is set); each later one goes when the turn before ends, after `/clear`
   and, when the tier has a model, `/model`. Those are Kiro's own commands, which start no turn and
@@ -455,7 +469,17 @@ A step's launch (`reviewStepArgs` in `src/server/claude.ts`): print mode, `--out
 (its tokens and cost; `stream-json` with `--verbose` for a kept run's transcript), only Read, Grep and Glob of its own tools, `--strict-mcp-config` with the run's
 `mcp.json`, `--allowedTools` the two report tools and Meko's `knowledgebase_search` and
 `context_search` in the default permission mode (in `-p` anything else that asks is denied, so a
-step never hangs on a prompt), the run folder by `--add-dir`, and no session kept. It reads no
+step never hangs on a prompt), the run folder by `--add-dir`, and no session kept. When the step
+gets Meko, and the user's Claude Code has the meko-agent-skills plugin installed and enabled
+(`mekoSkillsPluginDir` in `src/server/capture.ts`: the first install in Claude Code's plugin
+registry that has `skills/meko-mcp-tools/SKILL.md`), the step loads Kode's hook-less copy of that
+skill (`mekoStepPluginDir`, the same `run/mod/meko-skill` a review session loads) with
+`--plugin-dir`, in its local spelling (`claudePath()`). It also adds `Skill` to its tools, so it can
+follow the skill on its Meko calls. The copy has none of the plugin's hooks, and every hook is off
+anyway, so nothing captures a step's transcript, which holds the diff, into Meko. Skill asks no
+permission (Claude Code 2.1.319), so no allow rule names it. With no settings source, a step sees
+only Claude Code's own skills and the copy's: the reviewed repo's `.claude/skills` and the user's
+`~/.claude/skills` don't load. It reads no
 settings file, the user's or the repo's (`--setting-sources ''`): only the sign-in part of the
 user's (`signInSettings`: `env`, `apiKeyHelper`, as the work queue's Slack read takes), with every
 hook off, so nothing the user pre-allowed (an MCP server's writes, `bypassPermissions`) runs while a

@@ -203,7 +203,9 @@ hole), **major** (wrong behavior users will hit), **minor** (clarity, style, sma
       prompt calls the list's rows data. What it returns only adds items to the queue.
 - [ ] A `meko kode review` step (`reviewStepArgs` in `claude.ts`, `claudeSteps` in
       `review/headless.ts`) is a `claude -p` that reads a diff someone else may have written (a
-      PR's, with `--pr`), so it keeps `--tools Read,Grep,Glob`, `--strict-mcp-config` with only the
+      PR's, with `--pr`), so it keeps `--tools Read,Grep,Glob` (plus `Skill`, only with Kode's
+      hook-less copy of the Meko plugin's skill as its one `--plugin-dir`, when the step gets Meko:
+      `mekoStepPluginDir()`), `--strict-mcp-config` with only the
       run's own `mcp.json` (the review's tools socket, and Meko only when the change's `MEKO.md` lists
       datapacks), `--permission-mode default` with only the two report tools and Meko's
       `knowledgebase_search` and `context_search` allowed, `--setting-sources ''` with only the
