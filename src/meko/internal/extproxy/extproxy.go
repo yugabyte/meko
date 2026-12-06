@@ -221,9 +221,54 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Header.Set(PrefixHeader, at)
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		w = &tracking{ResponseWriter: w, track: p.track}
+		sess, _ := r.Context().Value(sessionKey{}).(session)
+		w = &tracking{ResponseWriter: w, track: func(c net.Conn) net.Conn { return p.track(c, sess) }}
 	}
 	p.rp.ServeHTTP(w, r)
+}
+
+type sessionKey struct{}
+
+// session is the browser session a request came in with: id is its key, and valid reports whether
+// it's still live.
+type session struct {
+	id    string
+	valid func() bool
+}
+
+// WithSession marks r as sent under the browser session id, so a WebSocket it upgrades ends with
+// that session (CloseSession, CloseSessions). valid is asked once the connection is tracked: a
+// session ended while the upgrade was under way closes it there, since ending a session deletes it
+// before it closes its connections.
+func WithSession(r *http.Request, id string, valid func() bool) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, session{id: id, valid: valid}))
+}
+
+// CloseSession closes the WebSockets upgraded under the session id: that browser signed out.
+func (p *Proxy) CloseSession(id string) {
+	if id != "" {
+		p.closeWhere(func(c *trackedConn) bool { return c.session == id })
+	}
+}
+
+// CloseSessions closes every WebSocket upgraded under a session: the sessions all ended (a Meko
+// Cloud link change). Those opened without one, from this computer, stay open.
+func (p *Proxy) CloseSessions() {
+	p.closeWhere(func(c *trackedConn) bool { return c.session != "" })
+}
+
+func (p *Proxy) closeWhere(match func(*trackedConn) bool) {
+	p.mu.Lock()
+	var closing []net.Conn
+	for c := range p.conns {
+		if tc, ok := c.(*trackedConn); ok && match(tc) {
+			closing = append(closing, c)
+		}
+	}
+	p.mu.Unlock()
+	for _, c := range closing {
+		_ = c.Close()
+	}
 }
 
 // CloseAll closes the WebSockets the proxy upgraded: a server's shutdown doesn't, since
@@ -240,16 +285,21 @@ func (p *Proxy) CloseAll() {
 	}
 }
 
-func (p *Proxy) track(c net.Conn) net.Conn {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	tc := &trackedConn{Conn: c}
+func (p *Proxy) track(c net.Conn, sess session) net.Conn {
+	tc := &trackedConn{Conn: c, session: sess.id}
 	tc.done = func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		delete(p.conns, tc)
 	}
+	p.mu.Lock()
 	p.conns[tc] = struct{}{}
+	p.mu.Unlock()
+	// Tracked first, then checked: a session ended meanwhile was either deleted before this check
+	// or closes this connection after it.
+	if sess.valid != nil && !sess.valid() {
+		_ = tc.Close()
+	}
 	return tc
 }
 
@@ -271,8 +321,9 @@ func (t *tracking) Unwrap() http.ResponseWriter { return t.ResponseWriter }
 
 type trackedConn struct {
 	net.Conn
-	once sync.Once
-	done func()
+	session string // the browser session it was upgraded under, or "" for none
+	once    sync.Once
+	done    func()
 }
 
 func (c *trackedConn) Close() error {
