@@ -589,7 +589,9 @@ here keeps its old text through Retry; the scorers' base is rendered again at ea
 
 **Meko.** In a trusted repo, Kode reads the `MEKO.md` files that apply (the root's and each
 changed file's ancestors': a table of Datapack, ID and What's in it, `src/shared/mekomd.ts`) and
-lists their datapacks in the base prompt. The passes search the gotchas datapack (its name ends in
+lists their datapacks in the base prompt, with a conversation_id for every Meko call (Meko Cloud
+refuses one that isn't a UUID, and passes make one up): one per review (`reviewConversation`), one
+per `meko kode review` run, and none on Kiro, whose review session gives its own. The passes search the gotchas datapack (its name ends in
 `/gotchas`, as the cloud's miner names them) themselves with `knowledgebase_search` and its id, and
 may search the others with `context_search`; a finding credits a gotcha (`MG-<n>`) only with the
 sentence it instantiates, and Kode drops a credit without one. A credit keeps that sentence

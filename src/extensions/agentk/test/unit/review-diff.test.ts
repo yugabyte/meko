@@ -75,7 +75,7 @@ describe('the change a review reads', () => {
     g('update-ref', 'refs/remotes/upstream/main', 'main');
     const { ctx, diff } = await readChange({
       folder: dir, repo: dir, base: 'main', dir: runDir, branch: 'feature', title: 't', prDescription: null, description: '', design: null,
-      meko: false, issues: async () => [], prior: [],
+      meko: false, conversation: null, issues: async () => [], prior: [],
     });
     expect(diff.files.map((f) => f.path)).toEqual(['src/app.ts']);
     expect(ctx.baseRef).toBe('upstream/main');
