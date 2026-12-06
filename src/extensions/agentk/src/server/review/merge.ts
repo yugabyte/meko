@@ -2,13 +2,21 @@
  * The review's algorithm, as the agent-k reviewer runs it (`multi.go`, `score.go`, `validate.go`):
  * merging what the passes report into candidates, the refutation gate a scorer has to pass to drop
  * one, which candidates survive scoring, and which of those can be shown on the change's diff.
+ * Then Kode's own last step: a round's write-up folded into the findings it kept (`applyWriteup`),
+ * and those findings as the task is given them (`taskFindings`).
  */
-import { MIN_SWEEPS, noCounts, SEVERITIES, type CodeReviewFinding, type GotchaCredit, type SeverityCounts } from '../../shared/codereview.js';
+import { MIN_SWEEPS, foldedInto, mergedIntoText, noCounts, SEVERITIES, type CodeReviewFinding, type GotchaCredit, type SeverityCounts } from '../../shared/codereview.js';
 import { anchorsLine } from './diff.js';
-import type { Candidate, Diff, Finding, PassReport, ScoreReport, Tier } from './types.js';
+import type { Candidate, Diff, Finding, PassReport, ScoreReport, Tier, Writeup } from './types.js';
 
 /** The tier each scorer runs on: the cloud's scorers run on the small model. */
 export const SCORER_TIER: Tier = 'small';
+
+/**
+ * The tier a round's write-up runs on: its text is the first account of the code a person reads,
+ * and it decides which findings are one problem.
+ */
+export const WRITEUP_TIER: Tier = 'large';
 
 /**
  * The most scorers started at once: a round can have dozens of candidates, so they run in batches
@@ -168,13 +176,10 @@ export function findingCredits(f: Finding): GotchaCredit[] {
 /**
  * A round's verdict on its candidates: the scorers' answers applied (`scores`, by candidate number
  * from 1), the ones that survive scoring (`keepScored`, when the strategy scores), then Validate.
- * Every candidate becomes a finding keyed `<round>:<number>`, kept or dropped with the reason;
- * `post` is the kept candidates, strongest first (`keepScored`'s order). The candidates are changed
- * in place (their scores).
+ * Every candidate becomes a finding keyed `<round>:<number>`, kept or dropped with the reason. The
+ * candidates are changed in place (their scores).
  */
-export function judgeRound(o: { round: number; cands: Candidate[]; scores: Map<number, ScoreReport>; diff: Diff; scored: boolean }): {
-  findings: CodeReviewFinding[]; post: Candidate[];
-} {
+export function judgeRound(o: { round: number; cands: Candidate[]; scores: Map<number, ScoreReport>; diff: Diff; scored: boolean }): CodeReviewFinding[] {
   const { round, cands, scores } = o;
   cands.forEach((c, i) => {
     const s = scores.get(i + 1);
@@ -190,7 +195,7 @@ export function judgeRound(o: { round: number; cands: Candidate[]; scores: Map<n
     if (post.includes(c) || dropReason.has(c)) continue;
     dropReason.set(c, c.refuted ? 'refuted' : `confidence below ${MIN_CONFIDENCE}`);
   }
-  const findings = cands.map((c, i): CodeReviewFinding => {
+  return cands.map((c, i): CodeReviewFinding => {
     const s = scores.get(i + 1);
     return {
       key: `${round}:${i + 1}`, round, sweep: c.sweep, file: c.finding.file, line: c.finding.line, severity: c.finding.severity, comment: c.finding.comment,
@@ -198,14 +203,6 @@ export function judgeRound(o: { round: number; cands: Candidate[]; scores: Map<n
       reason: s ? (s.verdict === 'refuted' ? s.refutation : s.reason) : null, kept: post.includes(c), dropped: post.includes(c) ? null : dropReason.get(c) ?? null, outcome: null,
     };
   });
-  return { findings, post };
-}
-
-/** How many of each severity. */
-export function countsOf(cands: Candidate[]): SeverityCounts {
-  const counts = noCounts();
-  for (const c of cands) counts[c.finding.severity]++;
-  return counts;
 }
 
 /**
@@ -225,4 +222,69 @@ export function mergeNotes(reports: PassReport[]): string {
   }
   if (parts.length <= 1) return parts[0] ?? '';
   return parts.map((p) => `- ${p}`).join('\n');
+}
+
+/** How many findings of each severity. */
+export function countsOfFindings(findings: Pick<CodeReviewFinding, 'severity'>[]): SeverityCounts {
+  const counts = noCounts();
+  for (const f of findings) counts[f.severity]++;
+  return counts;
+}
+
+/**
+ * Folds a round's write-up into the findings it kept (`findings`: the round's, as `judgeRound` gave
+ * them, changed in place). Each problem's first finding stands for it: it takes the write-up's
+ * words, the worst severity of the problem's findings, and their gotcha credits. The others are
+ * dropped as the same problem (`mergedInto`), so the counts, the task's prompt and the outcomes
+ * have one finding for each problem; they keep their own text, which the panel shows under it and
+ * the task still gets. The write-up decides the words and the grouping, and nothing else: a key it
+ * names that isn't a kept finding of the round is skipped (`checkWriteup` refuses such a write-up).
+ */
+export function applyWriteup(findings: CodeReviewFinding[], writeup: Writeup): void {
+  const kept = new Map(findings.filter((f) => f.kept).map((f) => [f.key, f]));
+  for (const p of writeup.problems) {
+    const [main, ...rest] = p.findings.map((k) => kept.get(k)).filter((f): f is CodeReviewFinding => !!f);
+    if (!main) continue;
+    main.title = p.title;
+    main.happens = p.happens;
+    main.fix = p.fix;
+    main.unsure = p.unsure;
+    for (const f of rest) {
+      if (rank(f.severity) < rank(main.severity)) main.severity = f.severity;
+      for (const c of f.credits) {
+        if (main.gotchas.includes(c.id)) continue;
+        main.gotchas.push(c.id);
+        main.credits.push(c);
+      }
+      f.kept = false;
+      f.dropped = mergedIntoText(main.key);
+      f.mergedInto = main.key;
+    }
+  }
+}
+
+const oneLine = (s: string) => s.trim().replace(/\s*\n\s*/g, ' ');
+
+/** `:12` for a line in `file`, else the whole place. */
+const placeIn = (file: string, f: Pick<CodeReviewFinding, 'file' | 'line'>) => (f.file === file ? `:${f.line}` : `${f.file}:${f.line}`);
+
+/**
+ * A round's kept findings as the task is given them (`{{findings}}`), a line for each, by its key,
+ * the worst first. One with a write-up leads with it, then names the other places of the same
+ * problem, and keeps what the passes wrote under it: their comments hold the file and line
+ * citations the task checks the finding against. The user's note follows the finding it's on.
+ */
+export function taskFindings(round: CodeReviewFinding[]): string {
+  // Array.prototype.sort is stable: findings of one severity stay in the order they were raised.
+  return round.filter((f) => f.kept).sort((a, b) => rank(a.severity) - rank(b.severity)).map((f) => {
+    const gotchas = f.gotchas.length ? ` (Meko gotcha ${f.gotchas.join(', ')})` : '';
+    const note = f.you?.note ? `\n  - The user's note: ${oneLine(f.you.note)}` : '';
+    const head = `- [${f.key}] \`${f.file}:${f.line}\``;
+    if (!f.title) return `${head} **${f.severity}**${gotchas}: ${f.comment.trim()}${note}`;
+    const folded = foldedInto(round, f);
+    const also = folded.length ? ` (also ${folded.map((x) => placeIn(f.file, x)).join(', ')})` : '';
+    const unsure = f.unsure ? `\n  - Not checked: ${oneLine(f.unsure)}` : '';
+    const passes = [f, ...folded].map((x) => `\n    - \`${x.file}:${x.line}\` (${x.passes.join(', ')}): ${oneLine(x.comment)}`).join('');
+    return `${head}${also} **${f.severity}**${gotchas}: ${f.title}${/[.!?]$/.test(f.title) ? '' : '.'} ${oneLine(f.happens ?? '')} Fix: ${oneLine(f.fix ?? '')}${unsure}${note}\n  - From the review's passes:${passes}`;
+  }).join('\n');
 }

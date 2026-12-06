@@ -16,7 +16,7 @@ import { moreSweeps } from '../../src/server/review/merge.js';
 import { strategyFor } from '../../src/server/review/strategies.js';
 import type { Diff, FileChange, ReviewContext } from '../../src/server/review/types.js';
 import {
-  UsageError, dollars, duration, formatFindings, parseReviewArgs, progressText, readPriorRounds, stepEnv, untrustedPr, type CliPr,
+  UsageError, dollars, duration, formatFindings, jsonFinding, parseReviewArgs, progressText, readPriorRounds, stepEnv, untrustedPr, type CliPr,
 } from '../../src/server/reviewcli.js';
 import { reviewUsage } from '../../src/server/usage.js';
 import { tempDir } from '../helpers.js';
@@ -170,6 +170,7 @@ describe('meko kode review: the command line', () => {
     expect(progressText({ phase: 'sweep', sweep: 1, depth: 1, done: 3, total: 5 })).toBe('Passes 3/5');
     expect(progressText({ phase: 'sweep', sweep: 2, depth: 3, done: 0, total: 5 })).toBe('Passes 0/5 · sweep 2 of up to 3');
     expect(progressText({ phase: 'score', done: 4, total: 9 })).toBe('Scoring 4/9');
+    expect(progressText({ phase: 'writeup' })).toBe('Writing up the findings');
   });
 });
 
@@ -258,8 +259,20 @@ function ctxFor(dir: string): { ctx: ReviewContext; diff: Diff } {
  */
 function scripted(review: () => HeadlessReview, o: {
   reports?: (pass: string, sweep: number) => unknown; score?: (n: number) => unknown; skip?: Set<string>; log?: string[]; running?: { now: number; max: number };
+  /** The write-up step's report, by how many times it was asked for; without it the step never reports, and the findings go as the passes wrote them. */
+  writeup?: (ask: number) => unknown;
 }): StepRunner {
+  let asks = 0;
   return async (s: HeadlessStep) => {
+    if (s.id === 'r1w') {
+      if (!o.writeup) return { usage: noUsage(), error: 'no write-up' };
+      o.log?.push(s.id);
+      const text = readFileSync(s.file, 'utf8');
+      expect(text).toContain('"step": "r1w"');
+      expect(text).toContain('# The findings the review kept');
+      review().onTool('review_report', { step: s.id, report: o.writeup(++asks) });
+      return { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, costUsd: 0.5 } };
+    }
     o.log?.push(s.id);
     if (o.running) o.running.max = Math.max(o.running.max, ++o.running.now);
     await new Promise((r) => setTimeout(r, 5));
@@ -311,7 +324,10 @@ describe('the headless review', () => {
     expect(r.findings.find((f) => f.line === 9)).toMatchObject({ kept: false, dropped: 'refuted' });
     expect(r.findings.find((f) => f.line === 40)).toMatchObject({ kept: false, dropped: 'line is outside the diff' });
     expect(r.counts).toEqual({ blocker: 1, major: 0, minor: 0 });
+    // No write-up came (asked for twice): the findings and the notes go as the passes wrote them.
     expect(r.notes).toBe('The migration has no down step.');
+    expect(r.change).toBeNull();
+    expect(r.kept[0].title).toBeUndefined();
     expect(r.sweeps).toBe(1);
     expect(r.usage).toEqual({ input: 8, output: 16, cacheRead: 24, cacheWrite: 32, costUsd: 4 });
     // Each pass's own run, in the strategy's order, and the scorers' together: they add up to the total.
@@ -324,6 +340,57 @@ describe('the headless review', () => {
       { pass: 'claims', sweep: 1, reported: true, findings: 0, usage: spent, error: null },
     ]);
     expect(r.scoring).toEqual({ steps: 3, reported: 3, usage: { input: 3, output: 6, cacheRead: 9, cacheWrite: 12, costUsd: 1.5 } });
+  });
+
+  it('writes the kept findings up as its last step: one finding for each problem, asked again when the write-up leaves one out', async () => {
+    const dir = tempDir('kode-headless-');
+    const log: string[] = [];
+    const finding = (line: number, severity: string, comment: string) => ({ file: 'src/a.ts', line, severity, comment, gotchas: [] });
+    const problem = (findings: string[], title: string) => ({ title, happens: 'The count is one short.', fix: 'Start at zero.', unsure: '', findings });
+    const writeup = (problems: unknown[]) => ({ change: { what: 'It counts from one now.', where: [{ file: 'src/a.ts', line: 2, does: 'The loop.' }] }, problems, notes: '' });
+    const phases: string[] = [];
+    const { ctx, diff } = ctxFor(dir);
+    const review: HeadlessReview = new HeadlessReview({
+      strategy: strategyFor('sagittarius-3.0'), depth: 1, ctx, diff, base: 'BASE', dir, signal: new AbortController().signal, progress: (p) => phases.push(p.phase),
+      runStep: scripted(() => review, {
+        log,
+        reports: (pass) => (pass === 'diff' ? { summary: 'No blocking issues.', findings: [finding(2, 'minor', 'Off by one.'), finding(5, 'major', 'The same, at the caller.'), finding(9, 'minor', 'Nit.')] } : undefined),
+        // The first leaves a finding out, which Kode refuses; asked again, it has all three.
+        writeup: (ask) => writeup(ask === 1 ? [problem(['1:1', '1:2'], 'The loop skips the first item')] : [problem(['1:1', '1:2'], 'The loop skips the first item'), problem(['1:3'], 'A nit')]),
+      }),
+    });
+    const r = await review.run();
+    expect(log.slice(-2)).toEqual(['r1w', 'r1w']);
+    expect(phases.at(-1)).toBe('writeup');
+    expect(r.change).toEqual({ what: 'It counts from one now.', where: [{ file: 'src/a.ts', line: 2, does: 'The loop.', changed: true }] });
+    // Two findings were one problem: it's counted once, at the worst of their severities.
+    expect(r.kept.map((f) => [f.key, f.line, f.severity, f.title])).toEqual([['1:1', 2, 'major', 'The loop skips the first item'], ['1:3', 9, 'minor', 'A nit']]);
+    expect(r.counts).toEqual({ blocker: 0, major: 1, minor: 1 });
+    expect(r.findings.find((f) => f.key === '1:2')).toMatchObject({ kept: false, mergedInto: '1:1' });
+    // The write-up read the passes' notes: its own are what the reader gets.
+    expect(r.notes).toBe('');
+
+    const text = formatFindings(r, [duration(60_000)], false);
+    expect(text).toBe([
+      'What this change does',
+      '  It counts from one now.',
+      '  - src/a.ts:2: The loop.',
+      '',
+      'major    src/a.ts:2 (also :5)',
+      '         The loop skips the first item',
+      '         The count is one short.',
+      '         Fix: Start at zero.',
+      '',
+      'minor    src/a.ts:9',
+      '         A nit',
+      '         The count is one short.',
+      '         Fix: Start at zero.',
+      '',
+      '2 findings: 1 major, 1 minor · 1m 00s',
+    ].join('\n'));
+    expect(jsonFinding(r.kept[0], r.findings)).toMatchObject({
+      key: '1:1', comment: 'Off by one.', title: 'The loop skips the first item', happens: 'The count is one short.', fix: 'Start at zero.', unsure: '', also: [{ file: 'src/a.ts', line: 5 }],
+    });
   });
 
   it('runs another sweep while one adds something, past the second', async () => {

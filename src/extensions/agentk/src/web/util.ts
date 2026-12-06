@@ -2,7 +2,7 @@ import { HARNESS_CAPS, harnessOf, type HarnessId } from '../shared/harnesses';
 import type { SyntheticEvent } from 'react';
 import { INSTRUCTIONS_MAX, LEARN_WARN_FILES, LEARN_WARN_PRS, STAGE_LABELS, type LearnScope } from '../shared/types';
 import { mekoDatapackPath } from '../shared/mekourls';
-import { YOU_CANCELLED, countsText, isStrategySetting, resolveReview, reviewHolds, reviewRunning, reviewSettled, reviewWaitsOnYou, type CodeReviewDetail, type CodeReviewFinding, type CodeReviewSummary, type ReviewOverrides, type ReviewSettings } from '../shared/codereview';
+import { DISMISSED_BY_YOU, SEVERITIES, YOU_CANCELLED, countsText, isStrategySetting, resolveReview, reviewHolds, reviewRunning, reviewSettled, reviewWaitsOnYou, type CodeReviewDetail, type CodeReviewFinding, type CodeReviewSummary, type ReviewOverrides, type ReviewSettings, type ReviewWriteup } from '../shared/codereview';
 import { stepOf } from '../shared/stages';
 import type { ClaudeCodeStatus, HarnessStatus, KiroPlan, LearnProgress, MekoFirstTurn, MekoGaps, MekoLearning, MekoSaved, MekoStatus, ModelUsage, Project, ProjectWithSessions, ReviewingPr, Session, SessionStatus, Stage, TokenUsage } from '../shared/types';
 
@@ -1021,35 +1021,90 @@ export function designLanding(prev: Landing, on: boolean, at: number | null, now
   return [prev, false];
 }
 
+/** One group of a review's findings in its panel (`findingGroups`). */
+export interface FindingGroup {
+  key: string;
+  label: string;
+  /** Kept ones and the running round's candidates, the worst first. */
+  findings: CodeReviewFinding[];
+  /** The ones the user dismissed. */
+  dismissed: CodeReviewFinding[];
+  /** The ones the review dropped itself (refuted, outside the diff, …). */
+  dropped: CodeReviewFinding[];
+}
+
 /**
  * A review's findings grouped for its panel: by round, then by the sweep that first raised them,
- * in that order, each group's dropped findings (`dismissed`, shown under Dismissed, with the ones
- * the user dismisses while the round waits on them) apart from the rest, its kept ones and the
- * running round's candidates not yet kept or dropped. A round or sweep
- * is named only when the review had more than one.
+ * in that order. Each group has its kept findings and the running round's candidates not yet kept
+ * or dropped, the worst first (`findings`); the ones the user dismissed, while the round waits on
+ * them or once sent (`dismissed`); and the ones the review dropped itself (`dropped`). A finding
+ * the round's write-up folded into another (`mergedInto`) is in none: its row shows under that one
+ * (`foldedInto`). A round or sweep is named only when the review had more than one.
  */
-export function findingGroups(
-  findings: CodeReviewFinding[],
-): { key: string; label: string; findings: CodeReviewFinding[]; dismissed: CodeReviewFinding[] }[] {
+export function findingGroups(all: CodeReviewFinding[]): FindingGroup[] {
+  const findings = all.filter((f) => !f.mergedInto);
   const rounds = new Set(findings.map((f) => f.round)).size > 1;
   const sweeps = new Set(findings.map((f) => f.sweep)).size > 1;
-  const groups = new Map<
-    string,
-    { key: string; label: string; round: number; sweep: number; findings: CodeReviewFinding[]; dismissed: CodeReviewFinding[] }
-  >();
+  const groups = new Map<string, FindingGroup & { round: number; sweep: number }>();
   for (const f of findings) {
     const key = `${f.round}:${f.sweep}`;
     let g = groups.get(key);
     if (!g) {
       const label = [rounds ? `Round ${f.round}` : '', sweeps ? `sweep ${f.sweep}` : ''].filter(Boolean).join(', ');
-      g = { key, label: label ? label[0].toUpperCase() + label.slice(1) : 'Findings', round: f.round, sweep: f.sweep, findings: [], dismissed: [] };
+      g = { key, label: label ? label[0].toUpperCase() + label.slice(1) : 'Findings', round: f.round, sweep: f.sweep, findings: [], dismissed: [], dropped: [] };
       groups.set(key, g);
     }
-    ((f.kept || f.pending) && !f.you?.dismissed ? g.findings : g.dismissed).push(f);
+    if (f.you?.dismissed || f.dropped === DISMISSED_BY_YOU) g.dismissed.push(f);
+    else (f.kept || f.pending ? g.findings : g.dropped).push(f);
   }
+  // A severity the page doesn't know goes last.
+  const rank = (f: CodeReviewFinding) => (SEVERITIES.includes(f.severity) ? SEVERITIES.indexOf(f.severity) : SEVERITIES.length);
   return [...groups.values()]
     .sort((a, b) => a.round - b.round || a.sweep - b.sweep)
-    .map(({ key, label, findings: fs, dismissed }) => ({ key, label, findings: fs, dismissed }));
+    // Array.prototype.sort is stable: findings of one severity stay in the order they came.
+    .map(({ key, label, findings: fs, dismissed, dropped }) => ({ key, label, findings: [...fs].sort((a, b) => rank(a) - rank(b)), dismissed, dropped }));
+}
+
+/**
+ * What a review's panel says beside its findings: each round's notes (`shown`), and the passes'
+ * own summaries for the rounds that have a write-up (`passes`, kept out of the way: the write-up
+ * read them, and carries what the reader must know in its own notes). A round without a write-up
+ * shows the passes' summaries, as before there was one.
+ */
+export function reviewNotes(detail: Pick<CodeReviewDetail, 'notes' | 'writeups'>): { shown: { round: number; text: string }[]; passes: { round: number; text: string }[] } {
+  const written = new Set(detail.writeups.map((w) => w.round));
+  const said = detail.notes.filter((n) => n.text.trim());
+  const shown = [
+    ...detail.writeups.filter((w) => w.notes.trim()).map((w) => ({ round: w.round, text: w.notes })),
+    ...said.filter((n) => !written.has(n.round)),
+  ].sort((a, b) => a.round - b.round);
+  return { shown, passes: said.filter((n) => written.has(n.round)) };
+}
+
+/**
+ * The write-up the panel leads with: the last round's that has one. `earlier`: a later round has
+ * none (it kept nothing, or its write-up didn't come), so this one read the change before the fixes
+ * since, and a line it names may have moved. The panel says so.
+ */
+export function latestWriteup(detail: Pick<CodeReviewDetail, 'writeups'> & { review: Pick<CodeReviewSummary, 'round'> }): (ReviewWriteup & { earlier: boolean }) | null {
+  const last = detail.writeups.reduce<ReviewWriteup | null>((l, w) => (!l || w.round > l.round ? w : l), null);
+  return last && { ...last, earlier: last.round < detail.review.round };
+}
+
+/**
+ * Each path by its file name, with as many of its folders before it as tell it from the others:
+ * `src/a/x.ts` and `src/b/x.ts` are `a/x.ts` and `b/x.ts`, and `src/a/y.ts` is `y.ts`. The panel
+ * shows a finding's place this way, since a whole path pushes the line number off a phone.
+ */
+export function placeNames(paths: string[]): Map<string, string> {
+  const unique = [...new Set(paths)];
+  const tail = (p: string, n: number) => p.split('/').slice(-n).join('/');
+  return new Map(unique.map((p) => {
+    const depth = p.split('/').length;
+    let n = 1;
+    while (n < depth && unique.some((q) => q !== p && tail(q, n) === tail(p, n))) n++;
+    return [p, tail(p, n)];
+  }));
 }
 
 /**
