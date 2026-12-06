@@ -41,10 +41,14 @@ func readCodex(Target) (*server, []string, error) {
 		return nil, nil, err
 	}
 	s, ok := cfg.MCPServers[ServerName]
-	if !ok || s.Enabled != nil && !*s.Enabled { // one turned off is one Codex doesn't use
+	if !ok {
 		return nil, nil, nil
 	}
-	return &server{url: s.URL, auth: s.HTTPHeaders["Authorization"]}, nil, nil
+	return &server{
+		url:      s.URL,
+		auth:     s.HTTPHeaders["Authorization"],
+		disabled: s.Enabled != nil && !*s.Enabled,
+	}, nil, nil
 }
 
 // connectCodex writes Meko into Codex's config.toml: codex mcp add takes no headers, only the name
