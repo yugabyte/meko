@@ -19,9 +19,9 @@ import { errMsg } from '../log.js';
 import { claudePath } from '../paths.js';
 import { HttpError } from '../projects.js';
 import type { FixAfter } from '../prompts.js';
-import { parseSettings, projectRow, sessionRepo, sessionReview, sessionRow, type SessionRow } from '../store.js';
+import { parseSettings, projectDatapacks, projectRow, sessionRepo, sessionReview, sessionRow, type SessionRow } from '../store.js';
 import { TOOLS_SERVER } from '../tooldefs.js';
-import { readChange, writeIssue } from './context.js';
+import { readChange, reviewConversation, writeIssue } from './context.js';
 import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, countsOf, findingCredits, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
 import { basePrompt, passPrompt, scoreBase, scorePrompt, stepList, sweepContext } from './prompt.js';
 import { checkOutcomes, checkReport, checkScore } from './schemas.js';
@@ -588,6 +588,7 @@ export class CodeReviews {
       description: task.initial_prompt ?? '',
       design: this.design(task),
       meko: repoConfigTrusted(task) && this.core.mekoStatus.configured,
+      conversation: reviewConversation(r.id, HARNESS_CAPS[harnessOf(task.harness)].reviewSteps, projectDatapacks(this.db, task.project_id).length > 0),
       issues: () => this.issues(task, dir),
       prior: this.prior(r),
     });

@@ -6,6 +6,7 @@ vi.mock('../../src/server/paths.js', async (orig) => ({
   claudePath: (p: string) => p.replace(/^\/net\/box(?=\/)/, ''),
 }));
 
+import { reviewConversation } from '../../src/server/review/context.js';
 import { basePrompt, clipDescription, passPrompt, priorRounds, scoreBase, scorePrompt, stepList, sweepContext, trimPriorRounds } from '../../src/server/review/prompt.js';
 import { PASS_FOOTER, strategyFor } from '../../src/server/review/strategies.js';
 import type { Candidate, Diff, PriorRound, ReviewContext } from '../../src/server/review/types.js';
@@ -83,17 +84,32 @@ describe('the base prompt', () => {
     expect(clipDescription(run.join('\n'), 10)).toBe(`meko_x0:yy\n\n[truncated]\n\n${run.slice(2).map((l) => l.slice(0, 300)).join('\n')}`);
   });
 
-  it('names the datapacks and tells the passes to search the gotchas one by its id', () => {
+  it.each([
+    ['without a conversation_id', undefined],
+    ['with the conversation_id for every Meko call', '0b5c5d8e-3f2a-4a4e-9c1d-2f6b7a8e9d10'],
+  ])('names the datapacks and tells the passes to search the gotchas one by its id, %s', (_how, mekoConversation) => {
     const base = basePrompt(ctx({
       datapacks: [
         { name: 'adlc/repo/demo-repo/gotchas', id: 'g-id', about: 'Gotchas.', gotchas: true },
         { name: 'adlc/proj/demo-repo/api', id: 'p-id', about: '', gotchas: false },
       ],
+      ...(mekoConversation ? { mekoConversation } : {}),
     }), diff);
     expect(base).toContain('`knowledgebase_search`, passing its `datapack_id`');
     expect(base).toContain('`adlc/repo/demo-repo/gotchas` (datapack_id `g-id`) — gotchas: Gotchas.');
     expect(base).toContain('`context_search`');
     expect(base).toContain('When unsure,\ncredit none');
+    if (mekoConversation) expect(base).toContain(`Pass conversation_id "${mekoConversation}" on every Meko call.`);
+    else expect(base).not.toContain('conversation_id');
+  });
+
+  it("gives a task's review one conversation_id for every round, and none beside a Kiro session's own", () => {
+    const id = reviewConversation('rev-1', 'subagents', true);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(reviewConversation('rev-1', 'subagents', false)).toBe(id);
+    expect(reviewConversation('rev-1', 'turns', false)).toBe(id);
+    expect(reviewConversation('rev-2', 'subagents', true)).not.toBe(id);
+    expect(reviewConversation('rev-1', 'turns', true)).toBeNull();
   });
 
   it('lists written issues to read and others by their titles', () => {
