@@ -127,10 +127,10 @@ func claudeEntry(raw json.RawMessage, env map[string]any) *server {
 
 // readClaude reads the user scope's meko server, and notes the folders whose own (local scope) meko
 // server isn't the target: Claude Code uses it there instead.
-func readClaude(t Target) (*server, []string, error) {
+func readClaude(t Target) (*server, string, []string, error) {
 	cfg, err := readClaudeConfig()
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	env := claudeEnv()
 	var notes []string
@@ -139,7 +139,7 @@ func readClaude(t Target) (*server, []string, error) {
 			notes = append(notes, claudeFolderNote(dir, s.url))
 		}
 	}
-	return claudeEntry(cfg.MCPServers[ServerName], env), notes, nil
+	return claudeEntry(cfg.MCPServers[ServerName], env), urlOf(cfg.MCPServers[ServerName]), notes, nil
 }
 
 func claudeFolderNote(dir, url string) string {
