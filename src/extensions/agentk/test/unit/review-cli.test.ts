@@ -197,6 +197,11 @@ describe('a review step on Claude Code', () => {
     expect(stream[stream.indexOf('--output-format') + 1]).toBe('stream-json');
     expect(stream).toContain('--verbose');
     expect(stream).toContain('--no-session-persistence');
+    expect(args).not.toContain('--plugin-dir');
+    // Given the Meko skill's plugin: it's loaded, with the Skill tool for it.
+    const skill = reviewStepArgs({ model: '', mcpConfig: '/m', runDir: '/r', pluginDir: '/run/mod/meko-skill' });
+    expect(skill[skill.indexOf('--plugin-dir') + 1]).toBe('/run/mod/meko-skill');
+    expect(skill[skill.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Skill');
   });
 
   it("reads a streamed step's result from its last result line, and names its transcripts", () => {

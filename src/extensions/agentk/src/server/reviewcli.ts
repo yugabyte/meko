@@ -25,6 +25,7 @@ import { issueOrPr, repoVisibility } from './github.js';
 import { SESSION_MARKERS } from './launcher.js';
 import { errMsg } from './log.js';
 import { probeLocalMeko, type LocalMeko } from './mekolocal.js';
+import { mekoStepPluginDir } from './mekoskill.js';
 import { mekoDirOf } from './movehome.js';
 import { claudePath, type Paths } from './paths.js';
 import { cliReviewsDir, sweepOldRecords, writeCliRecord, CLI_RECORD_V, type CliReviewRecord } from './review/clirecords.js';
@@ -355,6 +356,7 @@ export interface ReviewIo {
   /** The step runner (tests swap it). */
   steps?: (o: {
     command: string; models: Record<Tier, string>; mcpConfig: string; runDir: string; cwd: string; env: NodeJS.ProcessEnv; signIn?: Record<string, unknown>; transcripts?: string;
+    pluginDir?: string | null;
   }) => StepRunner;
 }
 
@@ -593,6 +595,8 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     const make = io.steps ?? claudeSteps;
     const runStep = make({
       command: cfg.claude.command, models, mcpConfig, runDir: dir, cwd: folder, env: stepEnv(io.env), signIn: signInSettings(), transcripts: outDir ?? undefined,
+      // Meko's skill (Kode's hook-less copy) for the steps' Meko calls, only when they get Meko.
+      pluginDir: servers[REVIEW_MEKO_SERVER] ? mekoStepPluginDir(paths) : null,
     });
     const r = new HeadlessReview({
       strategy, depth, ctx, diff, base: prompt, dir, signal: controller.signal, runStep,

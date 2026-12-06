@@ -141,11 +141,15 @@ for v in "$PWD" "\${PROFILE_RAN-unset}" "\${MEKO_AGENT_ID-unset}" "\${MEKO_CHECK
 
   it("gives a code-review session its review subagents, on their models or the session's own, and takes its writes away", () => {
     const { args } = run(spec({
-      agents: [{ name: 'kode-review-large', description: 'A step.', prompt: 'Do the step.', model: 'opus' }, { name: 'kode-review-mid', description: 'A step.', prompt: 'Do the step.', model: '' }],
+      agents: [
+        { name: 'kode-review-large', description: 'A step.', prompt: 'Do the step.', model: 'opus', skills: ['meko-mcp-tools'] },
+        { name: 'kode-review-mid', description: 'A step.', prompt: 'Do the step.', model: '', skills: [] },
+      ],
       disallowedTools: ['Bash', 'Edit'],
     }));
+    // Skills preloaded by bare name; no key for an agent with none.
     expect(JSON.parse(args[args.indexOf('--agents') + 1])).toEqual({
-      'kode-review-large': { description: 'A step.', prompt: 'Do the step.', model: 'opus' },
+      'kode-review-large': { description: 'A step.', prompt: 'Do the step.', model: 'opus', skills: ['meko-mcp-tools'] },
       'kode-review-mid': { description: 'A step.', prompt: 'Do the step.' },
     });
     expect(args[args.indexOf('--disallowedTools') + 1]).toBe('Bash Edit');

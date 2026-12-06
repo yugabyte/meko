@@ -10,6 +10,7 @@ import {
 import { HARNESS_CAPS, harnessOf, type HarnessId } from '../../shared/harnesses.js';
 import { parseGithubRef } from '../../shared/github-refs.js';
 import type { OpenPrReview } from '../../shared/types.js';
+import { REVIEW_SKILL } from '../claude.js';
 import { globalReview } from '../config.js';
 import type { Core } from '../core.js';
 import { all, get, run, tx } from '../db.js';
@@ -124,6 +125,8 @@ export interface ReviewAgent {
   prompt: string;
   /** The harness's model for the tier, or '' for the session's own. */
   model: string;
+  /** Skills preloaded into the subagent, by bare name (Claude Code's `--agents`; other harnesses ignore them). */
+  skills: string[];
 }
 
 /** What a code-review session is launched with beyond any session's launch (`LaunchInput.review`). */
@@ -771,6 +774,8 @@ export class CodeReviews {
         model: models[tier],
         description: `One step of Kode's code review on the ${tier} model: a review pass or a scorer. Use only when Kode's prompt names it.`,
         prompt: 'You are one step of Kode\'s code review. Do exactly what the file your prompt names says, report with the Kode tool it names, and change no file.',
+        // Meko's skill, for a pass's Meko calls: every tier, since a tier runs passes and scorers alike.
+        skills: [REVIEW_SKILL],
       })),
     };
   }

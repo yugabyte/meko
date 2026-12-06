@@ -154,6 +154,41 @@ describe('meko kode review', () => {
     expect(records()).toMatchObject([{ state: 'done', pr: true }]);
   });
 
+  it("loads the Meko plugin's skill into the steps when they get Meko, and not otherwise", async () => {
+    fake('review-reports.json', LEDGERS);
+    writeFileSync(join(repo, 'MEKO.md'), '| Datapack | ID | What\'s in it |\n|---|---|---|\n| `adlc/repo/demo-repo/gotchas` | `5ecf7f7e-f931-43b1-a520-c2df99e0675f` | Gotchas. |\n');
+    g('add', 'MEKO.md');
+    g('commit', '-q', '-m', 'Add MEKO.md');
+    // Claude Code's plugin registry, with the Meko plugin installed and enabled.
+    const claudeDir = join(home, 'claude-config');
+    const plugin = join(claudeDir, 'plugins', 'cache', 'meko-agent-skills', 'abc');
+    mkdirSync(join(plugin, 'skills', 'meko-mcp-tools'), { recursive: true });
+    writeFileSync(join(plugin, 'skills', 'meko-mcp-tools', 'SKILL.md'), '---\nname: meko-mcp-tools\n---\n');
+    writeFileSync(join(claudeDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'meko-agent-skills@meko-agent-skills': [{ installPath: plugin }] } }));
+    writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'meko-agent-skills@meko-agent-skills': true } }));
+    process.env.CLAUDE_CONFIG_DIR = claudeDir;
+    try {
+      const meko = async () => ({ url: 'http://127.0.0.1:1/mcp', token: 'test-token' });
+      expect(await runReview(paths, [], io({ meko }))).toBe(0);
+      // Kode's copy of the skill alone, without the plugin's hooks.
+      const copy = join(paths.run, 'mod', 'meko-skill');
+      expect(readFileSync(join(copy, 'skills', 'meko-mcp-tools', 'SKILL.md'), 'utf8')).toContain('name: meko-mcp-tools');
+      for (const x of steps()) {
+        expect(x.args[x.args.indexOf('--plugin-dir') + 1]).toBe(copy);
+        expect(x.args[x.args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Skill');
+      }
+      // No Meko: the steps make no Meko calls, so no plugin.
+      rmSync(join(fakeDir, 'review-steps.jsonl'));
+      expect(await runReview(paths, [], io())).toBe(0);
+      for (const x of steps()) {
+        expect(x.args).not.toContain('--plugin-dir');
+        expect(x.args[x.args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob');
+      }
+    } finally {
+      delete process.env.CLAUDE_CONFIG_DIR;
+    }
+  });
+
   it("tells the passes about --prior's earlier rounds, and refuses a file it can't read, recording nothing", async () => {
     fake('review-reports.json', LEDGERS);
     const file = join(home, 'rounds.json');
