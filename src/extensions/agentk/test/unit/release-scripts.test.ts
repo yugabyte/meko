@@ -67,11 +67,12 @@ describe('release-notes.sh', () => {
     commit('fix(meko): a Meko fix');
     commit('feat(meko,present): a Meko and Present change');
     commit('fix(presenter/web): a Present fix under its old component');
+    commit('feat(voyager/install): a Voyager Migration Factory change');
     const r = run('release-notes.sh', ['--product', 'agentk']);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('- agentk/web: stop clipping the rail');
     expect(r.stdout).toContain('- repo: a release script');
-    expect(r.stdout).not.toMatch(/meko|present|Present|first|before the switch|Breaking/);
+    expect(r.stdout).not.toMatch(/meko|present|Present|voyager|first|before the switch|Breaking/);
   });
 
   it('gives Meko only its own subjects, since Meko’s last tag, and exits 3 with none', () => {

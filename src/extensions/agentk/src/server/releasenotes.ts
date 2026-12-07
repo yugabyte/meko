@@ -24,11 +24,12 @@ export interface NoteCommit {
 const SUBJECT = new RegExp(`^(${RELEASE_TYPES.join('|')})(?:\\(([^)]*)\\))?(!?): (.+)$`);
 const PR = /\s*\(#(\d+)\)$/;
 /**
- * A component that isn't Kode's: a subject that names only such components (Meko's and Present's,
- * which release those; `presenter` was Present's before it was `present`) isn't Kode's, and one that names one in a list
+ * A component that isn't Kode's: a subject that names only such components (Meko's, Present's
+ * and the Voyager Migration Factory's, which release those or nothing yet; `presenter` was
+ * Present's before it was `present`) isn't Kode's, and one that names one in a list
  * with Kode's (feat(agentk,meko): ...) is (`exclude` in scripts/release/product.sh).
  */
-const OTHER_PRODUCT = /^(meko|present|presenter)(\/|$)/;
+const OTHER_PRODUCT = /^(meko|present|presenter|voyager)(\/|$)/;
 
 /**
  * Release notes for a range of commits, newest first, by the rules of
