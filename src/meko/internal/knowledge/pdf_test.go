@@ -2,9 +2,11 @@ package knowledge
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -473,5 +475,200 @@ func TestPDFFormBomb(t *testing.T) {
 	cancel()
 	if _, err := pdfText(done, data, 1<<30); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled: %v", err)
+	}
+}
+
+// flateStream adds a stream with dict's entries and data compressed with /FlateDecode, and returns
+// its number, for streams too large to write out.
+func (f *pdfFile) flateStream(t *testing.T, dict string, data io.Reader) int {
+	t.Helper()
+	var b bytes.Buffer
+	w, err := zlib.NewWriterLevel(&b, zlib.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(w, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return f.stream(dict+" /Filter /FlateDecode", b.String())
+}
+
+// repeated is s n times, as a reader, so a large stream needn't be held in memory.
+func repeated(s string, n int) io.Reader {
+	return io.LimitReader(&cycle{s: s}, int64(len(s)*n))
+}
+
+type cycle struct {
+	s string
+	i int
+}
+
+func (c *cycle) Read(p []byte) (int, error) {
+	for n := range p {
+		p[n] = c.s[c.i]
+		c.i = (c.i + 1) % len(c.s)
+	}
+	return len(p), nil
+}
+
+// plot is a dense figure: 4M path operators, about 64 for each byte of the file it's in.
+func plot() io.Reader {
+	return io.MultiReader(strings.NewReader("0 0 m\n"), repeated("10 10 l 20 20 l\n", 2_000_000),
+		strings.NewReader("S\n"))
+}
+
+// A dense figure is read whole, on the page and in a form drawn once: a stream's first run isn't
+// counted against the budget, however many operators it has.
+func TestPDFDenseFigure(t *testing.T) {
+	end := strings.NewReader(line(50, "End marker after the figure"))
+	var f pdfFile
+	font := f.helvetica()
+	onPage := f.bytes(f.page(resources(font), f.flateStream(t, "", io.MultiReader(plot(), end))))
+	if text := readPDF(t, onPage); !strings.Contains(text, "End marker after the figure") {
+		t.Errorf("on the page: %q", text)
+	}
+
+	end = strings.NewReader(line(50, "End marker after the figure"))
+	f = pdfFile{}
+	font = f.helvetica()
+	fig := f.flateStream(t, formDict(resources(font), ""), plot())
+	content := f.flateStream(t, "", io.MultiReader(strings.NewReader("/Fig Do\n"), end))
+	inForm := f.bytes(f.page(resources(font, "Fig", fig), content))
+	if text := readPDF(t, inForm); !strings.Contains(text, "End marker after the figure") {
+		t.Errorf("in a form: %q", text)
+	}
+}
+
+// Streams drawn again are counted: a dense form that draws itself, and pages that share a dense
+// content stream, are stopped soon, keeping the text read so far. With no text read, the PDF is
+// invalid, not one with no text.
+func TestPDFDrawnAgain(t *testing.T) {
+	dense := func() io.Reader { return repeated("10 10 l\n", 200_000) }
+	for _, tc := range []struct {
+		name, text string
+		data       func() []byte
+	}{
+		{"dense form drawing itself", "Bomb", func() []byte {
+			var f pdfFile
+			font := f.helvetica()
+			bomb := f.reserve()
+			f.flateStream(t, formDict(resources(font, "Fm", bomb), ""),
+				io.MultiReader(strings.NewReader(line(700, "Bomb")), dense(), strings.NewReader("/Fm Do /Fm Do")))
+			return f.bytes(f.page(resources(font, "Fm", bomb), f.stream("", "/Fm Do")))
+		}},
+		{"dense form drawing itself, no text", "", func() []byte {
+			var f pdfFile
+			font := f.helvetica()
+			bomb := f.reserve()
+			f.flateStream(t, formDict(resources(font, "Fm", bomb), ""),
+				io.MultiReader(dense(), strings.NewReader("/Fm Do /Fm Do")))
+			return f.bytes(f.page(resources(font, "Fm", bomb), f.stream("", "/Fm Do")))
+		}},
+		{"pages sharing a dense stream", "Shared", func() []byte {
+			var f pdfFile
+			font := f.helvetica()
+			shared := f.flateStream(t, "", io.MultiReader(strings.NewReader(line(700, "Shared")), dense()))
+			pages := make([]int, 2000)
+			for i := range pages {
+				pages[i] = f.page(resources(font), shared)
+			}
+			return f.bytes(pages...)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := tc.data()
+			start := time.Now()
+			text, err := pdfText(context.Background(), data, 1<<30)
+			if d := time.Since(start); d > 20*time.Second {
+				t.Errorf("took %v", d)
+			}
+			if tc.text == "" {
+				if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "draws too much") {
+					t.Errorf("got %q, %v; want ErrInvalid", text, err)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(text, tc.text) {
+				t.Errorf("got %d bytes, %v", len(text), err)
+			}
+			if n := strings.Count(text, tc.text); n > 100 {
+				t.Errorf("%q read %d times; the budget should stop it far sooner", tc.text, n)
+			}
+		})
+	}
+}
+
+// A stream that inflates far past the file is stopped at the deadline, not read to its end.
+func TestPDFInflatingStream(t *testing.T) {
+	var f pdfFile
+	font := f.helvetica()
+	data := f.bytes(f.page(resources(font), f.flateStream(t, "", repeated("q Q\n", 50_000_000))))
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := pdfText(ctx, data, 1<<30)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err %v, want the deadline's", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("took %v past a 100ms deadline", d)
+	}
+}
+
+// streamOffset tells streams apart, and gives the same stream the same offset however it's reached:
+// a library upgrade that moves the field fails here, not silently in the budget.
+func TestStreamOffset(t *testing.T) {
+	var f pdfFile
+	font := f.helvetica()
+	a := f.stream(formDict(resources(font), ""), line(700, "A"))
+	b := f.stream(formDict(resources(font), ""), line(700, "B"))
+	data := f.bytes(f.page(resources(font, "A", a, "B", b, "A2", a), f.stream("", "/A Do /B Do")))
+	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	xo := r.Page(1).Resources().Key("XObject")
+	offA, okA := streamOffset(xo.Key("A"))
+	offB, okB := streamOffset(xo.Key("B"))
+	offA2, okA2 := streamOffset(xo.Key("A2"))
+	if !okA || !okB || !okA2 || offA == offB || offA != offA2 {
+		t.Errorf("A %d %v, B %d %v, A again %d %v", offA, okA, offB, okB, offA2, okA2)
+	}
+	if _, ok := streamOffset(xo); ok {
+		t.Error("a dictionary has an offset")
+	}
+}
+
+// q saves at most maxSaved states: a stream of q's keeps no more in memory, and a Q past the cap
+// restores nothing, so the Qs that match saved states still restore them.
+func TestPDFSavedStatesCapped(t *testing.T) {
+	run := func(content string) *contentReader {
+		var f pdfFile
+		font := f.helvetica()
+		data := f.bytes(f.page(resources(font), f.stream("", content)))
+		r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := &budget{ctx: context.Background(), ops: minOps, text: 1 << 20}
+		in := &contentReader{g: textState{Th: 1, CTM: identity}, b: b, fonts: map[string]*pdf.Font{}}
+		p := r.Page(1)
+		in.run(p.V.Key("Contents"), p.Resources(), 0)
+		return in
+	}
+	in := run(strings.Repeat("q ", 100*maxSaved))
+	if len(in.saved) != maxSaved {
+		t.Errorf("%d states saved, want %d", len(in.saved), maxSaved)
+	}
+	in = run("1 0 0 1 0 -400 cm q 1 0 0 1 0 400 cm " + strings.Repeat("q ", 3*maxSaved) +
+		strings.Repeat("Q ", 3*maxSaved) + "Q " + line(700, "Restored"))
+	if len(in.saved) != 0 || in.unsaved != 0 {
+		t.Errorf("%d saved, %d unsaved after matching Qs", len(in.saved), in.unsaved)
+	}
+	if len(in.text) == 0 || in.text[0].Y != 300 {
+		t.Errorf("text %v: want it at y 300, under the first cm restored", in.text)
 	}
 }

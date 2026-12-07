@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -31,7 +32,7 @@ func pdfText(ctx context.Context, data []byte, limit int) (string, error) {
 	var out strings.Builder
 	read, broken := 0, 0
 	b := &budget{ctx: ctx, ops: opsPerByte*len(data) + minOps, text: limit}
-	for i := 1; i <= r.NumPage() && !b.spent; i++ {
+	for i := 1; i <= r.NumPage() && b.stopped == nil; i++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
@@ -62,6 +63,10 @@ func pdfText(ctx context.Context, data []byte, limit int) (string, error) {
 	if read == 0 && broken > 0 {
 		return "", invalid("the PDF's pages couldn't be read")
 	}
+	if errors.Is(b.stopped, errTooMuch) && strings.TrimSpace(out.String()) == "" {
+		// Not ErrNoText: the PDF may well have text, past what it was stopped at.
+		return "", invalid("the PDF draws too much to read")
+	}
 	return cleanText(out.String()), nil
 }
 
@@ -75,45 +80,103 @@ func pageText(p pdf.Page, b *budget) (texts []pdf.Text, ok bool) {
 	return pdfPageText(p, b), true
 }
 
-// The operators a PDF's pages may run, opsPerByte for each byte of the file plus minOps. Following
-// Do makes the work unbounded by the file's size: a form that draws itself k times runs k^10 times
-// at maxFormDepth. Real PDFs run far fewer: at most 0.35 an input byte across 48 ACL papers, 20
-// ReportLab PDFs and this package's writer corpus, so the budget only stops a hostile one. The
-// deadline stops one sooner (ctx is checked every 1024 operators), and the text budget keeps its
-// memory to the text cap.
+// The operators a PDF may run when it draws a stream again, opsPerByte for each byte of the file
+// plus minOps. A stream's first run is free: its operators are bounded by its own bytes, however
+// dense (a plot of 4M lines in 63 KB), and the deadline bounds the time. Drawing again is what makes
+// the work unbounded by the file's size: a form that draws itself k times runs k^10 times at
+// maxFormDepth, and pages can share one content stream. Real PDFs draw again little: a logo or a
+// header on each page.
 const (
 	opsPerByte = 16
 	minOps     = 1 << 20
 )
 
-// budget is what a PDF's reading may still spend across its pages: operators run, and bytes of text
-// collected (past the text cap they'd be cut anyway). Once either runs out, or ctx ends, spent is
-// set and the reading stops: no more operators run, no forms are entered, no text is added.
+// budget is what a PDF's reading may still spend across its pages: operators run in streams drawn
+// again, and bytes of text collected (past the text cap they'd be cut anyway). Once either runs out,
+// or ctx ends, the reading stops where it is: budget panics with errStop, which pdfPageText recovers,
+// keeping the text so far. pdf.Interpret can't be stopped otherwise: it reads the rest of a stream
+// whatever its callback does, so a stream that inflates to gigabytes would run on past the deadline.
+// What it handles without calling back (operands, pop, def, begin, end) isn't counted, so a stream
+// of only those still runs to its end.
 type budget struct {
-	ctx   context.Context
-	ops   int
-	text  int
-	spent bool
+	ctx     context.Context
+	ops     int   // operators left for streams drawn again
+	n       int   // operators run, for checking ctx every 1024
+	text    int   // bytes of text left
+	stopped error // why the reading stopped: errTooMuch, errTextCap or ctx's error; nil while it runs
+	drawn   map[int64]bool
 }
 
-// op counts one operator, and says whether the reading may go on.
-func (b *budget) op() bool {
-	if b.spent {
-		return false
-	}
-	b.ops--
-	if b.ops < 0 || b.ops%1024 == 0 && b.ctx.Err() != nil {
-		b.spent = true
-	}
-	return !b.spent
+var (
+	errStop    = errors.New("stop reading the PDF")
+	errTooMuch = errors.New("the PDF draws too much to read")
+	errTextCap = errors.New("the PDF's text reached the cap")
+)
+
+// stop ends the reading for err.
+func (b *budget) stop(err error) {
+	b.stopped = err
+	panic(errStop)
 }
 
-// add counts n bytes of text, and says whether the reading may go on.
-func (b *budget) add(n int) bool {
+// op counts one operator, again true when its stream is drawn again.
+func (b *budget) op(again bool) {
+	if b.stopped != nil {
+		panic(errStop)
+	}
+	if b.n++; b.n%1024 == 0 {
+		if err := b.ctx.Err(); err != nil {
+			b.stop(err)
+		}
+	}
+	if again {
+		if b.ops--; b.ops < 0 {
+			b.stop(errTooMuch)
+		}
+	}
+}
+
+// add counts n bytes of text.
+func (b *budget) add(n int) {
 	if b.text -= n; b.text < 0 {
-		b.spent = true
+		b.stop(errTextCap)
 	}
-	return !b.spent
+}
+
+// again marks a stream drawn, and says whether it was drawn before. A stream is known by where its
+// bytes start in the file; one whose start can't be found counts as drawn before.
+func (b *budget) again(strm pdf.Value) bool {
+	off, ok := streamOffset(strm)
+	if !ok || b.drawn[off] {
+		return true
+	}
+	if b.drawn == nil {
+		b.drawn = map[int64]bool{}
+	}
+	b.drawn[off] = true
+	return false
+}
+
+// streamOffset is where a stream's bytes start in the file, which tells one stream from another.
+// The library keeps it unexported (in the stream behind a pdf.Value), so it's read by reflection;
+// false when the value isn't a stream, or the library no longer keeps it there (TestStreamOffset).
+func streamOffset(v pdf.Value) (int64, bool) {
+	if v.Kind() != pdf.Stream {
+		return 0, false
+	}
+	data := reflect.ValueOf(v).FieldByName("data")
+	if !data.IsValid() || data.Kind() != reflect.Interface || data.IsNil() {
+		return 0, false
+	}
+	s := data.Elem()
+	if s.Kind() != reflect.Struct {
+		return 0, false
+	}
+	off := s.FieldByName("offset")
+	if !off.IsValid() || off.Kind() != reflect.Int64 {
+		return 0, false
+	}
+	return off.Int(), true
 }
 
 // pdfPageText is a page's pieces of text in the order it draws them: a text-only port of the
@@ -130,9 +193,18 @@ func (b *budget) add(n int) bool {
 //
 // Placement and widths are the library's own math, so writeLine sees the same numbers it did. An
 // operator with the wrong operands, or a Q with nothing saved, is skipped rather than panicking, and
-// a form that panics is skipped with the state it changed undone. What it does is bounded by b.
-func pdfPageText(p pdf.Page, b *budget) []pdf.Text {
+// a form that panics is skipped with the state it changed undone. What it does is bounded by b: once
+// b stops the reading, the page's text so far is returned.
+func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text) {
 	in := &contentReader{g: textState{Th: 1, CTM: identity}, b: b}
+	defer func() {
+		if r := recover(); r != nil {
+			if r != errStop {
+				panic(r)
+			}
+			text = in.text
+		}
+	}()
 	res := p.Resources()
 	in.fonts = map[string]*pdf.Font{}
 	contents := p.V.Key("Contents")
@@ -145,6 +217,11 @@ func pdfPageText(p pdf.Page, b *budget) []pdf.Text {
 	}
 	return in.text
 }
+
+// maxSaved is how many graphics states q may save at once: far past real PDFs (Acrobat's limit is
+// 28), and a stop for a stream of q's, each of which would otherwise keep a state in memory however
+// many the stream inflates to.
+const maxSaved = 1024
 
 // maxFormDepth is how deep Form XObjects may nest: far past real PDFs, and a stop for a form that
 // draws itself.
@@ -193,12 +270,13 @@ type textState struct {
 
 // contentReader interprets a page's content streams for their text.
 type contentReader struct {
-	b     *budget
-	g     textState
-	saved []textState          // q's saved states
-	base  int                  // the saved states the current form may not pop
-	fonts map[string]*pdf.Font // the current resources' fonts by name, each parsed once
-	text  []pdf.Text
+	b       *budget
+	g       textState
+	saved   []textState          // q's saved states, at most maxSaved
+	unsaved int                  // q's past maxSaved, whose Qs restore nothing
+	base    int                  // the saved states the current form may not pop
+	fonts   map[string]*pdf.Font // the current resources' fonts by name, each parsed once
+	text    []pdf.Text
 }
 
 // font is the current resources' font by name, parsed once, so its decoder is built once too.
@@ -233,9 +311,7 @@ func (in *contentReader) show(s string) {
 		in.text = append(in.text, pdf.Text{
 			Font: f, FontSize: trm[0][0], X: trm[2][0], Y: trm[2][1], W: w0 / 1000 * trm[0][0], S: string(ch),
 		})
-		if !in.b.add(utf8.RuneLen(ch)) {
-			return
-		}
+		in.b.add(utf8.RuneLen(ch))
 		g.Tm = translate((w0/1000*g.Tfs+g.Tc)*g.Th, 0).mul(g.Tm)
 	}
 }
@@ -253,13 +329,9 @@ func (g *textState) nextLine() {
 
 // run interprets one content stream, a page's or a form's, with resources res.
 func (in *contentReader) run(strm, res pdf.Value, depth int) {
+	again := in.b.again(strm)
 	pdf.Interpret(strm, func(stk *pdf.Stack, op string) {
-		if !in.b.op() {
-			for stk.Len() > 0 {
-				stk.Pop()
-			}
-			return
-		}
+		in.b.op(again)
 		args := make([]pdf.Value, stk.Len())
 		for i := len(args) - 1; i >= 0; i-- {
 			args[i] = stk.Pop()
@@ -272,9 +344,15 @@ func (in *contentReader) run(strm, res pdf.Value, depth int) {
 				g.CTM = m.mul(g.CTM)
 			}
 		case "q":
-			in.saved = append(in.saved, *g)
+			if len(in.saved) < maxSaved {
+				in.saved = append(in.saved, *g)
+			} else {
+				in.unsaved++
+			}
 		case "Q":
-			if n := len(in.saved); n > in.base {
+			if in.unsaved > 0 {
+				in.unsaved--
+			} else if n := len(in.saved); n > in.base {
 				*g = in.saved[n-1]
 				in.saved = in.saved[:n-1]
 			}
@@ -355,14 +433,18 @@ func (in *contentReader) run(strm, res pdf.Value, depth int) {
 
 // form interprets a Form XObject: its /Matrix on the current transformation, its own resources
 // (or the caller's when it has none), and the graphics state as it was before, after it. A form the
-// library panics on is skipped, so the rest of the page is still read.
+// library panics on is skipped, so the rest of the page is still read; a stop from the budget goes on
+// up to pdfPageText.
 func (in *contentReader) form(xo, res pdf.Value, depth int) {
-	g, saved, base, fonts := in.g, len(in.saved), in.base, in.fonts
+	g, saved, unsaved, base, fonts := in.g, len(in.saved), in.unsaved, in.base, in.fonts
 	defer func() {
-		_ = recover() // a malformed form is skipped; what it drew before failing is kept
-		in.g, in.saved, in.base, in.fonts = g, in.saved[:saved], base, fonts
+		r := recover() // a malformed form is skipped; what it drew before failing is kept
+		in.g, in.saved, in.unsaved, in.base, in.fonts = g, in.saved[:saved], unsaved, base, fonts
+		if r == errStop {
+			panic(r)
+		}
 	}()
-	in.base = saved
+	in.base, in.unsaved = saved, 0
 	m := xo.Key("Matrix")
 	nums := make([]pdf.Value, m.Len())
 	for i := range nums {

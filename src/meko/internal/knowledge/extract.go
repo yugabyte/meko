@@ -57,8 +57,9 @@ func Chunks(ctx context.Context, filename string, data []byte) (chunks []string,
 	case r := <-done:
 		chunks, err = r.chunks, r.err
 	case <-ctx.Done():
-		// PDF extraction and Markdown's heading finder check ctx between pages and windows; what
-		// runs meanwhile can't be stopped, and its result is dropped.
+		// PDF extraction checks ctx every 1024 operators and Markdown's heading finder between
+		// windows, so they mostly stop soon after; what runs meanwhile can't be stopped, and its
+		// result is dropped.
 		return nil, ctx.Err()
 	}
 	if err != nil {
