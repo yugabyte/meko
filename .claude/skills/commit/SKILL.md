@@ -37,12 +37,14 @@ the diff itself: check the staged files for secrets and personal data before com
 <type>(<component>[/<area>],<component>[/<area>])[!]: <summary>   # a change that ships in more than one
 ```
 
-The release workflows read commit subjects. The repo releases three products, each on its own train:
+The release workflows read commit subjects. The repo releases four products, each on its own train:
 Meko (`meko-release.yml`, tags `meko-v1.YYYYMMDD.N`), Kode (`agentk-release.yml`, tags
-`kode-v1.YYYYMMDD.N`, `agentk-v…` before Meko called it Kode) and Present (`present-release.yml`, tags `present-v0.YYYYMMDD.N`). A push to `main` with any `feat`, `fix`, `perf` or `deps` commit since a
+`kode-v1.YYYYMMDD.N`, `agentk-v…` before Meko called it Kode), Present (`present-release.yml`, tags
+`present-v0.YYYYMMDD.N`) and Voyager (`voyager-release.yml`, tags
+`voyager-v0.YYYYMMDD.N`). A push to `main` with any `feat`, `fix`, `perf` or `deps` commit since a
 product's last release cuts its next version, and those subjects become its release notes (and
 Kode's **What's new**). Subjects naming `meko` release Meko; `present` releases Present;
-`voyager` (Voyager) releases nothing of Kode's; subjects naming any other
+`voyager` releases Voyager; subjects naming any other
 component (`agentk`, `repo`) release Kode
 (`scripts/release/release-notes.sh --product`), so `feat(agentk,meko): …` releases both. Every other type
 lands without a release. Use exactly one of these nine types:
@@ -77,7 +79,7 @@ The rest of the subject:
   | `agentk` | Kode, `src/extensions/agentk` |
   | `meko` | Meko, `src/meko` |
   | `present` | Present, `src/extensions/present` (its own train, `present-release.yml`) |
-  | `voyager` | Voyager, `src/extensions/voyager` |
+  | `voyager` | Voyager, `src/extensions/voyager` (its own train, `voyager-release.yml`) |
   | `repo` | The shared root: `.github/`, `scripts/`, `assets/`, root docs, `.claude/` |
 
   A root file that belongs to one component (`agentk-release.yml` builds Kode) takes that
