@@ -153,10 +153,10 @@ safe.
 - It installs Meko alone. On a first install from the installer (`MEKO_INSTALL_FIRST=1`) at a
   terminal, it ends, after the links, with "Choose your agentic experience": a picker of the
   known extensions not installed yet that have a `Summary` (`extensions.Known`, Kode first), each
-  by the `meko` command that runs it (`kode`) with its `Summary`; Present has none, so it isn't
-  offered there (`meko extension install present` adds it). After them, the experiences still to
-  come (`migrate`, `scribe`), dim and ending " · coming soon"; then "skip for now". With none to
-  offer (Kode already added), there's no picker. ↑ and ↓ (or k and
+  by the `meko` command that runs it (`kode`, `voyager`) with its `Summary`; Present has none, so
+  it isn't offered there (`meko extension install present` adds it). After them, the experience
+  still to come (`scribe`), dim and ending " · coming soon"; then "skip for now". With none to
+  offer (Kode and Voyager already added), there's no picker. ↑ and ↓ (or k and
   j) move the mark, skipping the ones to come, and Enter picks; the rows have no numbers
   (`pickRows`, on `/dev/tty`). A row wider than the terminal is cut with "…" to fit (its
   description first, then " · coming soon" with it, and last its label, at the width read for each
@@ -313,6 +313,10 @@ Plan, then `make test`, then the three builds (each packaged and smoke-tested), 
 `release-notes.sh --product meko`, provenance attestation, and pruning. Meko picks each product's
 releases by its own tag prefixes and tarball names, so a Kode or Present release is never taken
 for Meko's, nor the other way round.
+
+Voyager's train (`voyager-release.yml`) is Present's, with tags `voyager-v0.YYYYMMDD.N`, releasing
+on subjects naming `voyager`, and `voyager-<version>-<os>-<arch>.tar.gz` (holding
+`bin/me_voyager`, one Go binary with its UI) built once per platform from one Linux job.
 
 ### Signed releases
 
