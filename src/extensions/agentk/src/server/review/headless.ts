@@ -360,12 +360,14 @@ export function claudeSteps(o: {
   signIn?: Record<string, unknown>;
   /** A folder for each step's transcript, or none. */
   transcripts?: string;
+  /** Kode's hook-less copy of the Meko plugin's skill (`mekoStepPluginDir`), or none. */
+  pluginDir?: string | null;
 }): StepRunner {
   const timeoutMs = o.timeoutMs ?? STEP_TIMEOUT_MS;
   const stream = !!o.transcripts;
   const runs = new Map<string, number>();
   return (step, signal) => new Promise((resolve) => {
-    const args = reviewStepArgs({ model: o.models[step.tier] ?? '', mcpConfig: o.mcpConfig, runDir: o.runDir, signIn: o.signIn, stream });
+    const args = reviewStepArgs({ model: o.models[step.tier] ?? '', mcpConfig: o.mcpConfig, runDir: o.runDir, signIn: o.signIn, stream, pluginDir: o.pluginDir });
     let stdout = '', stderr = '', spawnError: string | null = null, timedOut = false, settled = false;
     let fd: number | null = null;
     if (o.transcripts) {

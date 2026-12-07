@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { claudeUserDir } from './claude.js';
+import { REVIEW_SKILL, claudeUserDir } from './claude.js';
 import { errMsg, type Logger } from './log.js';
 
 const MEKO_PLUGIN_PREFIX = 'meko-agent-skills@';
@@ -45,6 +45,31 @@ export function mekoPluginInstalls(claudeDir: string = claudeUserDir()): string[
     }
   }
   return out;
+}
+
+/** Whether the user's Claude Code settings enable the Meko plugin (`enabledPlugins`, any marketplace). */
+export function mekoPluginEnabled(claudeDir: string = claudeUserDir()): boolean {
+  try {
+    const s = JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8')) as { enabledPlugins?: unknown } | null;
+    const plugins = s && typeof s.enabledPlugins === 'object' && s.enabledPlugins ? (s.enabledPlugins as Record<string, unknown>) : {};
+    return Object.entries(plugins).some(([k, v]) => k.startsWith(MEKO_PLUGIN_PREFIX) && v === true);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The installed Meko plugin's folder that has its skill for Meko's tools (`REVIEW_SKILL`), which a
+ * code review copies into a hook-less plugin of its own (`mekoskill.ts`); null when the plugin isn't
+ * installed, has no such skill, or isn't enabled in the user's settings (a plugin they turned off
+ * stays off).
+ */
+export function mekoSkillsPluginDir(claudeDir: string = claudeUserDir()): string | null {
+  if (!mekoPluginEnabled(claudeDir)) return null;
+  for (const dir of mekoPluginInstalls(claudeDir) ?? []) {
+    if (existsSync(join(dir, 'skills', REVIEW_SKILL, 'SKILL.md'))) return dir;
+  }
+  return null;
 }
 
 /** The Meko plugin's transcript capture script, or null when the plugin isn't installed. */

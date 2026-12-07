@@ -7,6 +7,7 @@ import type { ClaudeCode } from '../claudecode.js';
 import type { Config } from '../config.js';
 import type { HookPayload } from '../hooks.js';
 import { errMsg, type Logger } from '../log.js';
+import { mekoReviewPluginDir } from '../mekoskill.js';
 import { claudePath, type Paths } from '../paths.js';
 import { toolsMcpConfigPath, toolsPluginDir } from '../tools.js';
 import type { SessionRow } from '../store.js';
@@ -82,7 +83,12 @@ export function claudeHarness(deps: { claudeCode: ClaudeCode; log: Logger }): Ha
       sessionId: l.row.id, worktree: l.row.worktree_path, claudeCommand: cfg.claude.command, claudeSessionId: l.row.claude_session_id,
       resume: l.resume, name: l.row.name, model: l.model, planMode: l.planMode, addDirs: l.addDirs,
       // The view mod with the mod: it draws the prompts the mod submits.
-      pluginDirs: [...(l.modDir ? [l.modDir, ...(viewReady(paths) ? [viewDirPath(paths)] : [])] : []), ...(l.tools ? [toolsPluginDir(paths)] : [])],
+      // A review's subagents preload the Meko plugin's skill: from the user's own install when the session
+      // loads it, else from Kode's hook-less copy of the skill (mekoReviewPluginDir).
+      pluginDirs: [
+        ...(l.modDir ? [l.modDir, ...(viewReady(paths) ? [viewDirPath(paths)] : [])] : []), ...(l.tools ? [toolsPluginDir(paths)] : []),
+        ...(l.review ? [mekoReviewPluginDir(paths, cfg.meko.captureTranscripts)].filter((d): d is string => !!d) : []),
+      ],
       mcpConfigs: l.tools ? [toolsMcpConfigPath(paths)] : [],
       appendSystemPrompt: l.systemPrompt, prompt: l.prompt, unsetEnv: l.unsetEnv, userSettingsOnly: l.untrusted,
       agents: l.review?.agents, disallowedTools: l.review ? REVIEW_DISALLOWED_TOOLS : undefined,

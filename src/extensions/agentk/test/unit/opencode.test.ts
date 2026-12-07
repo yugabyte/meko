@@ -100,8 +100,8 @@ describe("an OpenCode session's command line", () => {
       row: { id: 's1', worktree_path: '/w', agent_session_id: null } as SessionRow, resume: false, prompt: null, model: null, systemPrompt: '', addDirs: [],
       modDir: null, planMode: false, env: {}, termTheme: 'dark', unsetEnv: [], untrusted: false, tools: false,
       review: { runDir: '/run/reviews/r1', agents: [
-        { name: 'kode-review-large', tier: 'large', description: 'A step.', prompt: 'Do the step.', model: 'anthropic/big' },
-        { name: 'kode-review-small', tier: 'small', description: 'A step.', prompt: 'Do the step.', model: '' },
+        { name: 'kode-review-large', tier: 'large', description: 'A step.', prompt: 'Do the step.', model: 'anthropic/big', skills: ['meko-mcp-tools'] },
+        { name: 'kode-review-small', tier: 'small', description: 'A step.', prompt: 'Do the step.', model: '', skills: [] },
       ] },
     });
     const cfg = JSON.parse(spec.env.OPENCODE_CONFIG_CONTENT);

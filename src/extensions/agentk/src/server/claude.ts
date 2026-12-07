@@ -369,9 +369,10 @@ export interface LaunchSpec {
   userSettingsOnly?: boolean;
   /**
    * Subagents for the session (`--agents`), by name: a code-review session's review steps. Each runs
-   * on its model ('' the session's own).
+   * on its model ('' the session's own), with the skills it names preloaded (an installed skill's
+   * bare name; one that isn't installed is ignored).
    */
-  agents?: { name: string; description: string; prompt: string; model: string }[];
+  agents?: { name: string; description: string; prompt: string; model: string; skills?: string[] }[];
   /** Tools the session and its subagents may not use (`--disallowedTools`): a code-review session's writes. */
   disallowedTools?: string[];
 }
@@ -400,7 +401,9 @@ export function claudeLauncher(paths: Paths, spec: LaunchSpec): LauncherSpec {
   for (const f of spec.mcpConfigs ?? []) args.push('--mcp-config', claudePath(f));
   if (spec.appendSystemPrompt) args.push('--append-system-prompt', spec.appendSystemPrompt);
   if (spec.agents?.length) {
-    const agents = Object.fromEntries(spec.agents.map((a) => [a.name, { description: a.description, prompt: a.prompt, ...(a.model ? { model: a.model } : {}) }]));
+    const agents = Object.fromEntries(spec.agents.map((a) => [a.name, {
+      description: a.description, prompt: a.prompt, ...(a.model ? { model: a.model } : {}), ...(a.skills?.length ? { skills: a.skills } : {}),
+    }]));
     args.push('--agents', JSON.stringify(agents));
   }
   if (spec.disallowedTools?.length) args.push('--disallowedTools', spec.disallowedTools.join(' '));
@@ -464,6 +467,13 @@ export function transcriptPathFor(cwd: string, claudeSessionId: string): string 
   return local === stored || existsSync(local) || !existsSync(stored) ? local : stored;
 }
 
+/**
+ * The meko-agent-skills plugin's skill for Meko's tools, which a review's passes follow when they
+ * call Meko: preloaded into a task's review subagents by this bare name (a plugin-namespaced one
+ * doesn't load), and loaded on demand by a `meko kode review` step given its plugin (`mekoskill.ts`).
+ */
+export const REVIEW_SKILL = 'meko-mcp-tools';
+
 /** The MCP server `meko kode review` gives its steps for Meko, in the step's `--mcp-config`. */
 export const REVIEW_MEKO_SERVER = 'meko';
 
@@ -499,13 +509,19 @@ export function signInSettings(dir = claudeUserDir()): Record<string, unknown> {
  * with `stream`, every message as a line of JSON ending in that result, for a transcript. No
  * settings file is read, the user's or the repo's (`--setting-sources ''`): only the sign-in part of
  * the user's (`signIn`, from `signInSettings`), with every hook off, in the default permission mode.
+ * With `pluginDir` (Kode's hook-less copy of the Meko plugin's skill, `mekoStepPluginDir`), the step
+ * loads that plugin and gets the Skill tool, for its Meko skill (`REVIEW_SKILL`). Skill asks no
+ * permission, and with no settings source the only other skills are Claude Code's own: the reviewed
+ * repo's and the user's stay out.
  */
-export function reviewStepArgs(o: { model: string; mcpConfig: string; runDir: string; signIn?: Record<string, unknown>; stream?: boolean }): string[] {
+export function reviewStepArgs(o: { model: string; mcpConfig: string; runDir: string; signIn?: Record<string, unknown>; stream?: boolean; pluginDir?: string | null }): string[] {
   return [
     '-p',
     ...(o.model ? ['--model', o.model] : []),
     ...(o.stream ? ['--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
-    '--tools', 'Read,Grep,Glob',
+    '--tools', o.pluginDir ? 'Read,Grep,Glob,Skill' : 'Read,Grep,Glob',
+    // In its local spelling: under /net, Claude Code refuses a plugin on a network drive.
+    ...(o.pluginDir ? ['--plugin-dir', claudePath(o.pluginDir)] : []),
     '--mcp-config', claudePath(o.mcpConfig),
     '--strict-mcp-config',
     '--permission-mode', 'default',
