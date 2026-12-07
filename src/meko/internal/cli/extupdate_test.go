@@ -243,7 +243,7 @@ func TestUpdateExtensionRefuses(t *testing.T) {
 	code, _, errs = run("extension", "update", "present", "--data-dir", dir)
 	want(t, "a build from source", code, 1, errs, "isn't a release Meko installed")
 	code, _, errs = run("extension", "update", "--data-dir", dir)
-	want(t, "no name", code, exitUsage, errs, "name the extension (kode, present)")
+	want(t, "no name", code, exitUsage, errs, "name the extension (kode, present, voyager-migration-factory)")
 	code, _, errs = run("extension", "update", "present", "--all", "--data-dir", dir)
 	want(t, "--all and a name", code, exitUsage, errs, "--all takes no name")
 	lock := update.NewLock(dir)

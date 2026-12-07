@@ -31,6 +31,7 @@ describe('ci-scope.sh', () => {
     ['src/extensions/present/src/server/cli.ts', false, false, true],
     ['src/extensions/present/AGENTS.md', false, false, false],
     ['src/extensions/present/test/fixtures/a.md', false, false, true],
+    ['src/extensions/voyager-migration-factory/internal/mf/env.go', false, false, false],
     ['src/extensions/agentk/README.md', false, false, false],
     ['src/extensions/agentk/docs/design/releases.md', false, false, false],
     ['src/extensions/agentk/src/web/REVIEW.md', false, false, false],

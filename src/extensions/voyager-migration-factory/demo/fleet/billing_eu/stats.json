@@ -1,0 +1,29 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Customer",
+      "rows": 1200000,
+      "data_kb": 210937,
+      "index_kb": 52734
+    },
+    {
+      "table": "dbo.Bill",
+      "rows": 600000,
+      "data_kb": 105468,
+      "index_kb": 26367
+    },
+    {
+      "table": "dbo.Receipt",
+      "rows": 400000,
+      "data_kb": 70312,
+      "index_kb": 17578
+    },
+    {
+      "table": "dbo.Settlement",
+      "rows": 300000,
+      "data_kb": 52734,
+      "index_kb": 13183
+    }
+  ]
+}

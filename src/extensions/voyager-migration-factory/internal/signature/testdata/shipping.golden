@@ -1,0 +1,14 @@
+sqlserver:feature:ci_collation	feature	dbo.Carrier,dbo.CarrierStaging
+sqlserver:feature:identity	feature	dbo.Carrier,dbo.Shipment
+sqlserver:feature:raise_error	feature	dbo.usp_SyncCarriers
+sqlserver:feature:rowcount	feature	dbo.usp_SyncCarriers
+sqlserver:fn:sysdatetimeoffset	fn	dbo.Shipment
+sqlserver:proc:pattern=merge+output_param+try_catch	pattern	dbo.usp_SyncCarriers
+sqlserver:type:bigint	type	dbo.Shipment
+sqlserver:type:bit	type	dbo.Carrier
+sqlserver:type:datetimeoffset	type	dbo.Shipment
+sqlserver:type:decimal	type	dbo.Shipment
+sqlserver:type:int	type	dbo.Carrier,dbo.Shipment,dbo.usp_SyncCarriers
+sqlserver:type:nvarchar	type	dbo.Carrier,dbo.CarrierStaging
+sqlserver:type:varchar	type	dbo.Shipment
+sqlserver:view:pattern=simple	pattern	dbo.vInTransit

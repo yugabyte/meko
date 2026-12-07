@@ -4,9 +4,11 @@ Guide for coding agents (Claude Code, OpenCode, Kiro, Codex, Cursor, and others)
 
 This repo is becoming **meko**: Meko, with extensions that plug into it. All of its source is
 under `src/`. Meko itself is in `src/meko`; read [src/meko/AGENTS.md](src/meko/AGENTS.md) before
-changing it. Today the repo holds two extensions: **Kode**, in `src/extensions/agentk`, and
-**Present**, in `src/extensions/present`. Before changing anything in one, read its AGENTS.md
-([Kode's](src/extensions/agentk/AGENTS.md), [Present's](src/extensions/present/AGENTS.md)):
+changing it. Today the repo holds three extensions: **Kode**, in `src/extensions/agentk`,
+**Present**, in `src/extensions/present`, and the **Voyager Migration Factory**, a proof of
+concept in `src/extensions/voyager-migration-factory`. Before changing anything in one, read its
+AGENTS.md ([Kode's](src/extensions/agentk/AGENTS.md), [Present's](src/extensions/present/AGENTS.md),
+[the factory's](src/extensions/voyager-migration-factory/AGENTS.md)):
 it has the map, the invariants, the commands (run from the extension's folder) and which docs to
 keep current.
 
@@ -17,6 +19,7 @@ keep current.
 | `src/meko/` | Meko: the `meko` CLI and server, a Go module of its own (`github.com/yugabyte/meko/src/meko`) with its `Makefile`, docs and CI job (`meko` in `.github/workflows/ci.yml`), its Node context engine in `src/meko/context_engine`, and its web UI in `src/meko/web_ui`. |
 | `src/extensions/agentk/` | Kode: its code, tests, scripts, packaging and docs, with its own `package.json`. |
 | `src/extensions/present/` | Present: interactive, branching presentations built from datapacks. Its server, its pages (served by Meko at `/ext/present/`), tests and docs, with its own `package.json`. Releases on its own train, whose tarballs Meko installs and updates. |
+| `src/extensions/voyager-migration-factory/` | The Voyager Migration Factory (`voyager`), a proof of concept: migrates SQL Server databases to Postgres in Meko Cloud and learns through datapacks. A Go module of its own with an embedded React UI and a demo (`demo/`). No releases and no CI job yet: Meko runs a build from source on PATH. |
 | `assets/badges/` | The "meko context" badge, light and dark, that other projects' READMEs load from `main` by URL (the root README's Badges section), so the two files stay at this path, outside `src/`, and keep their names. Each is the first path of Meko's logo (`src/meko/assets/meko-logo.svg`) (the letters "meko", without "By yugabyteDB"), 13.5 px tall, then "context" outlined to paths from Inter Medium 12 px, on one baseline at y = 19.75, 10 px padding and a 6 px gap; 112×30, corners 3.5 px. Light: `#F1F3F5` fill, `#DCE0E5` border, `#121017` wordmark, `#4B5563` text. Dark: `#1C1B20`, `#34323A`, white, `#A1A1AA`. Remake them this way if the logo changes. |
 | `scripts/check-title.sh` | The commit subject and PR title rules for the whole repo. |
 | `scripts/ci-scope.sh` | Which components' CI jobs a PR runs, from the paths it changes (Markdown only people read runs none). |

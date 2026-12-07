@@ -56,6 +56,8 @@ elif [ $# -eq 0 ]; then
       src/extensions/present/*) doc "$path" || present=true ;;
       src/extensions/agentk/*) doc "$path" || agentk=true ;;
       scripts/* | .github/*) agentk=true ;;
+      # The Voyager Migration Factory has no CI job of its own yet (run `make test` in its folder).
+      src/extensions/voyager-migration-factory/*) ;;
       src/meko/*) doc "$path" || meko=true ;;
       # Agents' skills, and the README badges in assets/ that others embed: no component tests or ships them.
       .claude/* | assets/*) ;;

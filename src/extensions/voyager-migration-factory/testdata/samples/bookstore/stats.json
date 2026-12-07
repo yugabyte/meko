@@ -1,0 +1,23 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Author",
+      "rows": 1200,
+      "data_kb": 160,
+      "index_kb": 40
+    },
+    {
+      "table": "dbo.Book",
+      "rows": 8500,
+      "data_kb": 1850,
+      "index_kb": 620
+    },
+    {
+      "table": "dbo.Sale",
+      "rows": 240000,
+      "data_kb": 9800,
+      "index_kb": 4100
+    }
+  ]
+}

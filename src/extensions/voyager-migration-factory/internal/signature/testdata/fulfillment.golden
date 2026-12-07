@@ -1,0 +1,13 @@
+sqlserver:feature:identity	feature	fulfil.Shipment,fulfil.Warehouse
+sqlserver:feature:raise_error	feature	fulfil.usp_UpsertWarehouses
+sqlserver:feature:rowcount	feature	fulfil.usp_UpsertWarehouses
+sqlserver:fn:eomonth	fn	fulfil.fn_WarehouseLoad,fulfil.vPendingShipments
+sqlserver:fn:sysdatetimeoffset	fn	fulfil.Shipment,fulfil.Warehouse,fulfil.usp_UpsertWarehouses
+sqlserver:function:multi_tvf:pattern=simple	pattern	fulfil.fn_WarehouseLoad
+sqlserver:proc:pattern=merge+output_param+try_catch	pattern	fulfil.usp_UpsertWarehouses
+sqlserver:trigger:instead_of:pattern=simple	pattern	fulfil.trg_vPendingShipments_Cancel
+sqlserver:type:datetimeoffset	type	fulfil.Shipment,fulfil.Warehouse,fulfil.fn_WarehouseLoad
+sqlserver:type:decimal	type	fulfil.Shipment
+sqlserver:type:int	type	fulfil.Shipment,fulfil.Warehouse,fulfil.usp_UpsertWarehouses
+sqlserver:type:varchar	type	fulfil.Shipment,fulfil.Warehouse,fulfil.WarehouseStaging
+sqlserver:view:pattern=simple	pattern	fulfil.vPendingShipments

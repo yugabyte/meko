@@ -17,13 +17,14 @@ func TestExtensionListShowsEachExtension(t *testing.T) {
 	dir, _ := setup(t)
 	noRealExtensions(t)
 	code, out, errs := run("extension", "list", "--data-dir", dir)
-	want(t, "nothing installed", code, 0, out+errs, "EXTENSION   STATE           VERSION   UPDATES\n"+
-		"Kode        not installed\nPresent     not installed\n")
+	want(t, "nothing installed", code, 0, out+errs, "EXTENSION                   STATE           VERSION   UPDATES\n"+
+		"Kode                        not installed\nPresent                     not installed\n"+
+		"Voyager Migration Factory   not installed\n")
 
 	const version = "0.20261030.0"
 	installedAgentK(t, dir, version)
 	code, out, _ = run("extension", "list", "--data-dir", dir)
-	want(t, "Kode stopped", code, 0, out, "Kode        not running     "+version+"   automatic")
+	want(t, "Kode stopped", code, 0, out, "Kode                        not running     "+version+"   automatic")
 	if err := os.WriteFile(filepath.Join(extensions.Dir(dir, "kode"), "running"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +32,7 @@ func TestExtensionListShowsEachExtension(t *testing.T) {
 	want(t, "--auto=off", code, 0, out, "")
 	code, out, _ = run("extension", "list", "--data-dir", dir)
 	want(t, "Kode running", code, 0, out,
-		"Kode        running         "+version+"   by hand (meko extension update kode)")
+		"Kode                        running         "+version+"   by hand (meko extension update kode)")
 
 	// Present from source: no version, and why Meko doesn't update it.
 	src := filepath.Join(t.TempDir(), "me_present")
@@ -43,7 +44,7 @@ func TestExtensionListShowsEachExtension(t *testing.T) {
 	}
 	code, out, _ = run("extension", "list", "--json", "--data-dir", dir)
 	var rows []extensionRow
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || code != 0 || len(rows) != 2 {
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || code != 0 || len(rows) != 3 {
 		t.Fatalf("--json: exit %d, %v, %q", code, err, out)
 	}
 	if r := rows[0]; r.Name != "kode" || !r.Installed || r.State != extRunning || r.Version != version ||
@@ -76,9 +77,9 @@ func TestExtensionListDamagedAndSlow(t *testing.T) {
 	}
 	before, _ := os.ReadFile(extensions.File(dir))
 	code, out, _ := run("extension", "list", "--data-dir", dir)
-	want(t, "damaged", code, 0, out, "Present     damaged ("+missing+" is missing)")
+	want(t, "damaged", code, 0, out, "Present                     damaged ("+missing+" is missing)")
 	want(t, "damaged", code, 0, out, "meko extension delete present forgets it")
-	want(t, "found again", code, 0, out, "Kode        running")
+	want(t, "found again", code, 0, out, "Kode                        running")
 	if after, _ := os.ReadFile(extensions.File(dir)); string(after) != string(before) {
 		t.Errorf("list changed the registry:\n%s", after)
 	}
@@ -93,7 +94,7 @@ func TestExtensionListDamagedAndSlow(t *testing.T) {
 	}
 	start := time.Now()
 	code, out, _ = run("extension", "list", "--data-dir", dir)
-	want(t, "slow", code, 0, out, "Present     didn't answer in 200ms")
+	want(t, "slow", code, 0, out, "Present                     didn't answer in 200ms")
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("list waited %s for a status that doesn't answer", d)
 	}

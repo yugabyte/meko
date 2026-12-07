@@ -1,0 +1,11 @@
+sqlserver:feature:identity	feature	subs.Plan,subs.Subscription
+sqlserver:fn:eomonth	fn	subs.fn_RenewalsDue,subs.vRenewalsThisMonth
+sqlserver:fn:getdate	fn	subs.vRenewalsThisMonth
+sqlserver:function:multi_tvf:pattern=simple	pattern	subs.fn_RenewalsDue
+sqlserver:type:bit	type	subs.Plan
+sqlserver:type:date	type	subs.Subscription,subs.fn_RenewalsDue
+sqlserver:type:decimal	type	subs.Plan
+sqlserver:type:int	type	subs.Plan,subs.Subscription
+sqlserver:type:nvarchar	type	subs.Plan
+sqlserver:type:varchar	type	subs.Subscription
+sqlserver:view:pattern=simple	pattern	subs.vRenewalsThisMonth

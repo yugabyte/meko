@@ -1,0 +1,393 @@
+// voyager is the Voyager Migration Factory, a Meko extension: it migrates fleets of SQL Server databases
+// to Postgres in Meko Cloud, assess → plan → translate → test → apply → migrate → verify, within a slot budget and
+// simplest first, and learns through Meko datapacks so each migration makes the next cheaper.
+//
+// Meko runs it through its extension contract (start, stop, status, install, uninstall,
+// version --json, _handoff --json) and serves its UI at /ext/voyager-migration-factory/. `voyager mcp` is the
+// factory MCP for agents; the other commands are a person's (the CLI is a client of the server).
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/answer"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/config"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/factory"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/orchestrator"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/samples"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/server"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/store"
+	"github.com/yugabyte/meko/src/extensions/voyager-migration-factory/internal/tasks"
+)
+
+// Version is stamped at build time.
+var Version = "0.1.0-dev"
+
+//go:embed all:web
+var webFS embed.FS
+
+const title = "Voyager Migration Factory"
+
+// mekoWebPort is the port of this Meko's web listener, which serves the factory at /ext/voyager-migration-factory/:
+// MEKO_WEB_PORT, else Meko's default.
+func mekoWebPort() string {
+	if v := os.Getenv("MEKO_WEB_PORT"); v != "" {
+		return v
+	}
+	return "7777"
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	// A host can run more than one Meko (a release in ~/.meko and a dev build elsewhere). Meko sets
+	// MEKO_HOME on every extension command it runs; a person's shell must say which Meko it means
+	// too, instead of landing in ~/.meko by default.
+	switch cmd {
+	case "version", "selftest", "help", "-h", "--help":
+	default:
+		if os.Getenv("MEKO_HOME") == "" && os.Getenv("MF_HOME") == "" {
+			fmt.Fprintln(os.Stderr, "voyager: MEKO_HOME isn't set, so it's unclear which Meko this factory belongs to.\n"+
+				"  Source the demo's settings first (. demo/env.sh), or set MEKO_HOME to that Meko's data folder.")
+			os.Exit(2)
+		}
+	}
+	cfg := config.Load()
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve(cfg)
+	case "start":
+		err = start(cfg)
+	case "stop":
+		err = stop(cfg)
+	case "restart":
+		if err = stop(cfg); err == nil {
+			err = start(cfg)
+		}
+	case "status":
+		err = status(cfg, args)
+	case "install":
+		err = install(cfg, args)
+	case "uninstall":
+		err = uninstall(cfg, args)
+	case "version":
+		if len(args) > 0 && args[0] == "--json" {
+			err = json.NewEncoder(os.Stdout).Encode(map[string]string{"version": Version, "name": "voyager-migration-factory", "command": "voyager"})
+		} else {
+			fmt.Println("voyager", Version)
+		}
+	case "_handoff":
+		err = json.NewEncoder(os.Stdout).Encode(map[string]any{"socket": cfg.Socket(), "legacy": nil})
+	case "selftest":
+		fmt.Println("ok")
+	case "ui":
+		fmt.Printf("%s: http://%s/  (and port %s, /ext/voyager-migration-factory/, through Meko's web UI)\n", title, cfg.Addr, mekoWebPort())
+	case "mcp":
+		err = runMCP(cfg)
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+	default:
+		err = runClient(cfg, cmd, args)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "voyager:", err)
+		os.Exit(1)
+	}
+}
+
+const usage = `voyager: the Voyager Migration Factory (a Meko extension)
+
+Extension contract (Meko runs these):
+  start | stop | restart | status [--json] | serve
+  install --meko-url URL --meko-key KEY [--non-interactive] | uninstall [--purge]
+  version [--json] | _handoff --json | selftest | ui
+
+Agents:
+  mcp                                   the factory MCP over stdio (claude mcp add voyager-migration-factory -- voyager mcp)
+
+A person's commands (clients of the running server). --project names the project a command is
+about; with one project it can be left out:
+  project create NAME [--copy-policy-from PROJECT]
+                                        a project: one migration effort, with its own policy, fleets and datapacks
+  project list | project delete --yes NAME
+  board [--project P] [--fleet F]       the fleet board
+  wait [--project P] [--timeout SECONDS]  until nothing runs and statuses stop changing
+  submit [--project P] --fleet F [--connection CONN --db DB[:name][,…]] [--sample NAME] [SCHEMA_DIR…]
+                                        source databases, one or many, into a fleet (made on first use):
+                                        from folders of SQL schema files (schema.sql, with stats.json if you have it),
+                                        from a sample that ships with the factory (--sample subscriptions),
+                                        or from a live server. CONN: sqlserver://user:pass@host:port, saved:NAME
+                                        (a connection the project has used), or env:NAME (set on the server).
+                                        Each goes to its own target database: Postgres in Meko Cloud.
+                                        Schema files and samples are schema only: they finish at apply
+  show ID | log ID                      one migration (ID is FLEET/NAME); its Meko trace
+  tasks [list|show N|answer N FILE]     agent tasks
+  review [list|show N|accept N|edit N --sql S|--file F|reject N] [--note TEXT]
+  rules [--project P] [--fleet F] [--seed] | rule SIG
+  promote --to fleet|global --fleet F (--all | ID…)
+  release [--project P] [--fleet F] [ID…] | retry ID | cancel ID
+  connection ID                         the connection string of a migration's target database (with its password)
+  delete-cluster --yes FLEET…           delete a fleet's target cluster and every database in it, freeing its cores
+  policy [show] [--project P] [--fleet F] | policy set [--scope project|fleet] [--project P] [--fleet F] PATH VALUE
+  gaps [list|report] [--project P] [--fleet F] [--status S]
+  kpis [--fleet F] | label NAME         KPIs by run; name the run what follows belongs to
+  init                                  make the shared translation rules (the server does this when it starts)
+  reset --yes                           delete every project and everything the factory wrote
+`
+
+// ---- serve: the server, its orchestrator and answerers ----
+
+func newLogger(cfg config.Config) (*slog.Logger, *os.File, error) {
+	if err := os.MkdirAll(cfg.Path("logs"), 0o700); err != nil {
+		return nil, nil, err
+	}
+	f, err := os.OpenFile(cfg.Path("logs", "server.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, nil, err
+	}
+	return slog.New(slog.NewTextHandler(f, nil)), f, nil
+}
+
+// installed is what `voyager install` recorded: the Meko it talks to.
+type installed struct {
+	MekoURL string `json:"meko_url"`
+	MekoKey string `json:"meko_key"`
+}
+
+func readInstalled(cfg config.Config) installed {
+	var in installed
+	if b, err := os.ReadFile(cfg.Path("config.json")); err == nil {
+		_ = json.Unmarshal(b, &in)
+	}
+	return in
+}
+
+func serve(cfg config.Config) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	log, lf, err := newLogger(cfg)
+	if err != nil {
+		return err
+	}
+	defer lf.Close()
+	in := readInstalled(cfg)
+	if os.Getenv("MEKO_URL") == "" && in.MekoURL != "" {
+		os.Setenv("MEKO_URL", in.MekoURL)
+	}
+	if os.Getenv("MEKO_TOKEN") == "" && in.MekoKey != "" {
+		os.Setenv("MEKO_TOKEN", in.MekoKey)
+	}
+	st, err := store.Open(cfg.DBPath())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	mc, err := meko.Open()
+	if err != nil {
+		return err
+	}
+	ts := &tasks.Store{St: st}
+	lc := &llm.Client{Backend: ts}
+	env := mf.NewEnv(cfg, st, mc, lc)
+	env.Rules = st.Rules()
+	env.Tasks = ts
+	env.Command = "voyager"
+	env.Warn = func(format string, a ...any) { log.Warn(fmt.Sprintf(format, a...)) }
+	lc.OnUsage = stages.RecordUsage(env)
+	env.Monitor.Suggest = stages.Suggest(env)
+	orch := &orchestrator.Orchestrator{Env: env, Tasks: ts, Log: log}
+	f := &factory.Factory{Env: env, Tasks: ts, Orch: orch}
+	f.LoadLabel(ctx)
+	// The projects' datapacks, and what they share (the global rules). Meko may not be up yet: a
+	// project's creation tries again.
+	go func() {
+		if _, err := f.Init(ctx); err != nil {
+			log.Warn("datapacks not ready yet", "error", err)
+		}
+	}()
+	web, err := fs.Sub(webFS, "web/dist")
+	if err != nil {
+		return err
+	}
+	if _, err := fs.Stat(web, "index.html"); err != nil {
+		web = nil
+	}
+	// The sample databases, as folders a person can open and copy. Rewritten when they differ from
+	// this binary's, so they always match the installed version.
+	if err := samples.Install(cfg.Path("samples")); err != nil {
+		log.Warn("sample databases not written", "error", err)
+	}
+	srv := &server.Server{F: f, Log: log, Web: web}
+	_ = os.MkdirAll(cfg.Path("run"), 0o700)
+	_ = os.WriteFile(cfg.Path("run", "server.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	defer os.Remove(cfg.Path("run", "server.pid"))
+	go func() {
+		if err := orch.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			log.Error("orchestrator stopped", "error", err)
+		}
+	}()
+	go (&answer.Runner{Env: env, Tasks: ts, Log: log}).Run(ctx)
+	log.Info("serving", "socket", cfg.Socket(), "addr", cfg.Addr, "version", Version)
+	return server.Listen(ctx, srv.Handler(), cfg.Socket(), cfg.Addr, log)
+}
+
+// ---- the extension contract ----
+
+func pid(cfg config.Config) int {
+	b, err := os.ReadFile(cfg.Path("run", "server.pid"))
+	if err != nil {
+		return 0
+	}
+	p, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if p <= 0 || syscall.Kill(p, 0) != nil {
+		return 0
+	}
+	return p
+}
+
+func summary(mark, msg string) {
+	fmt.Printf("  %s %-15s %s\n", mark, title, msg)
+}
+
+func start(cfg config.Config) error {
+	if p := pid(cfg); p != 0 {
+		if os.Getenv("MEKO_SUMMARY") == "1" {
+			summary("✓", "already running")
+		} else {
+			fmt.Printf("%s is already running (pid %d)\n", title, p)
+		}
+		return nil
+	}
+	if err := os.MkdirAll(cfg.Path("logs"), 0o700); err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(cfg.Path("logs", "serve.out"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	c := exec.Command(exe, "serve")
+	c.Stdout, c.Stderr = out, out
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	c.Env = os.Environ()
+	if err := c.Start(); err != nil {
+		return err
+	}
+	_ = c.Process.Release()
+	for i := 0; i < 100; i++ {
+		if _, err := os.Stat(cfg.Socket()); err == nil && pid(cfg) != 0 {
+			if os.Getenv("MEKO_SUMMARY") == "1" {
+				summary("✓", "started; UI at /ext/voyager-migration-factory/")
+			} else {
+				fmt.Printf("%s started: http://%s/ (and /ext/voyager-migration-factory/ through Meko)\n", title, cfg.Addr)
+			}
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("the server didn't come up; see %s", cfg.Path("logs", "serve.out"))
+}
+
+func stop(cfg config.Config) error {
+	p := pid(cfg)
+	if p == 0 {
+		if os.Getenv("MEKO_SUMMARY") == "1" {
+			summary("✓", "not running")
+		} else {
+			fmt.Printf("%s is not running\n", title)
+		}
+		return nil
+	}
+	_ = syscall.Kill(p, syscall.SIGTERM)
+	for i := 0; i < 100 && pid(cfg) != 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if pid(cfg) != 0 {
+		_ = syscall.Kill(p, syscall.SIGKILL)
+	}
+	if os.Getenv("MEKO_SUMMARY") == "1" {
+		summary("✓", "stopped; migrations resume from their saved stage on the next start")
+	} else {
+		fmt.Printf("%s stopped\n", title)
+	}
+	return nil
+}
+
+func status(cfg config.Config, args []string) error {
+	p := pid(cfg)
+	if len(args) > 0 && args[0] == "--json" {
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"running": p != 0, "pid": p, "socket": cfg.Socket(), "addr": cfg.Addr, "version": Version})
+	}
+	if p == 0 {
+		fmt.Printf("%s is not running (home %s)\n", title, cfg.Home)
+		return nil
+	}
+	fmt.Printf("%s is running (pid %d): http://%s/ · socket %s\n", title, p, cfg.Addr, cfg.Socket())
+	return nil
+}
+
+func install(cfg config.Config, args []string) error {
+	in := readInstalled(cfg)
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--meko-url":
+			i++
+			in.MekoURL = args[i]
+		case "--meko-key":
+			i++
+			in.MekoKey = args[i]
+		}
+	}
+	if err := os.MkdirAll(cfg.Home, 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(in, "", "  ")
+	if err := os.WriteFile(cfg.Path("config.json"), b, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("%s set up in %s, using Meko at %s\n", title, cfg.Home, in.MekoURL)
+	exe, _ := os.Executable()
+	fmt.Printf("Connect your agent: claude mcp add voyager-migration-factory -e MEKO_HOME=%s -- %s mcp\n", config.MekoHome(), exe)
+	return nil
+}
+
+func uninstall(cfg config.Config, args []string) error {
+	if err := stop(cfg); err != nil {
+		return err
+	}
+	for _, a := range args {
+		if a == "--purge" {
+			fmt.Println("deleting", cfg.Home)
+			return os.RemoveAll(cfg.Home)
+		}
+	}
+	return nil
+}
+
+var _ = filepath.Join
