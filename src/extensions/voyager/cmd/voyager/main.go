@@ -68,6 +68,7 @@ func main() {
 	var err error
 	switch cmd {
 	case "serve":
+		handToMeko(args)
 		err = serve(cfg)
 	case "start":
 		err = start(cfg)
@@ -253,6 +254,26 @@ func serve(cfg config.Config) error {
 
 // ---- the extension contract ----
 
+// handToMeko hands serve to Meko (meko _launch), which runs it again as its child with
+// MEKO_LAUNCHED set: after an update it counts the new version's starts, rolls back one that fails
+// three times, and finishes the update once it has served 5 minutes (as Meko does for itself and
+// for Kode and Present). It returns, and serve runs here, when Meko already launched it, or there's
+// no meko with _launch; Meko just runs a build from source.
+func handToMeko(args []string) {
+	if os.Getenv("MEKO_LAUNCHED") != "" {
+		return
+	}
+	m := findMeko()
+	exe, err := os.Executable()
+	if m == "" || err != nil || exec.Command(m, "_launch", "--supported").Run() != nil {
+		fmt.Fprintln(os.Stderr, "voyager: no meko with _launch was found, so a failed update won't roll back")
+		return
+	}
+	argv := append([]string{m, "_launch", "voyager", exe, "serve"}, args...)
+	err = syscall.Exec(m, argv, os.Environ())
+	fmt.Fprintln(os.Stderr, "voyager: meko _launch:", err)
+}
+
 func pid(cfg config.Config) int {
 	b, err := os.ReadFile(cfg.Path("run", "server.pid"))
 	if err != nil {
@@ -301,7 +322,13 @@ func startQuiet(cfg config.Config, quiet bool) error {
 	c := exec.Command(exe, "serve")
 	c.Stdout, c.Stderr = out, out
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	c.Env = os.Environ()
+	// The server is handed to meko _launch afresh (handToMeko): a MEKO_LAUNCHED this shell got from
+	// another extension's server (a terminal in a Kode session has Kode's) would skip that.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "MEKO_LAUNCHED=") {
+			c.Env = append(c.Env, kv)
+		}
+	}
 	if err := c.Start(); err != nil {
 		return err
 	}

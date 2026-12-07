@@ -30,12 +30,14 @@ describe('next-version.sh', () => {
     [[], '1.20260924.3'],
     [['--product=meko'], '1.20260924.1'],
     [['--product', 'present'], '0.20260924.1'],
+    [['--product', 'voyager'], '0.20260924.2'],
   ])('counts only the product’s own tags of its major that day, Kode’s of every prefix (%j)', (args, want) => {
     // Kode's and Meko's major is 1 and Present's 0; a version is never used twice, even on a day
     // Kode's tags changed prefix.
     for (const t of [
       'v1.20260923.7', 'v1.20260924.0', 'agentk-v1.20260924.1', 'kode-v1.20260924.2', 'kode-v0.20260924.9',
       'meko-v1.20260924.0', 'meko-v0.20260924.4', 'present-v0.20260924.0', 'present-v1.20260924.6',
+      'voyager-v0.20260924.1', 'voyager-v1.20260924.5',
     ]) git('tag', t);
     const r = run('next-version.sh', args, { RELEASE_DATE: '20260924' });
     expect(r.stderr).toBe('');
@@ -105,6 +107,20 @@ describe('release-notes.sh', () => {
     expect(run('release-notes.sh', ['--product', 'meko']).stdout).toContain('- present,meko: install Present from its releases');
   });
 
+  it('gives Voyager only the subjects naming voyager, alone or in a list', () => {
+    commit('feat(agentk): a Kode feature');
+    commit('feat(voyagerish): a lookalike');
+    expect(run('release-notes.sh', ['--product', 'voyager']).status).toBe(3);
+    commit('feat(voyager/install): check for Claude Code');
+    commit('fix(voyager,meko): install Voyager from its releases');
+    const r = run('release-notes.sh', ['--product', 'voyager']);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('### Features\n\n- voyager/install: check for Claude Code');
+    expect(r.stdout).toContain('### Fixes\n\n- voyager,meko: install Voyager from its releases');
+    expect(r.stdout).not.toMatch(/Kode feature|lookalike|first/);
+    expect(run('release-notes.sh', ['--product', 'agentk']).stdout).not.toMatch(/Claude Code|its releases/);
+  });
+
   it('counts from the product’s newest tag of any major, a 1.x one above any 0.x', () => {
     commit('fix(meko): last 0.x');
     git('tag', 'meko-v0.20260105.3');
@@ -154,6 +170,7 @@ describe('prune-releases.sh', () => {
       rel('meko-v0.20260102.0', 4), rel('agentk-v0.20260103.0-beta.1', 5, true), rel('agentk-v0.20260103.0', 6),
       rel('agentk-v0.20260104.0', 7), rel('present-v0.20260104.0', 8), rel('present-v0.20260105.0', 9),
       rel('kode-v0.20260106.0', 10), rel('kode-v0.20260107.0', 11),
+      rel('voyager-v0.20260106.0', 12), rel('voyager-v0.20260107.0', 13),
     ]));
     const prune = (product: string, keep: string) => run('prune-releases.sh', ['--product', product, '--dry-run'], {
       PATH: `${bin}:${process.env.PATH}`, RELEASES: releases, GITHUB_REPOSITORY: 'o/r', KEEP: keep,
@@ -163,6 +180,7 @@ describe('prune-releases.sh', () => {
     expect(prune('agentk', '1')).toBe('would delete kode-v0.20260106.0\nwould delete agentk-v0.20260103.0\nwould delete v0.20260101.0\n');
     expect(prune('meko', '1')).toBe('would delete meko-v0.20260101.0\n');
     expect(prune('present', '1')).toBe('would delete present-v0.20260104.0\n');
+    expect(prune('voyager', '1')).toBe('would delete voyager-v0.20260106.0\n');
     // The newest agentk-v… and v… releases, which older Mekos and installs update through, are never deleted.
     expect(prune('agentk', '0')).toBe([
       'kode-v0.20260107.0', 'kode-v0.20260106.0', 'agentk-v0.20260103.0', 'agentk-v0.20260103.0-beta.1', 'v0.20260101.0',
@@ -468,7 +486,7 @@ function releaseKey(): { secret: string; pub: string; id: string; key: KeyObject
 
 // Each release workflow signs SHA256SUMS with the release environment's key, checks the signature
 // against Meko's keys before anything is published, and uploads SHA256SUMS.sig with the rest.
-describe.each(['agentk-release.yml', 'meko-release.yml', 'present-release.yml'])('%s’s signature', (name) => {
+describe.each(['agentk-release.yml', 'meko-release.yml', 'present-release.yml', 'voyager-release.yml'])('%s’s signature', (name) => {
   const text = readFileSync(fileURLToPath(new URL(`../../../../../.github/workflows/${name}`, import.meta.url)), 'utf8');
   const publish = text.slice(text.indexOf('\n  publish:\n'));
   const steps = jobs(name).find((job) => job.some((s) => s[0] === '      - name: Sign SHA256SUMS'))!;

@@ -5,3 +5,5 @@ cmd/voyager/web/dist/
 # Made by demo/setup/up.sh: a Node 22 for the UI and Meko builds, and the setup logs.
 .tools/
 demo/setup/logs/
+# Release tarballs (scripts/package-release.sh).
+out/

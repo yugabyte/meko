@@ -33,7 +33,7 @@ Part of the [Kode design](../design.md).
   (`agentk`, `repo`, lists such as `agentk,meko`, and older ones with no component or a free-form
   one) counts for Kode, and every subject naming `meko`, alone or in a list, counts for Meko: a PR
   titled `feat(agentk,meko): …` releases both. The repo root's `scripts/release/` holds the scripts both
-  products use, with `--product agentk|meko|present`: `next-version.sh`, `release-notes.sh` and
+  products use, with `--product agentk|meko|present|voyager`: `next-version.sh`, `release-notes.sh` and
   `prune-releases.sh` (`product.sh` names each product's tags and components).
 - **Build matrix (after the tests).** Self-contained tarballs are built for `linux-x64` and
   `linux-arm64`, and on a `macos-15` runner for `darwin-arm64`. Each bundles the Node 22 runtime,
@@ -132,13 +132,15 @@ meko extension install kode -- --agent kiro      # options after -- go to `meko 
 #  6. prints the address Meko serves it at
 ```
 
-**Tags.** The repo releases three products. Kode's releases are tagged `kode-v<version>`
+**Tags.** The repo releases four products. Kode's releases are tagged `kode-v<version>`
 (`agentk-v<version>` before Meko called it Kode, and `v<version>` before releases were tagged by
 product). A Meko from before Kode was called Kode reads only `agentk-v` and `v` tags, so it finds
 Kode's releases once `meko update` has updated Meko itself, which it does before the extensions;
 an install still on AgentK's own updater from before Meko served it (reading `agentk-v`) needs
 `meko extension install kode`; Meko's are `meko-v<version>`, and
-Present's `present-v<version>` (`present-release.yml`; Meko installs and updates them). Versions stay
+Present's `present-v<version>` and Voyager's
+`voyager-v<version>` (`present-release.yml`, `voyager-release.yml`; Meko installs
+and updates them). Versions stay
 bare (`1.YYYYMMDD.N`): tarball names, `app/<version>` and Meko's `bad-versions` use them, and on the day of
 the switch `next-version.sh` counted both prefixes so no version was used twice. AgentKs installed
 before the switch read only `v…` tags; the last `v…` release (the bridge) reads both, so they reach

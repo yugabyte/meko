@@ -18,6 +18,9 @@ Needs Go (the version in `go.mod`) and Node 22 or newer. The tests need no netwo
 or SQL Server: they run on the offline double of Meko in `internal/meko/fake.go` and
 `fake_amp.go`. `go build ./cmd/voyager` works without the UI build (it serves a placeholder page).
 The demo (`demo/README.md`) runs it end to end against a Meko built from this checkout.
+`scripts/package-release.sh` and `scripts/smoke-release.sh` make and check a release tarball
+(`.github/workflows/voyager-release.yml` runs them: `meko voyager` is a Managed extension, which
+Meko installs and updates from those releases).
 
 ## Invariants
 

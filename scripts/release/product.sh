@@ -9,21 +9,26 @@
 #   present
 #           Present (src/extensions/present): tags present-v<version>, whose tarballs Meko
 #           installs and updates (meko extension install, meko extension update)
+#   voyager
+#           Voyager (src/extensions/voyager): tags voyager-v<version>, whose tarballs Meko
+#           installs and updates too
 #
-# Takes `--product agentk|meko|present` (default agentk) out of the script's arguments and sets:
+# Takes `--product agentk|meko|present|voyager` (default agentk) out of the script's arguments and sets:
 #
-#   product       agentk, meko or present
+#   product       agentk, meko, present or voyager
 #   tag_prefix    the prefix of the product's new tags: tag = <tag_prefix><version>
 #   tag_prefixes  every prefix the product's tags have used, newest scheme first
 #   major         the major version of the product's new releases: 1 for Kode and Meko (their
-#                 releases were 0.… before), 0 for Present. Versions are <major>.<UTC date>.<n>
+#                 releases were 0.… before), 0 for Present and Voyager. Versions are
+#                 <major>.<UTC date>.<n>
 #   scope         an extended regex for the `(<component>[/<area>])` of the subjects that may
 #                 release the product, and
 #   exclude       one for those that don't, even though scope matches them. Meko takes the
-#                 subjects that name meko, alone or in a list (feat(agentk,meko): ...), and
-#                 Present those that name present. Kode takes every subject but those that
-#                 name only meko, present (or presenter, Present's component before it was
-#                 present) or voyager (Voyager's): agentk, repo, lists naming agentk or repo, and old subjects with no
+#                 subjects that name meko, alone or in a list (feat(agentk,meko): ...),
+#                 Present those that name present, and Voyager those that name voyager.
+#                 Kode takes every subject but those that name only meko, present (or
+#                 presenter, Present's component before it was present) or voyager: agentk,
+#                 repo, lists naming agentk or repo, and old subjects with no
 #                 component or with the free-form one subjects had before 2026-10-20. So a
 #                 subject naming agentk and meko releases both
 #
@@ -33,7 +38,7 @@ product=agentk
 _args=''
 while [ $# -gt 0 ]; do
   case $1 in
-    --product) [ $# -ge 2 ] || { echo "--product needs a value: agentk, meko or present" >&2; exit 2; }; product=$2; shift 2 ;;
+    --product) [ $# -ge 2 ] || { echo "--product needs a value: agentk, meko, present or voyager" >&2; exit 2; }; product=$2; shift 2 ;;
     --product=*) product=${1#--product=}; shift ;;
     *) _args="$_args '$(printf '%s' "$1" | sed "s/'/'\\\\''/g")'"; shift ;;
   esac
@@ -63,7 +68,14 @@ case $product in
     scope='\(([^,)]*,)*present(/[^,)]*)?(,[^)]*)?\)'
     exclude=''
     ;;
-  *) echo "unknown product: $product (agentk, meko or present)" >&2; exit 2 ;;
+  voyager)
+    tag_prefix=voyager-v
+    tag_prefixes='voyager-v'
+    major=0
+    scope='\(([^,)]*,)*voyager(/[^,)]*)?(,[^)]*)?\)'
+    exclude=''
+    ;;
+  *) echo "unknown product: $product (agentk, meko, present or voyager)" >&2; exit 2 ;;
 esac
 
 # The product's newest tag of the form <prefix><major>.<date>.<n>[-<pre>], of any major, or nothing.
