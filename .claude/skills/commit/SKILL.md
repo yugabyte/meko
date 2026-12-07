@@ -42,7 +42,8 @@ Meko (`meko-release.yml`, tags `meko-v1.YYYYMMDD.N`), Kode (`agentk-release.yml`
 `kode-v1.YYYYMMDD.N`, `agentk-v…` before Meko called it Kode) and Present (`present-release.yml`, tags `present-v0.YYYYMMDD.N`). A push to `main` with any `feat`, `fix`, `perf` or `deps` commit since a
 product's last release cuts its next version, and those subjects become its release notes (and
 Kode's **What's new**). Subjects naming `meko` release Meko; `present` releases Present;
-subjects naming any other component (`agentk`, `repo`) release Kode
+`voyager` (the Voyager Migration Factory) releases nothing of Kode's; subjects naming any other
+component (`agentk`, `repo`) release Kode
 (`scripts/release/release-notes.sh --product`), so `feat(agentk,meko): …` releases both. Every other type
 lands without a release. Use exactly one of these nine types:
 
@@ -76,6 +77,7 @@ The rest of the subject:
   | `agentk` | Kode, `src/extensions/agentk` |
   | `meko` | Meko, `src/meko` |
   | `present` | Present, `src/extensions/present` (its own train, `present-release.yml`) |
+  | `voyager` | The Voyager Migration Factory, `src/extensions/voyager-migration-factory` |
   | `repo` | The shared root: `.github/`, `scripts/`, `assets/`, root docs, `.claude/` |
 
   A root file that belongs to one component (`agentk-release.yml` builds Kode) takes that
