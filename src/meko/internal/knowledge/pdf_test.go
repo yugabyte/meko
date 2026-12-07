@@ -546,7 +546,10 @@ func TestPDFDenseFigure(t *testing.T) {
 // content stream, are stopped soon, keeping the text read so far. With no text read, the PDF is
 // invalid, not one with no text.
 func TestPDFDrawnAgain(t *testing.T) {
+	// The budget grows with the file's size, so the PDFs are kept small: the work until it stops is
+	// what the test spends, and the race detector makes that 10 to 30 times slower.
 	dense := func() io.Reader { return repeated("10 10 l\n", 200_000) }
+	const sharing = 100 // pages sharing the dense stream; the budget stops the reading well before
 	for _, tc := range []struct {
 		name, text string
 		data       func() []byte
@@ -571,7 +574,7 @@ func TestPDFDrawnAgain(t *testing.T) {
 			var f pdfFile
 			font := f.helvetica()
 			shared := f.flateStream(t, "", io.MultiReader(strings.NewReader(line(700, "Shared")), dense()))
-			pages := make([]int, 2000)
+			pages := make([]int, sharing)
 			for i := range pages {
 				pages[i] = f.page(resources(font), shared)
 			}
@@ -594,7 +597,7 @@ func TestPDFDrawnAgain(t *testing.T) {
 			if err != nil || !strings.Contains(text, tc.text) {
 				t.Errorf("got %d bytes, %v", len(text), err)
 			}
-			if n := strings.Count(text, tc.text); n > 100 {
+			if n := strings.Count(text, tc.text); n >= sharing/2 {
 				t.Errorf("%q read %d times; the budget should stop it far sooner", tc.text, n)
 			}
 		})
