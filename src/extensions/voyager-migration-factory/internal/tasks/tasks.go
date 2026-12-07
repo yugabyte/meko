@@ -209,6 +209,19 @@ func (s *Store) Expire(ctx context.Context) {
 		where status='claimed' and lease_until < now()`)
 }
 
+// ReleaseOwned puts the claims of these owners back to open at once, without waiting for their
+// lease: the server's own answerers (headless@<host>, provider@<host>) at its start, whose claims
+// a server stopped mid-answer (a restart, an update) left behind. Only one server runs per home.
+func (s *Store) ReleaseOwned(ctx context.Context, owners ...string) error {
+	for _, o := range owners {
+		if _, err := s.St.DB.Exec(ctx, `update agent_tasks set status='open', lease_owner=null, lease_until=null
+			where status='claimed' and lease_owner=$1`, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Answer records an answer. A task can be answered while open (an answerer that read it first) or
 // claimed by the same owner. Draft answers must be a JSON object, so a bad reply is
 // refused here and the answerer can try again, instead of reaching a worker.

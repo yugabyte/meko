@@ -39,6 +39,11 @@ func (r *Runner) logf(msg string, a ...any) {
 func (r *Runner) Run(ctx context.Context) {
 	r.inflight = map[string]int{}
 	host, _ := os.Hostname()
+	// This server's answerers are the only ones by these names: what they had claimed before it
+	// started died with the server before it, and is answered again now, not after the lease.
+	if err := r.Tasks.ReleaseOwned(ctx, "headless@"+host, "provider@"+host); err != nil && r.Log != nil {
+		r.Log.Warn("claims of the last run not released", "error", err)
+	}
 	evs, stop := r.Env.Store.Subscribe()
 	defer stop()
 	for {
