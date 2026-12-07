@@ -28,7 +28,7 @@ join the fleet, one easy, one medium and one hard; what the medium one teaches, 
 rules, turns the hard one easy.
 
 1. **Set up** (*Before you start*, steps 1–2). `demo/setup/up.sh` starts SQL Server, Meko (not
-   linked to Meko Cloud) and the extension. `voyager reset` and `voyager project create acme`
+   linked to Meko Cloud) and the extension. `meko voyager reset` and `meko voyager project create acme`
    give a clean project whose policy lets headless `claude -p` answer agent tasks.
 2. **Look around** (steps 3–5). The three UIs (nothing in Meko Cloud yet), the 57 built-in global
    rules, and the two sources: the sample database in the factory and a live SQL Server. Nobody
@@ -91,7 +91,7 @@ linked: steps 7 to 11 then show a database that never waits, and you skip step 1
 
 ```bash
 source demo/env.sh
-make && voyager restart
+make && meko voyager restart
 ```
 
 **After you change Meko.** Rebuild in `../../meko` (`make build context_engine web_ui`) and run
@@ -100,8 +100,8 @@ make && voyager restart
 This Meko is a source build, separate from an installed Meko on this host (`~/.meko`, port 7777),
 which nothing here touches. `demo/env.sh` gives it its own data folder, `~/.meko-vmf-demo`
 (`MEKO_HOME`), and its own ports: Meko 17777 (web UI, MCP and API), factory 17790. Run every
-`meko`, `meko-cli` and `voyager` command from a shell that sourced `demo/env.sh`; `voyager` refuses
-to run without `MEKO_HOME`.
+`meko`, `meko-cli` and `meko voyager` command from a shell that sourced `demo/env.sh`, which
+sets `MEKO_HOME` to this Meko.
 
 ```bash
 cd src/extensions/voyager-migration-factory   # in your meko checkout
@@ -117,7 +117,7 @@ Open the three UIs in three browser tabs.
 
 ```bash
 cd src/extensions/voyager-migration-factory
-source demo/env.sh             # meko, meko-cli and voyager on PATH
+source demo/env.sh             # meko, meko-cli and me_voyager on PATH
 meko status                    # Meko Local: web UI, Cloud: not linked, the context engine, its extensions
 meko extension list            # Voyager Migration Factory: installed, running
 meko-cli datapacks             # the factory's datapacks: vmf/<project>/* for each project, and translations/sqlserver
@@ -126,30 +126,30 @@ meko-cli datapacks             # the factory's datapacks: vmf/<project>/* for ea
 ## 2. The factory's CLI: reset everything
 
 ```bash
-voyager status
-voyager reset --yes         # deletes every project: the target clusters the factory made, its datapacks in
+meko voyager status
+meko voyager reset --yes         # deletes every project: the target clusters the factory made, its datapacks in
                                # Meko (memories, conversations, artifacts, knowledge) and its queue. The
                                # built-in SQL Server translation rules, which projects share, are made again
-voyager project create acme # the demo's project: a Meko project "acme" with its policy and context-gaps
+meko voyager project create acme # the demo's project: a Meko project "acme" with its policy and context-gaps
                                # datapacks. With one project, no command below needs --project.
                                # It needs no Meko Cloud: unlinked, the project is on this computer
                                # Its policy is the default one: the factory answers agent tasks itself,
                                # up to 10 at once, with claude-opus-5-5
 
-voyager label first-database   # KPIs are grouped by run label
-voyager board; voyager rules | head
+meko voyager label first-database   # KPIs are grouped by run label
+meko voyager board; meko voyager rules | head
 ```
 
 Headless means the factory runs your Claude Code CLI once per agent task: `claude -p` with no tools and
 no MCP, in an empty folder, with your Claude Code login (no API key). The model is the task's hint:
 `models.translate`, or `models.novel` for code whose pattern has no rule yet (both `claude-opus-5-5`
 by default), so every task here is answered by Opus. A new project starts with this policy; change it
-with `voyager policy set PATH VALUE` (each change is a new version of the project's run context in
+with `meko voyager policy set PATH VALUE` (each change is a new version of the project's run context in
 Meko and applies within seconds), e.g. `agent_tasks.headless.enabled false` to answer every task from
 your own agent sessions, or `agent_tasks.headless.max_concurrent` (default 10 `claude -p` at once).
 Related: `agent_tasks.headless.daily_cap`
 (default 200 answers a day; several full runs in a day can reach it, and tasks then stay open: raise it
-with `voyager policy set agent_tasks.headless.daily_cap 1000`), `agent_tasks.headless.claim_after_seconds`
+with `meko voyager policy set agent_tasks.headless.daily_cap 1000`), `agent_tasks.headless.claim_after_seconds`
 (default 0: claim at once).
 
 ## 3. The three UIs
@@ -318,7 +318,7 @@ What the sample learned is private: a private rule applies only to the database 
 Before more databases join the fleet, decide what the fleet keeps.
 
 ```bash
-voyager label fleet
+meko voyager label fleet
 ```
 
 *Where:* tab **Rules** → card **Private** → **Promote 2 to fleet sample**. *Show:* both rules
@@ -359,18 +359,18 @@ approved and promoted it.
 one of these constructs; a rule that stays private to orderscore would not help it.
 
 ```bash
-voyager label release
+meko voyager label release
 ```
 
 ## 19. Release the hard one
 
-*Where:* **Fleet board** → fulfillment's row → **Release** (or `voyager release --fleet sample`).
+*Where:* **Fleet board** → fulfillment's row → **Release** (or `meko voyager release --fleet sample`).
 *Show:* it is assessed again before it goes on: **1 · Assess** now says **easy**, every construct
 covered by a fleet rule, two learned in sample/subscriptions and six in sample/orderscore, and
 **Previous assessments** shows the hard one. Its procedure, trigger and function are written *by
 an agent, following a rule*; no reviews; its data is copied and verified.
 
-*Where:* a terminal: `voyager kpis`. *Show:* row `release`, **Prompts 0**, against
+*Where:* a terminal: `meko voyager kpis`. *Show:* row `release`, **Prompts 0**, against
 `first-database`'s and `fleet`'s.
 
 ---
@@ -378,7 +378,7 @@ an agent, following a rule*; no reviews; its data is copied and verified.
 ## Notes
 
 - **Decisions are yours.** You accept reviews and promote rules in the factory UI (or with
-  `voyager review …` and `voyager promote …` in a terminal). The factory refuses them from an agent.
+  `meko voyager review …` and `meko voyager promote …` in a terminal). The factory refuses them from an agent.
 - **If nothing happens after you link**, look at `meko status` (the Cloud row) and the fleet board's
   top line. The factory asks Meko every few seconds; a database that still says *Test: waiting for
   Meko Cloud* a minute later is in the factory's log.
@@ -386,15 +386,15 @@ an agent, following a rule*; no reviews; its data is copied and verified.
   at a time. If one stays open, `claude -p` failed: the task carries the error (**Agent tasks** → the
   task), and the factory's log has it (`$MEKO_HOME/extensions/voyager-migration-factory/logs/`). Check `claude -p "hi"` works
   in a shell; the task is claimed again on the next try.
-- Terminal views: `voyager board`, `voyager review`, `voyager tasks`,
-  `voyager log sample/fulfillment`; `voyager retry sample/<name>` re-runs a failed stage.
+- Terminal views: `meko voyager board`, `meko voyager review`, `meko voyager tasks`,
+  `meko voyager log sample/fulfillment`; `meko voyager retry sample/<name>` re-runs a failed stage.
 - A real model's answers vary from run to run; a weak answer ends in the inbox, never on a target.
 - **Cores.** The account's Postgres cores are shared by everything in it. Every fleet's cluster
   holds 0.25 for as long as it exists, and its test branch 0.25 while it lives (policy:
   `target.cluster_cores`, `sandbox.branch_cores`). `reset` deletes
-  the factory's clusters with its datapacks. `sandbox.core_cap` (`voyager policy set`) is a project's own
+  the factory's clusters with its datapacks. `sandbox.core_cap` (`meko voyager policy set`) is a project's own
   share for test branches. To free the cores after the demo, delete the fleet's cluster with its
-  databases: tab **Settings** with fleet sample chosen, or `voyager delete-cluster --yes sample`.
+  databases: tab **Settings** with fleet sample chosen, or `meko voyager delete-cluster --yes sample`.
 - **If this machine's public address changes**, the clusters made before stop answering: an
   endpoint's allow-list can't be edited. Delete the cluster and run the migration again.
 - The cluster passwords are derived from `$MEKO_HOME/extensions/voyager-migration-factory/secret`.

@@ -1,10 +1,11 @@
-// voyager is the Voyager Migration Factory, a Meko extension: it migrates fleets of SQL Server databases
+// me_voyager is the Voyager Migration Factory, a Meko extension: it migrates fleets of SQL Server databases
 // to Postgres in Meko Cloud, assess → plan → translate → test → apply → migrate → verify, within a slot budget and
 // simplest first, and learns through Meko datapacks so each migration makes the next cheaper.
 //
 // Meko runs it through its extension contract (start, stop, status, install, uninstall,
-// version --json, _handoff --json) and serves its UI at /ext/voyager-migration-factory/. `voyager mcp` is the
-// factory MCP for agents; the other commands are a person's (the CLI is a client of the server).
+// version --json, _handoff --json) and serves its UI at /ext/voyager-migration-factory/. People run it
+// as `meko voyager <command>`. `meko voyager mcp` is the factory MCP for agents; the other commands
+// are a person's (the CLI is a client of the server).
 package main
 
 import (
@@ -18,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -46,15 +46,6 @@ var webFS embed.FS
 
 const title = "Voyager Migration Factory"
 
-// mekoWebPort is the port of this Meko's web listener, which serves the factory at /ext/voyager-migration-factory/:
-// MEKO_WEB_PORT, else Meko's default.
-func mekoWebPort() string {
-	if v := os.Getenv("MEKO_WEB_PORT"); v != "" {
-		return v
-	}
-	return "7777"
-}
-
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
@@ -69,7 +60,7 @@ func main() {
 	default:
 		if os.Getenv("MEKO_HOME") == "" && os.Getenv("MF_HOME") == "" {
 			fmt.Fprintln(os.Stderr, "voyager: MEKO_HOME isn't set, so it's unclear which Meko this factory belongs to.\n"+
-				"  Source the demo's settings first (. demo/env.sh), or set MEKO_HOME to that Meko's data folder.")
+				"  Run it as meko voyager <command>, which sets it, or set MEKO_HOME to that Meko's data folder.")
 			os.Exit(2)
 		}
 	}
@@ -103,7 +94,12 @@ func main() {
 	case "selftest":
 		fmt.Println("ok")
 	case "ui":
-		fmt.Printf("%s: http://%s/  (and port %s, /ext/voyager-migration-factory/, through Meko's web UI)\n", title, cfg.Addr, mekoWebPort())
+		urls := uiURLs(cfg)
+		if len(urls) == 0 {
+			err = errors.New("Meko's web UI isn't running, and the factory has no port of its own (MF_ADDR): start Meko (meko start)")
+			break
+		}
+		fmt.Printf("%s: %s\n", title, strings.Join(urls, "  ·  "))
 	case "mcp":
 		err = runMCP(cfg)
 	case "help", "-h", "--help":
@@ -117,7 +113,9 @@ func main() {
 	}
 }
 
-const usage = `voyager: the Voyager Migration Factory (a Meko extension)
+const usage = `meko voyager: the Voyager Migration Factory (a Meko extension)
+
+Run every command as meko voyager <command>.
 
 Extension contract (Meko runs these):
   start | stop | restart | status [--json] | serve
@@ -125,7 +123,7 @@ Extension contract (Meko runs these):
   version [--json] | _handoff --json | selftest | ui
 
 Agents:
-  mcp                                   the factory MCP over stdio (claude mcp add voyager-migration-factory -- voyager mcp)
+  mcp                                   the factory MCP over stdio (claude mcp add voyager-migration-factory -- meko voyager mcp)
 
 A person's commands (clients of the running server). --project names the project a command is
 about; with one project it can be left out:
@@ -213,7 +211,7 @@ func serve(cfg config.Config) error {
 	env := mf.NewEnv(cfg, st, mc, lc)
 	env.Rules = st.Rules()
 	env.Tasks = ts
-	env.Command = "voyager"
+	env.Command = "meko voyager"
 	env.Warn = func(format string, a ...any) { log.Warn(fmt.Sprintf(format, a...)) }
 	lc.OnUsage = stages.RecordUsage(env)
 	env.Monitor.Suggest = stages.Suggest(env)
@@ -272,7 +270,15 @@ func summary(mark, msg string) {
 }
 
 func start(cfg config.Config) error {
+	return startQuiet(cfg, false)
+}
+
+// startQuiet is start, saying nothing when quiet (install says where to open it instead).
+func startQuiet(cfg config.Config, quiet bool) error {
 	if p := pid(cfg); p != 0 {
+		if quiet {
+			return nil
+		}
 		if os.Getenv("MEKO_SUMMARY") == "1" {
 			summary("✓", "already running")
 		} else {
@@ -302,10 +308,15 @@ func start(cfg config.Config) error {
 	_ = c.Process.Release()
 	for i := 0; i < 100; i++ {
 		if _, err := os.Stat(cfg.Socket()); err == nil && pid(cfg) != 0 {
+			if quiet {
+				return nil
+			}
 			if os.Getenv("MEKO_SUMMARY") == "1" {
-				summary("✓", "started; UI at /ext/voyager-migration-factory/")
+				summary("✓", "started; UI at "+extPath)
+			} else if cfg.Addr != "" {
+				fmt.Printf("%s started: http://%s/ (and %s through Meko)\n", title, cfg.Addr, extPath)
 			} else {
-				fmt.Printf("%s started: http://%s/ (and /ext/voyager-migration-factory/ through Meko)\n", title, cfg.Addr)
+				fmt.Printf("%s started: %s in Meko's web UI\n", title, extPath)
 			}
 			return nil
 		}
@@ -344,36 +355,25 @@ func status(cfg config.Config, args []string) error {
 	if len(args) > 0 && args[0] == "--json" {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"running": p != 0, "pid": p, "socket": cfg.Socket(), "addr": cfg.Addr, "version": Version})
 	}
-	if p == 0 {
-		fmt.Printf("%s is not running (home %s)\n", title, cfg.Home)
+	// Meko's status shows one line after the extension's name, the headline, and reads running
+	// from the exit status.
+	if os.Getenv("MEKO_SUMMARY") == "1" {
+		if p == 0 {
+			summary("!", "not running")
+			os.Exit(1)
+		}
+		summary("✓", fmt.Sprintf("running (pid %d), UI at %s", p, extPath))
 		return nil
 	}
-	fmt.Printf("%s is running (pid %d): http://%s/ · socket %s\n", title, p, cfg.Addr, cfg.Socket())
-	return nil
-}
-
-func install(cfg config.Config, args []string) error {
-	in := readInstalled(cfg)
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--meko-url":
-			i++
-			in.MekoURL = args[i]
-		case "--meko-key":
-			i++
-			in.MekoKey = args[i]
-		}
+	if p == 0 {
+		fmt.Printf("%s is not running (home %s)\n", title, cfg.Home)
+		os.Exit(1)
 	}
-	if err := os.MkdirAll(cfg.Home, 0o700); err != nil {
-		return err
+	where := extPath + " in Meko's web UI"
+	if cfg.Addr != "" {
+		where = "http://" + cfg.Addr + "/ and " + where
 	}
-	b, _ := json.MarshalIndent(in, "", "  ")
-	if err := os.WriteFile(cfg.Path("config.json"), b, 0o600); err != nil {
-		return err
-	}
-	fmt.Printf("%s set up in %s, using Meko at %s\n", title, cfg.Home, in.MekoURL)
-	exe, _ := os.Executable()
-	fmt.Printf("Connect your agent: claude mcp add voyager-migration-factory -e MEKO_HOME=%s -- %s mcp\n", config.MekoHome(), exe)
+	fmt.Printf("%s is running (pid %d): %s · socket %s\n", title, p, where, cfg.Socket())
 	return nil
 }
 
@@ -389,5 +389,3 @@ func uninstall(cfg config.Config, args []string) error {
 	}
 	return nil
 }
-
-var _ = filepath.Join

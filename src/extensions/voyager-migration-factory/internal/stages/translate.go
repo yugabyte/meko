@@ -917,7 +917,7 @@ func (t *translator) translateObject(ctx context.Context, o model.CodeObject, se
 		if prev == nil || prev.Status == "rejected" {
 			t.opened++
 			id, err := openReview(ctx, t.env, t.m, name, escalationSig(o), ReviewEscalate, map[string]any{
-				"notes": "Guardrail: " + escalationReason(o) + ". The factory does not attempt this; provide a hand-written PostgreSQL version with `voyager review edit`.",
+				"notes": "Guardrail: " + escalationReason(o) + ". The factory does not attempt this; provide a hand-written PostgreSQL version with `meko voyager review edit`.",
 				"tsql":  o.Source})
 			if err != nil {
 				return "", err

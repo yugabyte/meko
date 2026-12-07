@@ -71,7 +71,7 @@ function FirstRun() {
             </li>
           ))}
         </ol>
-        <p className="text-[12.5px] text-muted">Or from a terminal: <span className="font-mono text-ink">voyager project create NAME</span>, or ask your agent to create one.</p>
+        <p className="text-[12.5px] text-muted">Or from a terminal: <span className="font-mono text-ink">meko voyager project create NAME</span>, or ask your agent to create one.</p>
       </div>
     </div>
   );

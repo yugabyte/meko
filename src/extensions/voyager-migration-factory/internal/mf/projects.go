@@ -63,7 +63,7 @@ func CheckName(kind, name string) error {
 }
 
 // ErrNoProject is returned when something needs a project and none was named.
-var ErrNoProject = errors.New("no project: create one with `voyager project create NAME`, or name it with --project")
+var ErrNoProject = errors.New("no project: create one with `meko voyager project create NAME`, or name it with --project")
 
 type projectKey struct{}
 

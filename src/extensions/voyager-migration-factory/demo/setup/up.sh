@@ -2,7 +2,7 @@
 # Bring the whole demo environment up (idempotent):
 #   1. SQL Server with the sample databases (read-only login mf_reader)
 #   2. Meko (a source build of this checkout's src/meko) and the Voyager Migration Factory
-#      extension (voyager, built from this folder)
+#      extension (me_voyager, built from this folder; run as meko voyager)
 # There is no target to set up: migrations go to Postgres in Meko Cloud. Nothing before the test
 # stage needs it, so this Meko isn't linked here: you link it to your Meko Cloud account during the
 # demo, when the first database waits at test (the last lines say how). Only you can sign in.
@@ -35,8 +35,12 @@ step "SQL Server with the sample databases"
 step "Meko"
 # Node 22 for Meko's context engine and both UI builds, kept in .tools/ (the extension's Makefile looks there too).
 [ -x "$MF_NODE_DIR/bin/node" ] || sh "$MF_REPO/scripts/release/fetch-node.sh" 22.18.0 "$MF_ROOT/.tools" linux-x64
-if [ ! -x "$MEKO_SRC/bin/meko" ] || [ ! -f "$MEKO_SRC/context_engine/dist/main.js" ] || [ ! -f "$MEKO_SRC/web_ui/dist/index.html" ]; then
+# meko itself every time (Go rebuilds only what changed, so a pulled change to Meko, such as its
+# extension catalog, is never left out); its two Node builds only when they're missing.
+if [ ! -f "$MEKO_SRC/context_engine/dist/main.js" ] || [ ! -f "$MEKO_SRC/web_ui/dist/index.html" ]; then
   (cd "$MEKO_SRC" && PATH="$MF_NODE_DIR/bin:$PATH" make build context_engine web_ui)
+else
+  (cd "$MEKO_SRC" && make build >/dev/null)
 fi
 # The web UI's access: local (127.0.0.1 only) by default. MEKO_ACCESS=remote puts it on every
 # address over HTTPS (self-signed) with no login: only on a network you trust.
@@ -53,12 +57,12 @@ for _ in $(seq 1 60); do   # its rows go to stderr; read them whole (grep -q + p
   case "$(meko status 2>&1)" in *"Memory engine"*ready*) break ;; esac; sleep 2
 done
 
-step "Voyager Migration Factory (voyager)"
+step "Voyager Migration Factory (meko voyager)"
 (cd "$MF_ROOT" && make install >/dev/null)
-[ "$(command -v voyager)" = "$MF_ROOT/bin/voyager" ] || die "voyager on PATH is $(command -v voyager), not the source build"
+[ "$(command -v me_voyager)" = "$MF_ROOT/bin/me_voyager" ] || die "me_voyager on PATH is $(command -v me_voyager), not the source build"
 case "$(meko extension list 2>&1)" in *"Voyager Migration Factory"*running*) ;; *) meko extension install voyager-migration-factory -- --non-interactive ;; esac
-voyager restart >/dev/null
-voyager status
+meko voyager restart >/dev/null
+meko voyager status
 
 cat <<EOF
 

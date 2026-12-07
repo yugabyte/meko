@@ -1,13 +1,13 @@
 # Voyager Migration Factory
 
-A Meko extension, `voyager`, that migrates SQL Server databases, one or a fleet of them, to
+A Meko extension, run as `meko voyager`, that migrates SQL Server databases, one or a fleet of them, to
 Postgres in Meko Cloud. Each migration goes through seven stages (assess, plan, translate, test, apply, migrate, verify),
 simplest first within a slot budget. What the factory learns (tested translation rules, policy, traces)
 lives in Meko datapacks, so each migration makes the next one cheaper: a construct that needed a
 person's review once is translated with no prompt the next time it shows up.
 
-**This is a proof of concept.** It has no releases, no CI job and no stability promise. It runs
-beside Meko Local. To try it end to end, follow the demo: [demo/README.md](demo/README.md). Meko needn't be linked to Meko Cloud to start: databases are assessed, planned
+**This is a preview.** It has no releases yet and no stability promise. It runs beside Meko
+Local. To try it end to end, follow the demo: [demo/README.md](demo/README.md). Meko needn't be linked to Meko Cloud to start: databases are assessed, planned
 and translated without it, and wait at test until it is.
 
 ## Where migrations go
@@ -25,20 +25,23 @@ cluster. The factory makes the cluster when the fleet's first database reaches t
   that doesn't fit waits, and the board says what it waits for. Policy sets both sizes
   (`target.cluster_cores`, `sandbox.branch_cores`); a cluster keeps the size it was made with. A
   fleet keeps its cluster until you delete it, with every database in it (Settings, with the
-  fleet chosen, or `voyager delete-cluster --yes FLEET`).
+  fleet chosen, or `meko voyager delete-cluster --yes FLEET`).
 - **Reaching the clusters.** Each endpoint admits only this computer's public address, which the
   factory finds by asking `https://checkip.amazonaws.com`. Set `MF_ALLOWED_CIDRS` (comma-separated
   CIDRs, none broader than /24) for a host behind a NAT pool or a proxy. An endpoint's list can't
   be changed later: if the address changes, the clusters made before can't be reached any more.
 - **Connecting yourself.** The migration's page shows it as a psql command to paste in a shell
-  (**Show psql command**), and `voyager connection ID` prints the connection string. It includes the password, which the factory derives from the
+  (**Show psql command**), and `meko voyager connection ID` prints the connection string. It includes the password, which the factory derives from the
   `secret` file in its folder; lose that file and the passwords are gone. No agent tool returns it.
-- **Who can read it.** The factory's API has no login. It listens on this computer only
-  (`MF_ADDR`, default `127.0.0.1:7790`); set it to another address only on a network you trust.
+- **Who can read it.** The factory's API has no login. It has no port of its own: it listens on a
+  unix socket in its folder, and people reach it through Meko's web UI, at
+  `/ext/voyager-migration-factory/`, which Meko's `[web] access` makes local (the default) or
+  remote. `MF_ADDR` gives it a port of its own too (the demo sets `127.0.0.1:17790`); set it to
+  another address only on a network you trust.
 
 ## Where migrations come from
 
-A database is submitted in one of three ways (the Submit dialog, `voyager submit`, or the
+A database is submitted in one of three ways (the Submit dialog, `meko voyager submit`, or the
 `migration_submit` MCP tool):
 
 - **A live SQL Server.** The factory reads the schema over a read-only login, then copies and
@@ -53,7 +56,7 @@ A database is submitted in one of three ways (the Submit dialog, `voyager submit
   `~/.meko/extensions/voyager-migration-factory/samples/subscriptions/`), with a README and
   `export_stats.sql`, the query that makes `stats.json` from your own database. Submit it with
   nothing to type: it is the dialog's first choice while a project has no databases, or
-  `voyager submit --fleet sample --sample subscriptions`. It is schema files, so it finishes at apply.
+  `meko voyager submit --fleet sample --sample subscriptions`. It is schema files, so it finishes at apply.
 
 Submit checks every item before it queues any: a fleet name that isn't valid or that another
 project has, a missing saved connection, a folder with no `schema.sql`, a `schema.sql` with no
@@ -82,7 +85,7 @@ page.
 
 Meko's `install` command and its `/ext/` proxy accept only extensions in Meko's catalog
 (`src/meko/internal/extensions/extensions.go`), which has this one. It has no releases yet, so Meko
-uses the `voyager` it finds on `PATH`: a build from this folder. `demo/setup/up.sh` builds Meko from
+uses the `me_voyager` it finds on `PATH`: a build from this folder (`make` writes `bin/me_voyager`). `demo/setup/up.sh` builds Meko from
 this checkout and the extension, and starts both. With that Meko and this `bin/` on `PATH`
 (`source demo/env.sh`):
 
@@ -91,7 +94,9 @@ meko extension install voyager-migration-factory
 ```
 
 Meko then starts and stops it with `meko start` and `meko stop`, and serves its UI at
-`/ext/voyager-migration-factory/`. `voyager` with no arguments lists its commands.
+`/ext/voyager-migration-factory/`. People run it as `meko voyager <command>`: `meko voyager help`
+lists the commands, and `meko voyager ui` prints where to open it. Its install checks for the
+Claude Code CLI, offering Anthropic's installer when it's missing, starts it and prints that link.
 
 It also needs a SQL Server to read from, the `claude` CLI if agent tasks are to be answered
 headless, and, from the test stage on, Meko linked to Meko Cloud.

@@ -14,7 +14,7 @@ export MF_NODE_DIR=$MF_ROOT/.tools/node-v22.18.0-linux-x64
 export MEKO_NODE=$MF_NODE_DIR/bin/node                     # Meko's context engine needs Node 22.13 or newer
 export MEKO_SRC=$MF_REPO/src/meko
 export MF_EXT_SRC=$MF_ROOT
-# The source builds first: meko and meko-cli from this checkout, voyager from the extension's own
+# The source builds first: meko and meko-cli from this checkout, me_voyager from the extension's own
 # bin/ (nothing of this build is linked into ~/.local/bin, which an installed Meko uses).
 export PATH=$MEKO_SRC/bin:$MF_ROOT/bin:$HOME/.local/bin:$PATH
 
@@ -25,7 +25,7 @@ export PATH=$MEKO_SRC/bin:$MF_ROOT/bin:$HOME/.local/bin:$PATH
 # plus 52), so it is a short path in the home folder. MF_MEKO_HOME picks another.
 export MEKO_HOME=${MF_MEKO_HOME:-$HOME/.meko-vmf-demo}
 export MEKO_PORT=${MEKO_PORT:-17777}                 # Meko's one port: web UI, /ext/voyager-migration-factory/, MCP and API
-export MEKO_URL=http://127.0.0.1:${MEKO_PORT}/mcp    # what voyager talks to
+export MEKO_URL=http://127.0.0.1:${MEKO_PORT}/mcp    # what the factory talks to
 export MEKO_UPDATE_CHANNEL=off                       # a source build: no update checks
 export MEKO_CALL_HOME=false                          # no usage stats from a source build
 export MF_PORT=${MF_PORT:-17790}                     # the factory's own UI/API
@@ -36,7 +36,8 @@ docker network inspect "$MF_NET" >/dev/null 2>&1 || docker network create "$MF_N
 # The connection the demo submits with: the source's read-only login. There is no target to
 # configure: migrations go to Postgres in the Meko Cloud this Meko is linked to.
 export MF_MSSQL_DSN="sqlserver://mf_reader:$(jq -rn --arg p "$MSSQL_READER_PASSWORD" '$p|@uri')@127.0.0.1:${MSSQL_PORT}"
-# The factory's UI/API. The factory's own default is 127.0.0.1 (this computer only), and so is the
-# demo's. MF_ADDR=0.0.0.0:$MF_PORT lets the demo be watched from another computer, but anyone who
-# can reach that address can read a migrated database's connection string, password included.
+# The factory's own UI/API port. Installed, the factory has none: Meko's web UI is its one way in.
+# The demo turns it on, on 127.0.0.1 (this computer only). MF_ADDR=0.0.0.0:$MF_PORT lets the demo
+# be watched from another computer, but anyone who can reach that address can read a migrated
+# database's connection string, password included.
 export MF_ADDR=${MF_ADDR:-127.0.0.1:${MF_PORT}}

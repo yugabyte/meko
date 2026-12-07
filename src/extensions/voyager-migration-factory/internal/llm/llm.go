@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -146,8 +147,8 @@ func RunAPI(ctx context.Context, r Request, apiKey string) (Response, error) {
 // RunCLI answers a request with the user's own `claude` CLI in headless mode: no tools, no MCP
 // servers, no saved session, run from an empty folder (the headless answerer).
 func RunCLI(ctx context.Context, r Request, command string) (Response, error) {
-	if command == "" {
-		command = "claude"
+	if command == "" || command == "claude" {
+		command = FindClaude()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -185,6 +186,23 @@ func RunCLI(ctx context.Context, r Request, command string) (Response, error) {
 	}
 	in := m.Usage.InputTokens + m.Usage.CacheCreationTokens + m.Usage.CacheReadTokens
 	return Response{Text: m.Result, Model: r.Model, InputTokens: in, OutputTokens: m.Usage.OutputTokens, CostUSD: m.Cost, AnsweredBy: "headless"}, nil
+}
+
+// FindClaude is the Claude Code CLI: `claude` on PATH, else where Anthropic's installer puts it
+// (~/.local/bin, which the short PATH of a service started at login often lacks, or the older
+// ~/.claude/local), else plain "claude", whose run then says it isn't found.
+func FindClaude() string {
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		for _, p := range []string{filepath.Join(h, ".local", "bin", "claude"), filepath.Join(h, ".claude", "local", "claude")} {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+				return p
+			}
+		}
+	}
+	return "claude"
 }
 
 // schemaHint is appended for answerers that see only the prompt; the prompts already state the

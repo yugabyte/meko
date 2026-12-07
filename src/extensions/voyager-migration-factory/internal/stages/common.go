@@ -320,7 +320,7 @@ func openReview(ctx context.Context, env *mf.Env, m *Migration, object, sig, kin
 	if v, ok := proposal["sql"]; ok {
 		fmt.Fprintf(&out, "\nProposed PostgreSQL:\n%v\n", v)
 	}
-	out.WriteString("\nDecide in the factory's review inbox, or with: voyager review accept|edit|reject " + fmt.Sprint(id))
+	out.WriteString("\nDecide in the factory's review inbox, or with: meko voyager review accept|edit|reject " + fmt.Sprint(id))
 	msgID := traceTurn(ctx, env, m, fp.ID, fmt.Sprintf("review prompt #%d", id), meko.Turn{
 		Input:  TurnHeader(m, fmt.Sprintf("Review prompt #%d", id), env.RunLabel) + "\nThe factory asks the migration lead to review " + object + ".",
 		Output: out.String(),

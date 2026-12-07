@@ -1,9 +1,9 @@
 # Voyager Migration Factory: the overview
 
-One Go binary, `voyager`, in three roles. Only the daemon holds state. The CLI and the MCP server
+One Go binary, `me_voyager` (people run it as `meko voyager`), in three roles. Only the daemon holds state. The CLI and the MCP server
 are thin clients of its API, and the daemon reaches Meko as an ordinary MCP client.
 
-![The factory's pieces: people reach the voyager daemon through the UI, the CLI or voyager mcp; the daemon keeps its state in SQLite, calls Meko's MCP endpoint for datapacks and targets, reads SQL Server and writes to Postgres clusters in Meko Cloud](overview.svg)
+![The factory's pieces: people reach the voyager daemon through the UI, the CLI or meko voyager mcp; the daemon keeps its state in SQLite, calls Meko's MCP endpoint for datapacks and targets, reads SQL Server and writes to Postgres clusters in Meko Cloud](overview.svg)
 
 Every client lands on the same HTTP API in the daemon, and the daemon alone touches SQLite, Meko,
 the sources and the target. Nobody configures the target: the daemon asks Meko for a cluster, Meko
@@ -16,15 +16,15 @@ data each part keeps.
 
 ## How people use it
 
-Three ways in: the web UI, the `voyager` CLI, and a Claude session that spawns `voyager mcp` over
-stdio. `voyager mcp` is not a separate program: it is the same CLI, with a subcommand that speaks
+Three ways in: the web UI, the `voyager` CLI, and a Claude session that spawns `meko voyager mcp` over
+stdio. `meko voyager mcp` is not a separate program: it is the same CLI, with a subcommand that speaks
 MCP over stdin and stdout instead of printing to a terminal. Neither holds any logic. Each turns a
 command or a tool call into a REST call on the daemon's HTTP API, over the unix socket, and prints
 or returns the JSON it gets back.
 
 ## UI and backend
 
-`voyager start` detaches `voyager serve`, which runs the API, the orchestrator and the answerer in
+`meko voyager start` detaches `me_voyager serve`, which runs the API, the orchestrator and the answerer in
 one process. The React UI is embedded in the binary, so there is no separate web server. It
 listens on a unix socket because that is how Meko hosts an extension's UI: Meko's web listener
 proxies `/ext/<name>/` to the socket the extension names.
@@ -40,7 +40,7 @@ read the table.
 ## How it talks to Meko
 
 Over Meko's MCP endpoint, like any agent: JSON-RPC `tools/call` on loopback HTTP with Meko's
-client token. Being an extension adds only two things: the lifecycle (Meko runs `voyager start`,
+client token. Being an extension adds only two things: the lifecycle (Meko runs `meko voyager start`,
 `stop` and `status`) and the UI proxy. There is no private API.
 
 ## Where migrations go

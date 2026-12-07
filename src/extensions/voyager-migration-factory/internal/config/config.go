@@ -12,7 +12,9 @@ type Config struct {
 	Home string
 	// PackPrefix is prepended to every datapack name (for test isolation).
 	PackPrefix string
-	// Addr is the TCP address the factory UI and API also listen on (besides the socket).
+	// Addr is a TCP address the factory UI and API also listen on, besides the socket Meko's web
+	// UI reaches it through: MF_ADDR, off ("") by default, so the Meko UI is its one way in. The
+	// demo and development turn it on.
 	Addr string
 }
 
@@ -29,7 +31,7 @@ func Load() Config {
 	c := Config{
 		Home:       env("MF_HOME", filepath.Join(MekoHome(), "extensions", "voyager-migration-factory")),
 		PackPrefix: os.Getenv("MF_PACK_PREFIX"),
-		Addr:       env("MF_ADDR", "127.0.0.1:7790"),
+		Addr:       os.Getenv("MF_ADDR"),
 	}
 	c.Home, _ = filepath.Abs(c.Home)
 	return c

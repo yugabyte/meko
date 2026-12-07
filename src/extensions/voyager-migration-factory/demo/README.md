@@ -1,6 +1,6 @@
 # Voyager Migration Factory: the demo
 
-The factory (`voyager`) migrates SQL Server databases, one or a fleet of them, to Postgres in Meko
+The factory (`meko voyager`) migrates SQL Server databases, one or a fleet of them, to Postgres in Meko
 Cloud: assess → plan → translate → test → apply → migrate → verify. What it learns (tested
 translation rules, policy, traces, context requests) lives in Meko datapacks, so every migration
 makes the next one cheaper.
@@ -33,7 +33,7 @@ goes on by itself.
 |---|---|---|
 | Source: SQL Server 2022 with the sample databases, read-only login `mf_reader` | Docker container `mf-mssql`, `127.0.0.1:14333` | `setup/sqlserver-up.sh` |
 | Meko Local, built from this checkout | port 17777 (web UI, MCP and API), data folder `~/.meko-vmf-demo`; apart from an installed Meko in `~/.meko` on 7777 | `meko start`; you link it to Meko Cloud during the demo (`meko cloud-link`) |
-| **Voyager Migration Factory** (`voyager`) | UI/API `http://127.0.0.1:17790/`, and `/ext/voyager-migration-factory/` in the Meko UI | `meko extension install voyager-migration-factory` |
+| **Voyager Migration Factory** (`me_voyager`, run as `meko voyager`) | `/ext/voyager-migration-factory/` in the Meko UI, and its own port for the demo, `http://127.0.0.1:17790/` | `meko extension install voyager-migration-factory` |
 | Targets: one Postgres cluster per fleet with a database per migration, and a throwaway branch of it for tests | Meko Cloud, in the fleet's targets datapack, `vmf/<project>/targets/<fleet>` (its **Clusters** page) | the factory, at test |
 
 `env.sh` sets every port, folder and password above; set the variable first to pick another
@@ -63,7 +63,7 @@ A terminal and the three UIs (the factory, Meko and Meko Cloud) are all it takes
 
 ## Useful commands
 
-`voyager board` · `wait` · `tasks` · `review` · `log sample/subscriptions` (the Meko trace) · `rules` ·
+`meko voyager board` · `wait` · `tasks` · `review` · `log sample/subscriptions` (the Meko trace) · `rules` ·
 `policy --fleet sample` · `gaps report` · `kpis` · `connection ID` (a migrated database's connection
 string) · `delete-cluster --yes FLEET` · `reset --yes` (deletes every project, with the clusters
 the factory made).
@@ -72,7 +72,7 @@ the factory made).
 
 ```bash
 source demo/env.sh
-voyager reset --yes          # the factory's clusters in Meko Cloud, its datapacks and its queue
+meko voyager reset --yes          # the factory's clusters in Meko Cloud, its datapacks and its queue
 meko stop
 docker rm -f "$MSSQL_NAME"
 rm -rf "$MEKO_HOME"          # this Meko's data folder

@@ -104,13 +104,15 @@ var Known = map[string]Catalog{
 	},
 	// Voyager Migration Factory (src/extensions/voyager-migration-factory): migrates fleets of SQL
 	// Server databases to Postgres in Meko Cloud and learns through datapacks. Not Managed: it has
-	// no releases yet, so Meko uses the voyager it finds on PATH (a build from source) and never
-	// updates it.
+	// no releases yet, so Meko uses the me_voyager it finds on PATH (a build from source) and never
+	// updates it. No Summary until it has releases: meko install's picker would offer an install
+	// that can't be done.
 	"voyager-migration-factory": {
 		Title: "Voyager Migration Factory",
 		Description: "Migrates fleets of SQL Server databases to Postgres in Meko Cloud, and gets cheaper with " +
 			"every migration: what it learns lives in your datapacks.",
-		Command:       "voyager",
+		Command:       "me_voyager",
+		Verb:          "voyager",
 		TagPrefixes:   []string{"voyager-migration-factory-v"},
 		RemoveArgs:    []string{"uninstall", "--non-interactive"},
 		UninstallArgs: []string{"uninstall", "--purge", "--non-interactive"},

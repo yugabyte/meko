@@ -1,15 +1,15 @@
 # Voyager Migration Factory: how the pieces talk
 
-One Go binary, `voyager`, in three roles. Only the daemon holds state. The CLI and the MCP server
+One Go binary, `me_voyager` (people run it as `meko voyager`), in three roles. Only the daemon holds state. The CLI and the MCP server
 are thin clients of its API, and the daemon reaches Meko as an ordinary MCP client.
 
 ```mermaid
 flowchart LR
   subgraph users["Who uses it"]
     browser["Person, browser<br/>the factory UI"]
-    cli["Person, terminal<br/>voyager review, promote, ..."]
+    cli["Person, terminal<br/>meko voyager review, promote, ..."]
     session["Claude Code session"]
-    mcp["voyager mcp<br/>stdio MCP server, 8 tools"]
+    mcp["meko voyager mcp<br/>stdio MCP server, 8 tools"]
   end
 
   subgraph meko["Meko Local (meko serve), linked to Meko Cloud from the test stage on"]
@@ -18,7 +18,7 @@ flowchart LR
     packs[("Datapacks<br/>memories, artifacts, turns")]
   end
 
-  subgraph daemon["voyager serve, the factory daemon"]
+  subgraph daemon["me_voyager serve, the factory daemon"]
     api["HTTP API on a unix socket<br/>run/server.sock<br/>serves the embedded UI, pushes live updates"]
     client["Meko client<br/>internal/meko"]
     orch["Orchestrator and stage workers<br/>assess, plan, translate, test, apply, migrate, verify"]
@@ -42,7 +42,7 @@ flowchart LR
   cli -->|"HTTP over the socket, actor person:&lt;user&gt;"| api
   session -->|"spawns, stdio"| mcp
   mcp -->|"HTTP over the socket, actor agent:&lt;name&gt;"| api
-  meko -.->|"lifecycle: voyager start, stop, status"| daemon
+  meko -.->|"lifecycle: meko voyager start, stop, status"| daemon
   client ==>|"MCP tools/call: JSON-RPC over loopback HTTP, Meko's client token"| endpoint
   endpoint ==> packs
   orch -->|"read-only login"| mssql
@@ -60,8 +60,8 @@ Meko, and the dashed arrow is Meko's extension lifecycle.
 
 ## How people use it
 
-There are three ways in: the web UI, the `voyager` CLI, and a Claude session that spawns
-`voyager mcp` over stdio. The MCP server and the CLI hold no logic: each forwards the call to the
+There are three ways in: the web UI, the `meko voyager` CLI, and a Claude session that spawns
+`meko voyager mcp` over stdio. The MCP server and the CLI hold no logic: each forwards the call to the
 daemon's HTTP API. They differ only in the actor they send (`person:<user>` or `agent:<name>`),
 which the daemon uses to refuse an agent the actions only a person may take: deciding a review,
 promoting a rule, releasing a held migration, reading a database's connection string, deleting a
@@ -115,7 +115,7 @@ show that project: a user sees "global" rules.
 
 ## UI and backend
 
-`voyager start` detaches `voyager serve`, which runs the API, the orchestrator and the answerer in
+`meko voyager start` detaches `me_voyager serve`, which runs the API, the orchestrator and the answerer in
 one process. The React UI is embedded in the binary, so there is no separate web server. The
 daemon listens on a unix socket because that is how Meko hosts an extension's UI: Meko's web
 listener proxies `/ext/<name>/` to the socket the extension names.
@@ -177,7 +177,7 @@ and verify need live rows, so for such a database the migration finishes at appl
 - **No new status.** It stays `APPLIED`. "Finished" is derived: `VERIFIED`, or `APPLIED` from
   files (`factory.Finished`). The board row carries `finished`, its migrate and verify pips are
   `skipped` from the start, and fleet and project summaries count it in `finished`. A separate
-  status was rejected: it would touch the orchestrator, the KPIs, `voyager wait` and every status
+  status was rejected: it would touch the orchestrator, the KPIs, `meko voyager wait` and every status
   switch for a difference that only the display needs. The orchestrator still skips migrate and
   verify for a migration with no live source (`orchestrator/run.go`), as before.
 - **One input shape.** Submit copies `schema.sql` (and `stats.json`, if any) into
@@ -251,19 +251,19 @@ without touching the stages.
   the board says why and which clusters hold the cores. A cluster keeps the size it was made
   with.
 - **Cleanup.** A cluster stays until a person deletes it, or its project. Deleting it is the
-  fleet's action (Settings with the fleet chosen, or `voyager delete-cluster --yes FLEET`; no MCP
+  fleet's action (Settings with the fleet chosen, or `meko voyager delete-cluster --yes FLEET`; no MCP
   tool): it takes every database of the fleet, is refused while one of them runs a stage, and none starts
   one until the delete is over. A
   migration that hadn't finished goes back to translated, and test makes the fleet a new cluster.
-  `voyager reset` deletes them all.
+  `meko voyager reset` deletes them all.
 - **Clusters made per migration.** Before this layout each migration had a cluster of its own
   (`mf-<fleet>-<name>`). Such a migration keeps it, and the fleet's delete removes it too.
 
 ## How it talks to Meko
 
 Over Meko's MCP endpoint, like any agent: JSON-RPC `tools/call` on loopback HTTP with Meko's client
-token. Being an extension adds only two things: the lifecycle (Meko runs `voyager start`, `stop`
+token. Being an extension adds only two things: the lifecycle (Meko runs `meko voyager start`, `stop`
 and `status`) and the UI proxy. There is no private API.
 
 Meko's endpoint does not route an extension's tools, so a Claude session that works with the
-factory has two MCP servers configured side by side: `voyager mcp` and Meko's own.
+factory has two MCP servers configured side by side: `meko voyager mcp` and Meko's own.

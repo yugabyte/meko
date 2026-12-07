@@ -48,7 +48,7 @@ func (a *api) do(method, path string, body any, out any) error {
 	req.Header.Set("X-MF-Actor", a.actor)
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("the factory server isn't answering (voyager start): %w", err)
+		return fmt.Errorf("the factory server isn't answering (meko voyager start): %w", err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
@@ -161,7 +161,7 @@ func runClient(cfg config.Config, cmd string, args []string) error {
 				return nil
 			}
 			if len(ps) == 0 {
-				fmt.Println("No projects yet. Create one: voyager project create NAME")
+				fmt.Println("No projects yet. Create one: meko voyager project create NAME")
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 2, 2, 2, ' ', 0)

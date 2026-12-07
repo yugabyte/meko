@@ -498,7 +498,7 @@ func Promote(ctx context.Context, env *mf.Env, memoryID, to string, idents []str
 		return "", err
 	}
 	if len(ls) == 0 {
-		return "", fmt.Errorf("no learned rule with memory id %s (see `voyager rules`)", memoryID)
+		return "", fmt.Errorf("no learned rule with memory id %s (see `meko voyager rules`)", memoryID)
 	}
 	l := ls[0]
 	if l.Superseded != "" {
