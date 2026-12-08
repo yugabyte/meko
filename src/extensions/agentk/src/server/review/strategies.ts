@@ -144,9 +144,13 @@ const SAGITTARIUS: Pass[] = [
   { name: 'claims', tier: 'large', mandate: CLAIMS, schema: CLAIMS_SCHEMA },
 ];
 
+/** Sagittarius 3.0 with its large-tier passes at xhigh effort; the small diff pass (and the scorers) as they are. */
+const SAGITTARIUS_XHIGH: Pass[] = SAGITTARIUS.map((p) => (p.tier === 'large' ? { ...p, effort: 'xhigh' } : p));
+
 const SIRIUS: Pass[] = [{ name: 'all', tier: 'large', mandate: ALL, schema: REVIEW_SCHEMA, alone: true }];
 
 const PASSES: Record<ReviewStrategyId, Pass[]> = {
+  'sagittarius-3.0-xhigh': SAGITTARIUS_XHIGH,
   'sagittarius-3.0': SAGITTARIUS,
   'sirius-1.0': SIRIUS,
 };

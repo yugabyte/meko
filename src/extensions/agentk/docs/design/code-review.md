@@ -25,7 +25,7 @@ instructions, and the `review` argument of the `start_sessions` tool, so "start 
 
 | Setting | Global default | What it does |
 |---|---|---|
-| `strategy` | `sagittarius-3.0` | Which algorithm runs: `off` for no review, `sirius-1.0`, or `sagittarius-3.0`. |
+| `strategy` | `sagittarius-3.0` | Which algorithm runs: `off` for no review, `sirius-1.0`, `sagittarius-3.0`, or `sagittarius-3.0-xhigh`. |
 | `depth` | `1` | Sweeps in each round, 1 to 5: the number of times a review runs before Kode gets the findings to fix. More than one sweep makes it a deep review: each sweep after the first is told what the earlier ones found and looks elsewhere, and the sweeps run up to this count, but from the second sweep on, one that finds nothing new ends it ([how a review runs](#how-a-review-runs)). Costs more tokens. |
 | `rounds` | `0` | Re-review rounds, 0 to 5: the number of times the code review runs again after Kode fixes the last review's findings, before the PR opens. A review that finds nothing ends it early. |
 | `check` | `true` | Check the findings first: each round's kept findings wait for the user to add notes or dismiss some before they go to the task ([Findings that wait on you](#findings-that-wait-on-you)). Off, they go at once. Run to merge never waits. Read when each round ends, not stored on the review, so a change applies at the review's next round. |
@@ -48,6 +48,16 @@ resolves to the default.
 |---|---|---|
 | `sirius-1.0` | One large-tier pass whose mandate covers all five | None: every candidate goes to Validate |
 | `sagittarius-3.0` | guide (large), diff (small), dependents (large, with its state ledger), history (large), claims (large, with its claims ledger): the cloud's mandates word for word | A small-tier scorer for each candidate |
+| `sagittarius-3.0-xhigh` | Sagittarius 3.0's, with the four large-tier passes at `xhigh` effort (`Pass.effort`) | A small-tier scorer for each candidate |
+
+Sagittarius 3.0 xHigh is its own id, not a setting of Sagittarius 3.0, so a review's record and the
+PR's line (`Sagittarius3.0xHigh`) say which one ran. It costs more and finds more: when the cloud's
+reviewer moved from high to xhigh effort, a review cost about twice as much and posted about half
+again as many comments, most of them minors. The other strategies set no
+effort: their steps run at the agent's own. The diff pass and the scorers keep the small tier's,
+whose default model takes no effort. Only Claude Code can run a step at an effort
+(`"effort"` in `--agents`, `--effort` for `meko kode review`); on OpenCode and Kiro the strategy
+runs as Sagittarius 3.0 does.
 
 The cloud Kode isn't changed: its strategy keeps its own name, and only this registry calls the
 algorithm Sagittarius 3.0.
@@ -159,6 +169,8 @@ as the cloud's separate processes do (`HARNESS_CAPS.reviewSteps`):
 
 - `subagents` (Claude Code, OpenCode): the session is launched with a subagent per tier
   (`kode-review-large`, `-mid`, `-small`: Claude Code's `--agents`, OpenCode's `agent` config),
+  and one more for each tier and effort its strategy's passes run at (`reviewAgent`: Sagittarius
+  3.0 xHigh's `kode-review-large-xhigh`, the large tier's model with `"effort": "xhigh"`),
   and one prompt lists the steps, each in its subagent with the prompt "Read {file} and do what it
   says." A sweep's passes start all at once, in one message, as the cloud runs them; the scorers
   run in batches of 5 (`SCORE_BATCH`), since a round can have dozens: Kode numbers the batches
@@ -454,7 +466,8 @@ own process, not through the server, whose runner is keyed on a task row and its
 may not be running. Both drivers share the algorithm: `review/context.ts` reads the change and
 its context (`readChange`), and `merge.ts` has the sweep rule (`moreSweeps`), merging, scoring and
 keeping (`judgeRound`), so the CLI's review is the task's review, one round long. Each pass and
-each scorer is its own `claude -p` on its tier's model (`[code_review.models.claude]`), its prompt
+each scorer is its own `claude -p` on its tier's model (`[code_review.models.claude]`), with
+`--effort` for a pass that has its own (Sagittarius 3.0 xHigh's large passes), its prompt
 on stdin ("Read {file} and do what it says.", the same step files a task's review writes): a
 process is a fresh context and its exit is the step's end, so none of the subagent and turn-end
 machinery above is needed. A sweep's passes start at once, the scorers 5 at a time (`SCORE_BATCH`),

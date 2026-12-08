@@ -118,7 +118,7 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
   Before a PR opens, Kode has the task write the PR's title and description, with its Meko lines,
   which the review checks the change against and the PR opens with; meanwhile, and while the review
   runs, the task shows in Code Review. Then Kode reviews the change on your computer with the cloud reviewer's algorithm
-  (Sagittarius 3.0: five specialist passes and a scorer per finding; or the quicker Sirius 1.0), in a
+  (Sagittarius 3.0: five specialist passes and a scorer per finding; Sagittarius 3.0 xHigh, the same at xhigh effort, which costs about twice as much and finds more; or the quicker Sirius 1.0), in a
   review session shown as a magnifier on the task's tab, which opens the review's terminal while its passes run and its findings once they wait on you, the task is fixing them or the review is done. The findings also open by themselves beside the task's terminal while the review runs or they wait on you, and once the review reads LGTM the magnifier goes (the session's ⋯ menu still opens its findings). Click a finding's `file:line` to see that line in the Changes panel, and **← Findings** (the back button on a phone) to go back. Each round's findings wait for you first: add a note to any of them, or dismiss some with a note, then **Send to Kode**, and the task fixes the rest (with Run to merge on, or **Check the findings first** set to No, they go to it at once). The PR
   says how it went (`me_kode_review:2 blockers,1 major addressed;Sagittarius3.0`, or `me_kode_review:LGTM;Sirius1.0`); findings you dismissed aren't counted. Strategy,
   re-review rounds, depth and Check the findings first are in Settings, the project's settings and each session's own.

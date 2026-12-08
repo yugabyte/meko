@@ -38,7 +38,7 @@ the stages Explore → Design → Code → Pull Request → Merge & Close. Users
      the coding turn ends and merges once nothing blocks it.
    - Add `"review"` only with what the user asked for of the task's code review before its
      PR opens, leaving the rest to the project's settings: `"depth": 3` for "3 deep reviews",
-     `"rounds": 1` for "review again after the fixes", `"strategy": "sirius-1.0"` for the quick one,
+     `"rounds": 1` for "review again after the fixes", `"strategy": "sirius-1.0"` for the quick one, `"strategy": "sagittarius-3.0-xhigh"` for the most thorough one (xhigh effort, about twice the cost),
      `"strategy": "off"` for no review, `"check": false` for "fix the findings without asking me". "Start a code session with 3 deep reviews and run it to
      merge" is `{ name, prompt, "stage": "code", "autoRun": true, "review": { "depth": 3 } }`.
    - Add `"agent"` (`claude`, `opencode` or `kiro`) and `"model"` only when the user names them

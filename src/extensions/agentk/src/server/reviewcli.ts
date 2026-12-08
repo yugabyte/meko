@@ -61,7 +61,8 @@ couldn't review.
   --prior <file>         Earlier rounds of this review and what was done about each finding, as
                          JSON, so this one checks them instead of raising them again
   --depth <1-5>          Sweeps in a deep review (default: [code_review] depth)
-  --strategy <id>        sagittarius-3.0 or sirius-1.0 (default: [code_review] strategy)
+  --strategy <id>        sagittarius-3.0-xhigh, sagittarius-3.0 or sirius-1.0 (default: [code_review]
+                         strategy)
   --model [<tier>=]<m>   The model a tier's steps run on, large without a tier; again for another
                          tier (default: [code_review.models.claude])
   --out-dir <dir>        Keep the run in this new or empty folder: each step's whole transcript, the
@@ -136,7 +137,7 @@ export function parseReviewArgs(args: string[]): ReviewArgs {
         a.depth = n;
       } else {
         const s = STRATEGIES.find((x) => x.id === value.trim());
-        if (!s) throw new UsageError(`--strategy takes ${STRATEGIES.map((x) => x.id).reverse().join(' or ')}.`);
+        if (!s) throw new UsageError(`--strategy takes ${STRATEGIES.map((x) => x.id).reverse().join(', ').replace(/, ([^,]*)$/, ' or $1')}.`);
         a.strategy = s.id;
       }
     } else {

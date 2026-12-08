@@ -102,6 +102,8 @@ describe("an OpenCode session's command line", () => {
       review: { runDir: '/run/reviews/r1', agents: [
         { name: 'kode-review-large', tier: 'large', description: 'A step.', prompt: 'Do the step.', model: 'anthropic/big', skills: ['meko-mcp-tools'] },
         { name: 'kode-review-small', tier: 'small', description: 'A step.', prompt: 'Do the step.', model: '', skills: [] },
+        // An effort isn't OpenCode's to set: the agent is defined, on its model alone.
+        { name: 'kode-review-large-xhigh', tier: 'large', description: 'A step.', prompt: 'Do the step.', model: 'anthropic/big', effort: 'xhigh', skills: [] },
       ] },
     });
     const cfg = JSON.parse(spec.env.OPENCODE_CONFIG_CONTENT);
@@ -109,6 +111,7 @@ describe("an OpenCode session's command line", () => {
     expect(cfg.agent).toEqual({
       'kode-review-large': { description: 'A step.', mode: 'subagent', prompt: 'Do the step.', model: 'anthropic/big', permission: readOnly },
       'kode-review-small': { description: 'A step.', mode: 'subagent', prompt: 'Do the step.', permission: readOnly },
+      'kode-review-large-xhigh': { description: 'A step.', mode: 'subagent', prompt: 'Do the step.', model: 'anthropic/big', permission: readOnly },
     });
     expect(cfg.permission).toMatchObject(readOnly);
   });
