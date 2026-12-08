@@ -51,7 +51,8 @@ export interface LaunchInput {
    */
   tools: boolean;
   /**
-   * A code-review session's subagents (review/runner.ts), one per model tier: a harness whose
+   * A code-review session's subagents (review/runner.ts), one per model tier and one more for each
+   * tier and effort its strategy's passes run at (`CodeReviews.launchFor`): a harness whose
    * review steps are `subagents` (`HARNESS_CAPS.reviewSteps`) defines them for the session, read-only.
    * Null for every other session.
    */

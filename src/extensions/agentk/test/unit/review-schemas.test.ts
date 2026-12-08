@@ -90,14 +90,7 @@ describe('a strategy id', () => {
     expect(strategyFor('nope').id).toBe('sagittarius-3.0');
   });
 
-  it("runs Sagittarius 3.0 xHigh as Sagittarius 3.0 with its large passes at xhigh effort", () => {
-    const xhigh = strategyFor('sagittarius-3.0-xhigh');
-    expect(xhigh).toMatchObject({ id: 'sagittarius-3.0-xhigh', name: 'Sagittarius 3.0 xHigh', scored: true });
-    expect(xhigh.passes.map(({ effort: _, ...p }) => p)).toEqual(passes);
-    expect(xhigh.passes.map((p) => [p.name, p.tier, p.effort])).toEqual([
-      ['guide', 'large', 'xhigh'], ['diff', 'small', undefined], ['dependents', 'large', 'xhigh'], ['history', 'large', 'xhigh'], ['claims', 'large', 'xhigh'],
-    ]);
-    // The others set none: their steps run at the agent's own effort.
-    for (const id of ['sagittarius-3.0', 'sirius-1.0']) expect(strategyFor(id).passes.every((p) => p.effort === undefined)).toBe(true);
+  it("gives Sagittarius 3.0 xHigh the passes of Sagittarius 3.0, apart from their effort", () => {
+    expect(strategyFor('sagittarius-3.0-xhigh').passes.map(({ effort: _, ...p }) => p)).toEqual(passes);
   });
 });

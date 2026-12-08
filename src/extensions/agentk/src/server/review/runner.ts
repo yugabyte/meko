@@ -33,7 +33,7 @@ import type { Candidate, Diff, Effort, PassReport, PriorRound, ReviewContext, Re
 export const REVIEW_TOOLS = ['review_report', 'review_score', 'review_outcome'] as const;
 export type ReviewTool = (typeof REVIEW_TOOLS)[number];
 
-/** The subagents a review session is launched with, one per model tier. */
+/** The subagent each model tier's steps run in; a pass with an effort of its own runs in that tier's at that effort (`reviewAgent`). */
 export const REVIEW_AGENTS: Record<Tier, string> = {
   large: 'kode-review-large',
   mid: 'kode-review-mid',
