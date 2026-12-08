@@ -130,7 +130,7 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
   change in the folder it runs in against its base, on Claude Code, prints what it kept and exits
   (`--pr <number>` or `--description <text>` gives it the author's account to check the change
   against, `--issue` the issues it is for, `--json` for scripts and agents). It only reports: you, or the agent that ran it, fix
-  what it found, and `--prior <file>` tells the next run what earlier runs found and what came of
+  what it found and put the `me_kode_review:` line it asks for in the PR description (`--json` has the line and the ask as `reviewLine` and `reviewLineAsk`), and `--prior <file>` tells the next run what earlier runs found and what came of
   each, so it checks them rather than raising them again, and `--out-dir <dir>` keeps the run: each step's
   whole transcript and what it read. Its runs count in Usage's **Code Reviews**.
   The Code gate says what its press does: **Review Changes** when it starts the code review first,

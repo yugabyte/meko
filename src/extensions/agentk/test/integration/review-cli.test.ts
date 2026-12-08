@@ -81,7 +81,8 @@ describe('meko kode review', () => {
     expect(await runReview(paths, [], io())).toBe(0);
     expect(err.join('')).toContain('Reviewing feat/login against main: 2 files, +');
     expect(err.join('')).toContain('(Sagittarius 3.0)');
-    expect(out.join('\n')).toMatch(/^LGTM · \d+s · \$1\.25$/);
+    // The summary line, then the ask to put the review's line in the PR description.
+    expect(out.join('\n')).toMatch(/^LGTM · \d+s · \$1\.25\n\nPut this line in the PR description, exactly as written and on a line of its own:\n\nme_kode_review:LGTM;Sagittarius3\.0$/);
     const s = steps();
     expect(s.map((x) => x.file.match(/"step": "([^"]+)"/)![1]).sort()).toEqual(['r1s1:claims', 'r1s1:dependents', 'r1s1:diff', 'r1s1:guide', 'r1s1:history']);
     for (const x of s) {
@@ -118,6 +119,9 @@ describe('meko kode review', () => {
     })));
     expect(r.scoring).toEqual({ steps: 2, reported: 2, costUsd: 0.5 });
     expect(r.costUsd).toBe(1.75);
+    // The line and the ask, for an agent that reads only the JSON.
+    expect(r.reviewLine).toBe('me_kode_review:1 major addressed;Sagittarius3.0');
+    expect(r.reviewLineAsk).toBe(`Once each finding is fixed or declined, put this line in the PR description, exactly as written and on a line of its own:\n\n${r.reviewLine}`);
     // The description reached the passes, quoted as data.
     expect(steps()[0].file).toContain('> Adds the login page.');
     // Two scorers: one per candidate.
@@ -196,6 +200,8 @@ describe('meko kode review', () => {
       { round: 1, findings: [{ file: 'src/a.ts', line: 2, severity: 'major', comment: 'Returns a number where a session is expected.', outcome: { status: 'declined', note: 'Callers read a number: see src/main.ts:4.' } }] },
     ]));
     expect(await runReview(paths, ['--prior', file], io())).toBe(0);
+    // The line adds the earlier rounds' findings to this run's.
+    expect(out.join('\n')).toMatch(/\n\nPut this line in the PR description, exactly as written and on a line of its own:\n\nme_kode_review:1 major addressed;Sagittarius3\.0$/);
     const prompt = steps()[0].file;
     expect(prompt).toContain('## Already reviewed \u2014 earlier rounds of this review');
     expect(prompt).toContain('### Round 1');
@@ -319,6 +325,8 @@ describe('meko kode review', () => {
     expect(await runReview(paths, ['--json'], io())).toBe(2);
     const r = JSON.parse(out.join('\n'));
     expect(r.passes.filter((p: { reported: boolean }) => !p.reported)).toEqual([{ name: 'history', sweep: 1, reported: false, findings: 0, costUsd: 0.5, error: null }]);
+    // No line for the PR, and no ask: a review short of a pass doesn't vouch for the change.
+    expect(r).toMatchObject({ reviewLine: null, reviewLineAsk: null });
   });
 
   it('says so when nothing changed', async () => {
