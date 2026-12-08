@@ -369,10 +369,10 @@ export interface LaunchSpec {
   userSettingsOnly?: boolean;
   /**
    * Subagents for the session (`--agents`), by name: a code-review session's review steps. Each runs
-   * on its model ('' the session's own), with the skills it names preloaded (an installed skill's
-   * bare name; one that isn't installed is ignored).
+   * on its model ('' the session's own), at its effort when it has one (else the session's), with the
+   * skills it names preloaded (an installed skill's bare name; one that isn't installed is ignored).
    */
-  agents?: { name: string; description: string; prompt: string; model: string; skills?: string[] }[];
+  agents?: { name: string; description: string; prompt: string; model: string; effort?: string; skills?: string[] }[];
   /** Tools the session and its subagents may not use (`--disallowedTools`): a code-review session's writes. */
   disallowedTools?: string[];
 }
@@ -402,7 +402,7 @@ export function claudeLauncher(paths: Paths, spec: LaunchSpec): LauncherSpec {
   if (spec.appendSystemPrompt) args.push('--append-system-prompt', spec.appendSystemPrompt);
   if (spec.agents?.length) {
     const agents = Object.fromEntries(spec.agents.map((a) => [a.name, {
-      description: a.description, prompt: a.prompt, ...(a.model ? { model: a.model } : {}), ...(a.skills?.length ? { skills: a.skills } : {}),
+      description: a.description, prompt: a.prompt, ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}), ...(a.skills?.length ? { skills: a.skills } : {}),
     }]));
     args.push('--agents', JSON.stringify(agents));
   }
@@ -503,7 +503,7 @@ export function signInSettings(dir = claudeUserDir()): Record<string, unknown> {
 
 /**
  * The arguments for one step of `meko kode review` (a pass or a scorer), its prompt on stdin: one
- * run of Claude Code in print mode on the step's model, with only Read, Grep and Glob of its own
+ * run of Claude Code in print mode on the step's model (at `effort`, when the step has its own), with only Read, Grep and Glob of its own
  * tools, only the MCP servers in `mcpConfig` (Kode's report tools and Meko), the review's run
  * folder readable beside the reviewed folder, and the result as JSON (with its tokens and cost), or,
  * with `stream`, every message as a line of JSON ending in that result, for a transcript. No
@@ -514,10 +514,11 @@ export function signInSettings(dir = claudeUserDir()): Record<string, unknown> {
  * permission, and with no settings source the only other skills are Claude Code's own: the reviewed
  * repo's and the user's stay out.
  */
-export function reviewStepArgs(o: { model: string; mcpConfig: string; runDir: string; signIn?: Record<string, unknown>; stream?: boolean; pluginDir?: string | null }): string[] {
+export function reviewStepArgs(o: { model: string; effort?: string; mcpConfig: string; runDir: string; signIn?: Record<string, unknown>; stream?: boolean; pluginDir?: string | null }): string[] {
   return [
     '-p',
     ...(o.model ? ['--model', o.model] : []),
+    ...(o.effort ? ['--effort', o.effort] : []),
     ...(o.stream ? ['--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
     '--tools', o.pluginDir ? 'Read,Grep,Glob,Skill' : 'Read,Grep,Glob',
     // In its local spelling: under /net, Claude Code refuses a plugin on a network drive.

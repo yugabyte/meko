@@ -176,6 +176,28 @@ describe('code review before the PR (real session host + git, fake claude runnin
     expect(env.core.reviews.detail(s.id).findings.map((f) => f.verdict)).toEqual(Array(7).fill('confirmed'));
   });
 
+  it("runs Sagittarius 3.0 xHigh's large passes in a subagent at xhigh effort, and its diff pass and scorers in the small tier's own", async () => {
+    const s = await task({ review: { strategy: 'sagittarius-3.0-xhigh' } });
+    fake('review-reports.json', { ...LEDGERS, diff: { summary: 'LGTM', findings: [{ file: 'src/a.ts', line: 2, severity: 'blocker', comment: 'Off by one.', gotchas: [] }] } });
+    await env.core.sessions.action(s.id, 'open-pr');
+    const done = await waitFor(() => env.core.sessions.get(s.id), (x) => x.stage === 'pr', 30000, 'the PR prompt after the review');
+    expect(done.codeReview).toMatchObject({ strategy: 'sagittarius-3.0-xhigh', state: 'done', counts: { blocker: 1, major: 0, minor: 0 } });
+    expect(await prPrompt(s.claudeSessionId)).toContain('me_kode_review:1 blocker addressed;Sagittarius3.0xHigh');
+
+    const argv = readJsonl<{ args: string[] }>(join(env.fakeDir, 'argv.jsonl')).find((a) => a.args.includes('--agents'))!.args;
+    const agents = JSON.parse(argv[argv.indexOf('--agents') + 1]) as Record<string, { model?: string; effort?: string }>;
+    expect(Object.entries(agents).map(([name, a]) => [name, a.model, a.effort])).toEqual([
+      ['kode-review-large', 'opus', undefined], ['kode-review-mid', 'sonnet', undefined], ['kode-review-small', 'haiku', undefined],
+      ['kode-review-large-xhigh', 'opus', 'xhigh'],
+    ]);
+    const childId = all<{ id: string }>(env.core.db, 'SELECT id FROM sessions WHERE parent_id = ?', s.id)[0].id;
+    const sent = prompts(env.core.sessions.row(childId).claude_session_id);
+    const sweep = sent.find((p) => p.includes('guide: subagent'))!;
+    for (const pass of ['guide', 'dependents', 'history', 'claims']) expect(sweep).toContain(`${pass}: subagent \`kode-review-large-xhigh\``);
+    expect(sweep).toContain('diff: subagent `kode-review-small`');
+    expect(sent.find((p) => p.includes('score 1:'))).toContain('score 1: subagent `kode-review-small`');
+  });
+
   it('asks the task for the PR description with its Meko lines first, reviews the change against it, then opens the PR with it', async () => {
     // A datapack id as Meko gives them: hex, which a PR description's datapack line is told by.
     const DP = '0f1e2d3c-1111';

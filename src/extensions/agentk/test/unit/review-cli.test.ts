@@ -98,7 +98,7 @@ describe('meko kode review: the command line', () => {
     expect(refused(['--pr', '41', '--description', 'x'])).toBe('Use --pr or --description, not both.');
     expect(refused(['--depth', '6'])).toBe('--depth takes a number from 1 to 5.');
     expect(refused(['--depth', 'two'])).toBe('--depth takes a number from 1 to 5.');
-    expect(refused(['--strategy', 'orion'])).toBe('--strategy takes sagittarius-3.0 or sirius-1.0.');
+    expect(refused(['--strategy', 'orion'])).toBe('--strategy takes sagittarius-3.0-xhigh, sagittarius-3.0 or sirius-1.0.');
     expect(refused(['--base'])).toBe('--base needs a value. See: meko kode review --help');
     expect(refused(['--fast'])).toBe('Unknown option: --fast. See: meko kode review --help');
     for (const issue of ['0', 'login', 'https://github.com/acme/demo/pull/3']) {
@@ -191,6 +191,10 @@ describe('a review step on Claude Code', () => {
     expect(val('--permission-mode')).toBe('default');
     expect(val('--add-dir')).toBe('/run/r');
     expect(reviewStepArgs({ model: '', mcpConfig: '/m', runDir: '/r' })).not.toContain('--model');
+    // At the step's own effort, when it has one (Sagittarius 3.0 xHigh's large passes).
+    expect(args).not.toContain('--effort');
+    const hard = reviewStepArgs({ model: 'opus', effort: 'xhigh', mcpConfig: '/m', runDir: '/r' });
+    expect(hard[hard.indexOf('--effort') + 1]).toBe('xhigh');
     expect(val('--output-format')).toBe('json');
     // For a transcript: every message, then the result.
     const stream = reviewStepArgs({ model: 'opus', mcpConfig: '/m', runDir: '/r', stream: true });
@@ -295,6 +299,21 @@ function headless(dir: string, depth: number, runStep: (r: () => HeadlessReview)
 }
 
 describe('the headless review', () => {
+  it("runs Sagittarius 3.0 xHigh's large passes at xhigh effort, and its diff pass and scorers at the agent's own", async () => {
+    const dir = tempDir('kode-headless-');
+    const steps: HeadlessStep[] = [];
+    const review = headless(dir, 1, (r) => {
+      const report = scripted(r, { reports: (pass) => (pass === 'diff' ? { summary: 'LGTM', findings: [{ file: 'src/a.ts', line: 2, severity: 'blocker', comment: 'Off by one.', gotchas: [] }] } : undefined) });
+      return (step, signal) => (steps.push(step), report(step, signal));
+    }, 'sagittarius-3.0-xhigh');
+    const r = await review.run();
+    expect(r.candidates).toBe(1);
+    expect(Object.fromEntries(steps.map((s) => [s.id, [s.tier, s.effort]]))).toEqual({
+      'r1s1:guide': ['large', 'xhigh'], 'r1s1:diff': ['small', undefined], 'r1s1:dependents': ['large', 'xhigh'], 'r1s1:history': ['large', 'xhigh'],
+      'r1s1:claims': ['large', 'xhigh'], r1c1: ['small', undefined],
+    });
+  });
+
   it('sweeps, scores and keeps what survives, as a task review does', async () => {
     const dir = tempDir('kode-headless-');
     const log: string[] = [];
