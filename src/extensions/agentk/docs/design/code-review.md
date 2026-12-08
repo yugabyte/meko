@@ -463,8 +463,10 @@ exits 0, or 2 when a pass didn't report and the review went on without it, so a 
 only the exit code can tell a partial review from a whole one; it exits 1 when it couldn't review
 (bad options, not a git folder, no Claude Code, no base, a `--pr` gh can't read, a `--prior` file
 it can't read or take, no pass reporting in the first sweep, or Ctrl+C). It
-only reports: one round, no fix prompt, no triage, no PR, no line. Whoever ran it fixes what it
-found and runs it again, with `--prior` for what came of the earlier runs.
+only reports: one round, no fix prompt, no triage, no PR. Whoever ran it fixes what it
+found and runs it again, with `--prior` for what came of the earlier runs, and puts the
+`me_kode_review:` line it ends with in the PR description: with no task, Kode can't write it in
+itself, so the output asks for it.
 
 ```
 meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--issue <issue>]... [--prior <file>] [--depth 1-5] [--strategy <id>] [--model [<tier>=]<model>]... [--out-dir <dir>] [--json]
@@ -525,15 +527,24 @@ meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--issue <
   that never reported (`missedPass`: the review went on without it, so it isn't taken for a whole
   one; it also exits 2), then one line: the counts or `LGTM`, how long it took and what Claude Code
   says it cost. Without a write-up (the step didn't report, which leaves the exit code as it is),
-  each finding has its pass's comment and the notes are the passes'. `--json` gives
+  each finding has its pass's comment, the notes are the passes', and the line below counts each
+  finding. After a whole review it ends with the ask to put the `me_kode_review:` line in the PR
+  description, exactly as written and on a line of its own, once each finding is fixed or declined
+  (`reviewLineAsk`). The line is a task's (`meAkReviewLine`): this run's kept findings (one for
+  each problem, once written up) and `--prior`'s earlier rounds' added up, dismissed ones left out,
+  then the strategy (`cliReviewLine`), so the last run of a fix-and-run-again loop gives the line
+  for all of it. A review a pass dropped out of (exit 2) gives none, since it doesn't vouch for the
+  change, and neither does one with nothing changed. `--json` gives
   `{ repo, branch, base, head, strategy, depth, models, files, counts, change: { what, where } | null,
   findings: [{ key, file, line, severity, comment, confidence, passes, credits, title, happens, fix,
   unsure, also }], notes, issues: [{ url, title, read }], passes: [{ name, sweep, reported,
-  findings, costUsd, error }], scoring: { steps, reported, costUsd }, seconds, costUsd }` instead:
-  a finding's five from `title` on only with a write-up; each sweep's passes with what each raised
-  and spent, its ask-again included, and why one that failed didn't report (`PassRun`), then the
-  scorers together (with `files: 0`, no findings and no passes when nothing changed). The
-  write-up step's spend is in the whole run's `costUsd` only. stderr gets what it's reviewing and its
+  findings, costUsd, error }], scoring: { steps, reported, costUsd }, seconds, costUsd, reviewLine,
+  reviewLineAsk }` instead (`reviewLine` the line and `reviewLineAsk` the ask in the same words, so
+  an agent that reads only the JSON is asked too; both null when there's no line): a finding's five
+  from `title` on only with a write-up; each sweep's passes with what each raised and spent, its
+  ask-again included, and why one that failed didn't report (`PassRun`), then the scorers together
+  (with `files: 0`, no findings and no passes when nothing changed). The write-up step's spend is
+  in the whole run's `costUsd` only. stderr gets what it's reviewing and its
   progress (one line redrawn on a terminal, a line per phase elsewhere) and any error.
 
 **How it runs** (`src/server/review/headless.ts`, `HeadlessReview`). It runs headless in the CLI's

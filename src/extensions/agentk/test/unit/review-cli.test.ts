@@ -16,7 +16,7 @@ import { moreSweeps } from '../../src/server/review/merge.js';
 import { strategyFor } from '../../src/server/review/strategies.js';
 import type { Diff, FileChange, ReviewContext } from '../../src/server/review/types.js';
 import {
-  UsageError, dollars, duration, formatFindings, jsonFinding, parseReviewArgs, progressText, readPriorRounds, stepEnv, untrustedPr, type CliPr,
+  UsageError, cliReviewLine, dollars, duration, formatFindings, jsonFinding, parseReviewArgs, progressText, readPriorRounds, stepEnv, untrustedPr, type CliPr,
 } from '../../src/server/reviewcli.js';
 import { reviewUsage } from '../../src/server/usage.js';
 import { tempDir } from '../helpers.js';
@@ -150,6 +150,25 @@ describe('meko kode review: the command line', () => {
       '',
       'LGTM \u00b7 45s',
     ].join('\n'));
+  });
+
+  it('asks for the me_kode_review line in the PR description, adding up this run and the earlier rounds', () => {
+    const prior = (severity: CodeReviewFinding['severity'], dismissed = false) => ({ file: 'src/a.ts', line: 1, severity, comment: 'c', outcome: null, dismissed, note: '' });
+    expect(cliReviewLine(noCounts(), [], 'sagittarius-3.0')).toBe('me_kode_review:LGTM;Sagittarius3.0');
+    // A dismissed finding isn't counted, as in a task's review.
+    const line = cliReviewLine({ blocker: 1, major: 0, minor: 0 }, [{ round: 1, findings: [prior('blocker'), prior('minor'), prior('major', true)] }], 'sirius-1.0');
+    expect(line).toBe('me_kode_review:2 blockers,1 minor addressed;Sirius1.0');
+    const kept = [{
+      key: '1:1', round: 1, sweep: 1, file: 'src/a.ts', line: 4, severity: 'blocker', comment: 'Off by one.', passes: ['diff'], gotchas: [], credits: [],
+      verdict: 'confirmed', confidence: 90, reason: null, kept: true, dropped: null, outcome: null,
+    }] as CodeReviewFinding[];
+    expect(formatFindings({ kept, counts: { blocker: 1, major: 0, minor: 0 }, notes: '' }, [], false, line).split('\n').slice(-5)).toEqual([
+      '1 finding: 1 blocker',
+      '',
+      'Once each finding is fixed or declined, put this line in the PR description, exactly as written and on a line of its own:',
+      '',
+      line,
+    ]);
   });
 
   it("uses the repo's MEKO.md only for the user's own work or a PR on a repo only people with access can push to", async () => {
