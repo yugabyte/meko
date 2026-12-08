@@ -10,6 +10,7 @@ import {
 import { HARNESS_CAPS, harnessOf, type HarnessId } from '../../shared/harnesses.js';
 import { parseGithubRef } from '../../shared/github-refs.js';
 import type { OpenPrReview } from '../../shared/types.js';
+import { REVIEW_SKILL } from '../claude.js';
 import { globalReview } from '../config.js';
 import type { Core } from '../core.js';
 import { all, get, run, tx } from '../db.js';
@@ -28,23 +29,32 @@ import {
 import { basePrompt, passPrompt, scoreBase, scorePrompt, stepList, sweepContext, writeupBase, writeupPrompt } from './prompt.js';
 import { checkOutcomes, checkReport, checkScore, checkWriteup, writeupCovers } from './schemas.js';
 import { strategyFor } from './strategies.js';
-import type { Candidate, Diff, PassReport, PriorRound, ReviewContext, ReviewDatapack, ReviewIssue, ScoreReport, Tier, Writeup } from './types.js';
+import type { Candidate, Diff, Effort, PassReport, PriorRound, ReviewContext, ReviewDatapack, ReviewIssue, ScoreReport, Tier, Writeup } from './types.js';
 
 /** The review tools' names, as Kode's MCP server (`kode_sessions`) has them. */
 export const REVIEW_TOOLS = ['review_report', 'review_score', 'review_outcome'] as const;
 export type ReviewTool = (typeof REVIEW_TOOLS)[number];
 
-/** The subagents a review session is launched with, one per model tier. */
+/** The subagent each model tier's steps run in; a pass with an effort of its own runs in that tier's at that effort (`reviewAgent`). */
 export const REVIEW_AGENTS: Record<Tier, string> = {
   large: 'kode-review-large',
   mid: 'kode-review-mid',
   small: 'kode-review-small',
 };
 
-/** One step of a sweep or of scoring: its name, the tier it runs on, and the prompt file it reads. */
+/**
+ * The subagent a step runs in: its tier's, or, for a pass with an effort of its own, that tier's at
+ * that effort (`kode-review-large-xhigh`), which a review whose strategy has such passes also gets.
+ */
+export function reviewAgent(tier: Tier, effort?: Effort): string {
+  return effort ? `${REVIEW_AGENTS[tier]}-${effort}` : REVIEW_AGENTS[tier];
+}
+
+/** One step of a sweep or of scoring: its name, the tier (and effort, when it has its own) it runs on, and the prompt file it reads. */
 interface ReviewStep {
   name: string;
   tier: Tier;
+  effort?: Effort;
   file: string;
 }
 
@@ -126,6 +136,10 @@ export interface ReviewAgent {
   prompt: string;
   /** The harness's model for the tier, or '' for the session's own. */
   model: string;
+  /** The effort its steps run at (Claude Code's `--agents`; other harnesses ignore it); left out, the session's own. */
+  effort?: Effort;
+  /** Skills preloaded into the subagent, by bare name (Claude Code's `--agents`; other harnesses ignore them). */
+  skills: string[];
 }
 
 /** What a code-review session is launched with beyond any session's launch (`LaunchInput.review`). */
@@ -684,7 +698,7 @@ export class CodeReviews {
       const step = `r${r.round}s${r.sweep}:${p.name}`;
       const file = join(dir, `s${r.sweep}-${p.name}.md`);
       writeFileSync(file, passPrompt(base, p, ctx, { tool: agentToolName(harness, 'review_report'), step }));
-      return { name: p.name, tier: p.tier, file };
+      return { name: p.name, tier: p.tier, effort: p.effort, file };
     });
     await this.sendSteps(r, task, 'code-review-sweep', steps, {
       what: `sweep ${r.sweep} of ${r.depth}${r.rounds ? `, round ${r.round} of ${r.rounds + 1}` : ''}`,
@@ -749,7 +763,8 @@ export class CodeReviews {
   /**
    * Gives the review session its steps: in a harness with subagents, one prompt that runs each as
    * a fresh subagent on its tier, listed in batches of `v.batch` when it's set; in one without
-   * (`turns`), the first step now and each of the rest at the end of the turn before it (`turnEnded`).
+   * (`turns`), the first step now and each of the rest at the end of the turn before it (`turnEnded`),
+   * at the session's own effort.
    */
   private async sendSteps(r: ReviewRow, task: SessionRow, name: 'code-review-sweep' | 'code-review-score', steps: ReviewStep[], v: { what: string; tool: string; batch?: number }): Promise<void> {
     const harness = harnessOf(task.harness);
@@ -759,7 +774,7 @@ export class CodeReviews {
       if (first) await this.sendStep(r, first);
       return;
     }
-    const list = stepList(steps.map((s) => ({ name: s.name, agent: REVIEW_AGENTS[s.tier], prompt: readStep(s.file) })), v.batch);
+    const list = stepList(steps.map((s) => ({ name: s.name, agent: reviewAgent(s.tier, s.effort), prompt: readStep(s.file) })), v.batch);
     const session = sessionRow(this.db, r.session_id ?? '');
     const text = this.core.sessions.prompt(session ?? task, name, { steps: list, what: v.what, reportTool: v.tool, task: task.name, branch: task.branch, base: task.base_branch });
     if (!session || session.desired !== 'running') {
@@ -816,19 +831,28 @@ export class CodeReviews {
     return r ? join(this.core.paths.run, 'reviews', r.id) : (this.launchForSession(row)?.runDir ?? null);
   }
 
-  /** The subagents a review session gets, one per tier, on the harness's models. */
-  launchFor(r: { id: string }, task: SessionRow): ReviewLaunch {
+  /**
+   * The subagents a review session gets, on the harness's models: one per tier, then one for each
+   * tier and effort its strategy's passes run at (Sagittarius 3.0 xHigh's `kode-review-large-xhigh`).
+   */
+  launchFor(r: { id: string; strategy: string }, task: SessionRow): ReviewLaunch {
     const harness = harnessOf(task.harness);
     const models = this.core.config.codeReview.models[harness];
-    const tiers: Tier[] = ['large', 'mid', 'small'];
+    const tiers: { tier: Tier; effort?: Effort }[] = [{ tier: 'large' }, { tier: 'mid' }, { tier: 'small' }];
+    for (const p of strategyFor(r.strategy).passes) {
+      if (p.effort && !tiers.some((t) => t.tier === p.tier && t.effort === p.effort)) tiers.push({ tier: p.tier, effort: p.effort });
+    }
     return {
       runDir: join(this.core.paths.run, 'reviews', r.id),
-      agents: tiers.map((tier) => ({
-        name: REVIEW_AGENTS[tier],
+      agents: tiers.map(({ tier, effort }) => ({
+        name: reviewAgent(tier, effort),
         tier,
         model: models[tier],
-        description: `One step of Kode's code review on the ${tier} model: a review pass or a scorer. Use only when Kode's prompt names it.`,
+        ...(effort ? { effort } : {}),
+        description: `One step of Kode's code review on the ${tier} model${effort ? ` at ${effort} effort` : ''}: a review pass or a scorer. Use only when Kode's prompt names it.`,
         prompt: 'You are one step of Kode\'s code review. Do exactly what the file your prompt names says, report with the Kode tool it names, and change no file.',
+        // Meko's skill, for a pass's Meko calls: every tier, since a tier runs passes and scorers alike.
+        skills: [REVIEW_SKILL],
       })),
     };
   }

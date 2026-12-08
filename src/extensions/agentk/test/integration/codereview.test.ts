@@ -57,6 +57,33 @@ describe('code review before the PR (real session host + git, fake claude runnin
     return s;
   }
 
+  it("gives the review's subagents Meko's skill from Kode's hook-less copy while capture is off, which turns the user's plugin off", async () => {
+    await env.cleanup();
+    env = await makeEnv({ review: true, capture: false });
+    const claudeDir = process.env.CLAUDE_CONFIG_DIR!;
+    const plugin = join(claudeDir, 'plugins', 'cache', 'meko-agent-skills', 'abc');
+    mkdirSync(join(plugin, 'skills', 'meko-mcp-tools'), { recursive: true });
+    mkdirSync(join(plugin, 'hooks'), { recursive: true });
+    writeFileSync(join(plugin, 'skills', 'meko-mcp-tools', 'SKILL.md'), '---\nname: meko-mcp-tools\n---\n');
+    writeFileSync(join(plugin, 'hooks', 'hooks.json'), '{}');
+    writeFileSync(join(claudeDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'meko-agent-skills@meko-agent-skills': [{ installPath: plugin }] } }));
+    writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'meko-agent-skills@meko-agent-skills': true } }));
+    const s = await task();
+    fake('review-reports.json', LEDGERS);
+    await env.core.sessions.action(s.id, 'open-pr');
+    const launch = await waitFor(
+      () => readJsonl<{ args: string[] }>(join(env.fakeDir, 'argv.jsonl')).find((a) => a.args.includes('--agents')),
+      (a) => !!a, 20000, 'the review session',
+    );
+    const argv = launch!.args;
+    const dirs = argv.filter((_, i) => argv[i - 1] === '--plugin-dir');
+    const copy = dirs.find((d) => d.endsWith(join('mod', 'meko-skill')))!;
+    expect(existsSync(join(copy, 'skills', 'meko-mcp-tools', 'SKILL.md'))).toBe(true);
+    // None of the plugin's hooks, and never the plugin itself.
+    expect(existsSync(join(copy, 'hooks'))).toBe(false);
+    expect(dirs).not.toContain(plugin);
+  });
+
   it('reviews the change at Open PR in a child session, then sends the PR prompt with the findings and the me_kode_review line', async () => {
     const s = await task();
     fake('review-reports.json', {
@@ -84,7 +111,10 @@ describe('code review before the PR (real session host + git, fake claude runnin
     expect(child).toMatchObject({ kind: 'code-review', parent_id: s.id, stage: 'reviewing-code', worktree_path: env.core.sessions.row(s.id).worktree_path, worktree_released: 1 });
     const launch = readJsonl<{ args: string[]; env: Record<string, string | undefined> }>(join(env.fakeDir, 'argv.jsonl')).find((a) => a.args.includes('--agents'))!;
     const argv = launch.args;
-    expect(Object.keys(JSON.parse(argv[argv.indexOf('--agents') + 1]))).toEqual(['kode-review-large', 'kode-review-mid', 'kode-review-small']);
+    const agents = JSON.parse(argv[argv.indexOf('--agents') + 1]) as Record<string, { skills?: string[] }>;
+    expect(Object.keys(agents)).toEqual(['kode-review-large', 'kode-review-mid', 'kode-review-small']);
+    // Meko's skill preloaded into every tier, for the passes' Meko calls.
+    expect(Object.values(agents).map((a) => a.skills)).toEqual([['meko-mcp-tools'], ['meko-mcp-tools'], ['meko-mcp-tools']]);
     // Subagents in the foreground: a backgrounded one ends the turn, the sweep, before it reports.
     expect(launch.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1');
     expect(argv[argv.indexOf('--disallowedTools') + 1]).toContain('Edit');
@@ -144,6 +174,28 @@ describe('code review before the PR (real session host + git, fake claude runnin
     const calls = readJsonl<{ step: string }>(join(env.fakeDir, 'review-calls.jsonl')).map((c) => c.step).filter((c) => /^r1c/.test(c));
     expect(calls).toEqual(['r1c1', 'r1c2', 'r1c3', 'r1c4', 'r1c5', 'r1c7', 'r1c6']);
     expect(env.core.reviews.detail(s.id).findings.map((f) => f.verdict)).toEqual(Array(7).fill('confirmed'));
+  });
+
+  it("runs Sagittarius 3.0 xHigh's large passes in a subagent at xhigh effort, and its diff pass and scorers in the small tier's own", async () => {
+    const s = await task({ review: { strategy: 'sagittarius-3.0-xhigh' } });
+    fake('review-reports.json', { ...LEDGERS, diff: { summary: 'LGTM', findings: [{ file: 'src/a.ts', line: 2, severity: 'blocker', comment: 'Off by one.', gotchas: [] }] } });
+    await env.core.sessions.action(s.id, 'open-pr');
+    const done = await waitFor(() => env.core.sessions.get(s.id), (x) => x.stage === 'pr', 30000, 'the PR prompt after the review');
+    expect(done.codeReview).toMatchObject({ strategy: 'sagittarius-3.0-xhigh', state: 'done', counts: { blocker: 1, major: 0, minor: 0 } });
+    expect(await prPrompt(s.claudeSessionId)).toContain('me_kode_review:1 blocker addressed;Sagittarius3.0xHigh');
+
+    const argv = readJsonl<{ args: string[] }>(join(env.fakeDir, 'argv.jsonl')).find((a) => a.args.includes('--agents'))!.args;
+    const agents = JSON.parse(argv[argv.indexOf('--agents') + 1]) as Record<string, { model?: string; effort?: string }>;
+    expect(Object.entries(agents).map(([name, a]) => [name, a.model, a.effort])).toEqual([
+      ['kode-review-large', 'opus', undefined], ['kode-review-mid', 'sonnet', undefined], ['kode-review-small', 'haiku', undefined],
+      ['kode-review-large-xhigh', 'opus', 'xhigh'],
+    ]);
+    const childId = all<{ id: string }>(env.core.db, 'SELECT id FROM sessions WHERE parent_id = ?', s.id)[0].id;
+    const sent = prompts(env.core.sessions.row(childId).claude_session_id);
+    const sweep = sent.find((p) => p.includes('guide: subagent'))!;
+    for (const pass of ['guide', 'dependents', 'history', 'claims']) expect(sweep).toContain(`${pass}: subagent \`kode-review-large-xhigh\``);
+    expect(sweep).toContain('diff: subagent `kode-review-small`');
+    expect(sent.find((p) => p.includes('score 1:'))).toContain('score 1: subagent `kode-review-small`');
   });
 
   it('asks the task for the PR description with its Meko lines first, reviews the change against it, then opens the PR with it', async () => {

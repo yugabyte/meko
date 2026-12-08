@@ -25,7 +25,7 @@ instructions, and the `review` argument of the `start_sessions` tool, so "start 
 
 | Setting | Global default | What it does |
 |---|---|---|
-| `strategy` | `sagittarius-3.0` | Which algorithm runs: `off` for no review, `sirius-1.0`, or `sagittarius-3.0`. |
+| `strategy` | `sagittarius-3.0` | Which algorithm runs: `off` for no review, `sirius-1.0`, `sagittarius-3.0`, or `sagittarius-3.0-xhigh`. |
 | `depth` | `1` | Sweeps in each round, 1 to 5: the number of times a review runs before Kode gets the findings to fix. More than one sweep makes it a deep review: each sweep after the first is told what the earlier ones found and looks elsewhere, and the sweeps run up to this count, but from the second sweep on, one that finds nothing new ends it ([how a review runs](#how-a-review-runs)). Costs more tokens. |
 | `rounds` | `0` | Re-review rounds, 0 to 5: the number of times the code review runs again after Kode fixes the last review's findings, before the PR opens. A review that finds nothing ends it early. |
 | `check` | `true` | Check the findings first: each round's kept findings wait for the user to add notes or dismiss some before they go to the task ([Findings that wait on you](#findings-that-wait-on-you)). Off, they go at once. Run to merge never waits. Read when each round ends, not stored on the review, so a change applies at the review's next round. |
@@ -48,6 +48,18 @@ resolves to the default.
 |---|---|---|
 | `sirius-1.0` | One large-tier pass whose mandate covers all five | None: every candidate goes to Validate |
 | `sagittarius-3.0` | guide (large), diff (small), dependents (large, with its state ledger), history (large), claims (large, with its claims ledger): the cloud's mandates word for word | A small-tier scorer for each candidate |
+| `sagittarius-3.0-xhigh` | Sagittarius 3.0's, with the four large-tier passes at `xhigh` effort (`Pass.effort`) | A small-tier scorer for each candidate |
+
+Sagittarius 3.0 xHigh is its own id, not a setting of Sagittarius 3.0, so a review's record and the
+PR's line (`Sagittarius3.0xHigh`) say which one ran. It costs more and finds more: when the cloud's
+reviewer moved from high to xhigh effort, a review cost about twice as much and posted about half
+again as many comments, most of them minors. The other strategies set no
+effort: their steps run at the agent's own. The diff pass and the scorers keep the small tier's,
+whose default model takes no effort. A round's [write-up](#the-write-up) step keeps the large
+tier's own under every strategy: the effort buys more findings, and the write-up finds none.
+Only Claude Code can run a step at an effort
+(`"effort"` in `--agents`, `--effort` for `meko kode review`); on OpenCode and Kiro the strategy
+runs as Sagittarius 3.0 does.
 
 The cloud Kode isn't changed: its strategy keeps its own name, and only this registry calls the
 algorithm Sagittarius 3.0.
@@ -165,6 +177,8 @@ as the cloud's separate processes do (`HARNESS_CAPS.reviewSteps`):
 
 - `subagents` (Claude Code, OpenCode): the session is launched with a subagent per tier
   (`kode-review-large`, `-mid`, `-small`: Claude Code's `--agents`, OpenCode's `agent` config),
+  and one more for each tier and effort its strategy's passes run at (`reviewAgent`: Sagittarius
+  3.0 xHigh's `kode-review-large-xhigh`, the large tier's model with `"effort": "xhigh"`),
   and one prompt lists the steps, each in its subagent with the prompt "Read {file} and do what it
   says." A sweep's passes start all at once, in one message, as the cloud runs them; the scorers
   run in batches of 5 (`SCORE_BATCH`), since a round can have dozens: Kode numbers the batches
@@ -173,7 +187,21 @@ as the cloud's separate processes do (`HARNESS_CAPS.reviewSteps`):
   depend on the order: reports are keyed by step. The turn's end is the sweep's end, so the
   subagents must run inside it: Claude Code backgrounds a subagent by default, which ends the turn
   before any step reports, so a Claude Code review session launches with
-  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`.
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`. Claude Code's subagents also get the meko-agent-skills
+  plugin's `meko-mcp-tools` skill preloaded (`"skills"` in `--agents`, `REVIEW_SKILL`), so a pass
+  follows it when it calls Meko. It has to be the bare name, since a plugin-namespaced one doesn't
+  load. Every tier gets it, because a tier runs passes and scorers alike. If no plugin the session
+  loads has the skill, Claude Code ignores the name without a word.
+  The skill comes from the user's own installed and enabled plugin, but the session often won't
+  load that plugin. While `[meko] capture_transcripts` is off (the default), Kode's `--settings`
+  turns it off in every session (see datapacks.md). On a home under `/net`, Claude Code refuses an
+  install whose recorded path is on a network drive. In either case the session loads a copy of
+  the skill alone, `kode-meko-skill`, in `run/mod/meko-skill` (`mekoReviewPluginDir` in
+  `src/server/mekoskill.ts`). The copy is the skill's folder (SKILL.md and its references) with a
+  manifest of its own and no hooks, so the plugin's capture hooks never run because of it. With
+  capture on and a local install, the session loads the user's plugin and gets no copy.
+  The skill doesn't give a pass a `conversation_id`, and without one a pass that has the skill
+  skips Meko, so it relies on the id in the base prompt.
 - `turns` (Kiro): each step is a turn of its own. The first starts the review session (on its
   tier's model, when one is set); each later one goes when the turn before ends, after `/clear`
   and, when the tier has a model, `/model`. Those are Kiro's own commands, which start no turn and
@@ -265,7 +293,8 @@ finding it folds into another is dropped as the same problem, and that problem s
 severity of its findings. It's no part of a strategy, and every strategy's rounds get one, so the
 strategies keep their ids.
 
-- **The step.** Its id is `r<round>w`, and it runs on the `large` tier (`WRITEUP_TIER`), sent with
+- **The step.** Its id is `r<round>w`, and it runs on the `large` tier (`WRITEUP_TIER`) at the
+  tier's own effort, also under Sagittarius 3.0 xHigh (in `kode-review-large`), sent with
   the `code-review-sweep` prompt as a list of one step once the scores are in (`finishRound`,
   `sendWriteup`). The review stays in `scoring` meanwhile (`CodeReviewSummary.writing`, and the
   tab's tooltip reads "writing up the findings"); a strategy without scorers moves into it for the
@@ -512,7 +541,8 @@ own process, not through the server, whose runner is keyed on a task row and its
 may not be running. Both drivers share the algorithm: `review/context.ts` reads the change and
 its context (`readChange`), and `merge.ts` has the sweep rule (`moreSweeps`), merging, scoring and
 keeping (`judgeRound`), so the CLI's review is the task's review, one round long. Each pass and
-each scorer is its own `claude -p` on its tier's model (`[code_review.models.claude]`), its prompt
+each scorer is its own `claude -p` on its tier's model (`[code_review.models.claude]`), with
+`--effort` for a pass that has its own (Sagittarius 3.0 xHigh's large passes), its prompt
 on stdin ("Read {file} and do what it says.", the same step files a task's review writes): a
 process is a fresh context and its exit is the step's end, so none of the subagent and turn-end
 machinery above is needed. A sweep's passes start at once, the scorers 5 at a time (`SCORE_BATCH`),
@@ -528,7 +558,17 @@ A step's launch (`reviewStepArgs` in `src/server/claude.ts`): print mode, `--out
 (its tokens and cost; `stream-json` with `--verbose` for a kept run's transcript), only Read, Grep and Glob of its own tools, `--strict-mcp-config` with the run's
 `mcp.json`, `--allowedTools` the two report tools and Meko's `knowledgebase_search` and
 `context_search` in the default permission mode (in `-p` anything else that asks is denied, so a
-step never hangs on a prompt), the run folder by `--add-dir`, and no session kept. It reads no
+step never hangs on a prompt), the run folder by `--add-dir`, and no session kept. When the step
+gets Meko, and the user's Claude Code has the meko-agent-skills plugin installed and enabled
+(`mekoSkillsPluginDir` in `src/server/capture.ts`: the first install in Claude Code's plugin
+registry that has `skills/meko-mcp-tools/SKILL.md`), the step loads Kode's hook-less copy of that
+skill (`mekoStepPluginDir`, the same `run/mod/meko-skill` a review session loads) with
+`--plugin-dir`, in its local spelling (`claudePath()`). It also adds `Skill` to its tools, so it can
+follow the skill on its Meko calls. The copy has none of the plugin's hooks, and every hook is off
+anyway, so nothing captures a step's transcript, which holds the diff, into Meko. Skill asks no
+permission (Claude Code 2.1.319), so no allow rule names it. With no settings source, a step sees
+only Claude Code's own skills and the copy's: the reviewed repo's `.claude/skills` and the user's
+`~/.claude/skills` don't load. It reads no
 settings file, the user's or the repo's (`--setting-sources ''`): only the sign-in part of the
 user's (`signInSettings`: `env`, `apiKeyHelper`, as the work queue's Slack read takes), with every
 hook off, so nothing the user pre-allowed (an MCP server's writes, `bypassPermissions`) runs while a

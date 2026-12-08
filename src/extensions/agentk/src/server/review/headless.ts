@@ -22,7 +22,7 @@ import { reviewStepArgs } from '../claude.js';
 import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, WRITEUP_TIER, applyWriteup, countsOfFindings, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
 import { passPrompt, scoreBase, scorePrompt, sweepContext, writeupBase, writeupPrompt } from './prompt.js';
 import { checkReport, checkScore, checkWriteup } from './schemas.js';
-import type { Candidate, Diff, Pass, PassReport, ReviewContext, ScoreReport, Strategy, Tier, Writeup } from './types.js';
+import type { Candidate, Diff, Effort, Pass, PassReport, ReviewContext, ScoreReport, Strategy, Tier, Writeup } from './types.js';
 
 /** The report tools as a step's Claude Code calls them. */
 export const REPORT_TOOL = `mcp__${TOOLS_SERVER}__review_report`;
@@ -34,10 +34,11 @@ export const STEP_TIMEOUT_MS = 20 * 60 * 1000;
 /** The most of a step's output kept (its JSON result is a few kilobytes). */
 const OUTPUT_MAX = 1024 * 1024;
 
-/** One step: a pass of a sweep (`r1s<sweep>:<pass>`), a scorer (`r1c<n>`) or the write-up (`r1w`), the tier it runs on and the prompt file it reads. */
+/** One step: a pass of a sweep (`r1s<sweep>:<pass>`), a scorer (`r1c<n>`) or the write-up (`r1w`), the tier (and effort, for a pass with its own) it runs on and the prompt file it reads. */
 export interface HeadlessStep {
   id: string;
   tier: Tier;
+  effort?: Effort;
   file: string;
 }
 
@@ -195,7 +196,7 @@ export class HeadlessReview {
         const file = join(dir, `s${sweep}-${pass.name}.md`);
         writeFileSync(file, passPrompt(this.o.base, pass, ctx, { tool: REPORT_TOOL, step: id }));
         this.open.set(id, { pass });
-        return { id, tier: pass.tier, file };
+        return { id, tier: pass.tier, effort: pass.effort, file };
       });
       this.sweeps = sweep;
       await this.runSteps(steps, steps.length, (done) => this.o.progress?.({ phase: 'sweep', sweep, depth, done, total: steps.length }));
@@ -387,7 +388,7 @@ export const transcriptName = (id: string, run: number) => `${id.replace(/[^A-Za
 
 /**
  * Runs each step as one `claude -p` (`reviewStepArgs`) in `cwd`, its prompt on stdin, on its tier's
- * model, with `env` (the caller's, without any session's markers). Stopped by the signal or past
+ * model and at its effort, with `env` (the caller's, without any session's markers). Stopped by the signal or past
  * STEP_TIMEOUT_MS: SIGTERM, then SIGKILL 5 seconds on. With `transcripts`, each run streams every
  * message into its own owner-only file there (`transcriptName`), and the result is its last line.
  */
@@ -397,12 +398,14 @@ export function claudeSteps(o: {
   signIn?: Record<string, unknown>;
   /** A folder for each step's transcript, or none. */
   transcripts?: string;
+  /** Kode's hook-less copy of the Meko plugin's skill (`mekoStepPluginDir`), or none. */
+  pluginDir?: string | null;
 }): StepRunner {
   const timeoutMs = o.timeoutMs ?? STEP_TIMEOUT_MS;
   const stream = !!o.transcripts;
   const runs = new Map<string, number>();
   return (step, signal) => new Promise((resolve) => {
-    const args = reviewStepArgs({ model: o.models[step.tier] ?? '', mcpConfig: o.mcpConfig, runDir: o.runDir, signIn: o.signIn, stream });
+    const args = reviewStepArgs({ model: o.models[step.tier] ?? '', effort: step.effort, mcpConfig: o.mcpConfig, runDir: o.runDir, signIn: o.signIn, stream, pluginDir: o.pluginDir });
     let stdout = '', stderr = '', spawnError: string | null = null, timedOut = false, settled = false;
     let fd: number | null = null;
     if (o.transcripts) {

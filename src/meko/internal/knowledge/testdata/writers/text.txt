@@ -1,0 +1,11 @@
+# The text every PDF in this folder is made from. TestPDFWriters checks that each sentence comes
+# out whole, with its words separated, and that each table row stays on one line.
+title: Meko writer test
+sentence: Meko reads every page of this document.
+sentence: The quick brown fox jumps over the lazy dog.
+sentence: Quarterly revenue grew in every region we serve.
+sentence: The left column explains how the reader finds text.
+sentence: The right column lists what the reader leaves out.
+row: Region | Quarter | Revenue
+row: North | Q1 | 120
+row: South | Q2 | 95

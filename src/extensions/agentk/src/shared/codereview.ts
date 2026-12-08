@@ -6,7 +6,7 @@
  */
 
 /** A review strategy's id, stamped on every review and never reused (`STRATEGIES`). */
-export type ReviewStrategyId = 'sagittarius-3.0' | 'sirius-1.0';
+export type ReviewStrategyId = 'sagittarius-3.0-xhigh' | 'sagittarius-3.0' | 'sirius-1.0';
 
 /** The strategy setting: a strategy, or no code review. */
 export type ReviewStrategySetting = ReviewStrategyId | 'off';
@@ -25,7 +25,8 @@ export interface ReviewStrategyInfo {
 /**
  * The registry, in the order the settings list them after Off: the lightest review first. Nothing is
  * ever removed: a review recorded under an old id has to stay readable. Sagittarius 3.0 is the agent-k
- * reviewer's Golum 1.0 algorithm; the cloud keeps its own name.
+ * reviewer's Golum 1.0 algorithm; the cloud keeps its own name. Sagittarius 3.0 xHigh is the same
+ * review with its large-tier passes at xhigh effort (`Pass.effort`).
  */
 export const STRATEGIES: ReviewStrategyInfo[] = [
   {
@@ -39,6 +40,13 @@ export const STRATEGIES: ReviewStrategyInfo[] = [
     id: 'sagittarius-3.0',
     name: 'Sagittarius 3.0',
     summary: 'Five specialist passes (guide, diff, dependents, history, claims), then a scorer per finding that can only drop it by refuting it.',
+    passes: 5,
+    scored: true,
+  },
+  {
+    id: 'sagittarius-3.0-xhigh',
+    name: 'Sagittarius 3.0 xHigh',
+    summary: 'Sagittarius 3.0 with its four Opus-level passes at xhigh effort: it finds more and costs about twice as much. On Claude Code only: on other agents it runs as Sagittarius 3.0.',
     passes: 5,
     scored: true,
   },
@@ -159,7 +167,7 @@ function reviewPrefix(line: string): string | null {
   return [ME_AK_REVIEW, OLD_ME_AK_REVIEW].find((p) => line.startsWith(p)) ?? null;
 }
 
-/** A strategy as the line names it: its display name without spaces (`Sagittarius3.0`). */
+/** A strategy as the line names it: its display name without spaces (`Sagittarius3.0`, `Sagittarius3.0xHigh`). */
 export function strategyTag(id: string): string {
   return strategyName(id).replace(/\s+/g, '');
 }
@@ -271,7 +279,7 @@ export interface CodeReviewSummary {
 
 /**
  * The steps the badge counts: each pass of a sweep, then scoring as one step when the strategy
- * scores (Sagittarius 3.0's 5 passes and its scorers are 6 steps, Sirius 1.0's one pass is 1).
+ * scores (Sagittarius 3.0's 5 passes and its scorers are 6 steps, xHigh's too; Sirius 1.0's one pass is 1).
  * The count moves on as each pass reports, whether a sweep's passes run at once (Claude Code,
  * OpenCode) or one after another (Kiro). With depth > 1 the passes count again for each sweep (the
  * tooltip names the sweep); scoring follows the last.

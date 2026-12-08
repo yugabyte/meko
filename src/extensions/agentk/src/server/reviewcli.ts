@@ -25,6 +25,7 @@ import { issueOrPr, repoVisibility } from './github.js';
 import { SESSION_MARKERS } from './launcher.js';
 import { errMsg } from './log.js';
 import { probeLocalMeko, type LocalMeko } from './mekolocal.js';
+import { mekoStepPluginDir } from './mekoskill.js';
 import { mekoDirOf } from './movehome.js';
 import { claudePath, type Paths } from './paths.js';
 import { cliReviewsDir, sweepOldRecords, writeCliRecord, CLI_RECORD_V, type CliReviewRecord } from './review/clirecords.js';
@@ -60,7 +61,8 @@ couldn't review.
   --prior <file>         Earlier rounds of this review and what was done about each finding, as
                          JSON, so this one checks them instead of raising them again
   --depth <1-5>          Sweeps in a deep review (default: [code_review] depth)
-  --strategy <id>        sagittarius-3.0 or sirius-1.0 (default: [code_review] strategy)
+  --strategy <id>        sagittarius-3.0-xhigh, sagittarius-3.0 or sirius-1.0 (default: [code_review]
+                         strategy)
   --model [<tier>=]<m>   The model a tier's steps run on, large without a tier; again for another
                          tier (default: [code_review.models.claude])
   --out-dir <dir>        Keep the run in this new or empty folder: each step's whole transcript, the
@@ -135,7 +137,7 @@ export function parseReviewArgs(args: string[]): ReviewArgs {
         a.depth = n;
       } else {
         const s = STRATEGIES.find((x) => x.id === value.trim());
-        if (!s) throw new UsageError(`--strategy takes ${STRATEGIES.map((x) => x.id).reverse().join(' or ')}.`);
+        if (!s) throw new UsageError(`--strategy takes ${STRATEGIES.map((x) => x.id).reverse().join(', ').replace(/, ([^,]*)$/, ' or $1')}.`);
         a.strategy = s.id;
       }
     } else {
@@ -355,6 +357,7 @@ export interface ReviewIo {
   /** The step runner (tests swap it). */
   steps?: (o: {
     command: string; models: Record<Tier, string>; mcpConfig: string; runDir: string; cwd: string; env: NodeJS.ProcessEnv; signIn?: Record<string, unknown>; transcripts?: string;
+    pluginDir?: string | null;
   }) => StepRunner;
 }
 
@@ -620,6 +623,8 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     const make = io.steps ?? claudeSteps;
     const runStep = make({
       command: cfg.claude.command, models, mcpConfig, runDir: dir, cwd: folder, env: stepEnv(io.env), signIn: signInSettings(), transcripts: outDir ?? undefined,
+      // Meko's skill (Kode's hook-less copy) for the steps' Meko calls, only when they get Meko.
+      pluginDir: servers[REVIEW_MEKO_SERVER] ? mekoStepPluginDir(paths) : null,
     });
     const r = new HeadlessReview({
       strategy, depth, ctx, diff, base: prompt, dir, signal: controller.signal, runStep,

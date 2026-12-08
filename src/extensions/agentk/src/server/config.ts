@@ -109,7 +109,7 @@ export interface Config {
   workQueue: { github: boolean; slack: boolean; syncMinutes: number; slackList: string; slackModel: string; slackTimeoutSeconds: number; slackTools: string[] };
   /**
    * The code review before a PR opens (review/runner.ts, docs/design/code-review.md), also in Settings › Code review;
-   * a project's settings and a session's own go over these. strategy: `off`, `sirius-1.0` or `sagittarius-3.0`. rounds:
+   * a project's settings and a session's own go over these. strategy: `off`, `sirius-1.0`, `sagittarius-3.0` or `sagittarius-3.0-xhigh`. rounds:
    * re-reviews after the first (0 to MAX_ROUNDS). depth: sweeps in each review (1 to MAX_DEPTH). check: a round's findings
    * wait for the user to note or dismiss them before they go to the task (Run to merge never waits). models: the model each
    * tier of review step runs on, per harness (`[code_review.models.<harness>]`: large, mid, small; no strategy uses

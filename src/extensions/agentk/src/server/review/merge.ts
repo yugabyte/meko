@@ -14,7 +14,8 @@ export const SCORER_TIER: Tier = 'small';
 
 /**
  * The tier a round's write-up runs on: its text is the first account of the code a person reads,
- * and it decides which findings are one problem.
+ * and it decides which findings are one problem. It runs at the tier's own effort under every
+ * strategy: a strategy's effort (`Pass.effort`) is for finding more, and the write-up finds nothing.
  */
 export const WRITEUP_TIER: Tier = 'large';
 
