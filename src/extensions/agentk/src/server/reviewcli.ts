@@ -2,8 +2,9 @@
  * `meko kode review`: Kode's code review of the change in the folder it runs in, from a terminal,
  * with no task, session or server (docs/design/code-review.md, "From the command line"). It reads
  * the change from where it left its base to the working tree, runs the review headless
- * (`review/headless.ts`: a `claude -p` per step), prints what it kept and exits 0, or 2 when a pass
- * didn't report; 1 when it couldn't review. Every run that got as far as reading the change leaves a
+ * (`review/headless.ts`: a `claude -p` per step), prints what it kept and, after a whole review, the
+ * `me_kode_review:` line to put in the PR description, and exits 0, or 2 when a pass didn't report;
+ * 1 when it couldn't review. Every run that got as far as reading the change leaves a
  * record the server counts (`review/clirecords.ts`).
  */
 import { execFile } from 'node:child_process';
@@ -13,8 +14,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import {
-  DEFAULT_STRATEGY, MAX_DEPTH, SEVERITIES, STRATEGIES, countsText, noCounts, strategyName, totalCount, type CodeReviewFinding, type FindingOutcome,
-  type ReviewStrategyId, type Severity,
+  DEFAULT_STRATEGY, MAX_DEPTH, SEVERITIES, STRATEGIES, countsText, meAkReviewLine, noCounts, strategyName, totalCount, type CodeReviewFinding,
+  type FindingOutcome, type ReviewStrategyId, type Severity, type SeverityCounts,
 } from '../shared/codereview.js';
 import { isRepoName, parseGithubRef, parsePrInput } from '../shared/github-refs.js';
 import { checkModel } from '../shared/harnesses.js';
@@ -46,8 +47,8 @@ export const REVIEW_HELP = `Usage: meko kode review [options]
 
 Reviews the change in this folder: from where it left its base branch to the working tree,
 uncommitted and untracked files included. It runs Kode's code review on Claude Code, prints what
-it found and exits 0, or 2 when a pass didn't report, so the review went on without it; 1 when it
-couldn't review.
+it found and the line to put in the PR description, and exits 0, or 2 when a pass didn't report,
+so the review went on without it; 1 when it couldn't review.
 
   --base <branch>        The base to review against (default: the PR's base with --pr, else the
                          Kode session's base, else the branch upstream/HEAD or origin/HEAD
@@ -66,7 +67,8 @@ couldn't review.
                          tier (default: [code_review.models.claude])
   --out-dir <dir>        Keep the run in this new or empty folder: each step's whole transcript, the
                          prompts and files the steps read, and the result as review.json
-  --json                 Print the result as JSON`;
+  --json                 Print the result as JSON, the line and the ask to put it in the PR
+                         description included (reviewLine, reviewLineAsk)`;
 
 /** What the command line asked for. */
 export interface ReviewArgs {
@@ -397,8 +399,26 @@ const paint = (on: boolean, code: string, s: string) => (on ? `\x1b[${code}m${s}
 export const missedPass = (p: PassRun) =>
   `The ${p.pass} pass${p.sweep > 1 ? ` of sweep ${p.sweep}` : ''} didn't report${p.error ? ` (${p.error})` : ''}, so the review went on without it.`;
 
-/** The findings as text: each with its severity, place and comment, the notes, then the summary line. */
-export function formatFindings(r: Pick<HeadlessResult, 'kept' | 'counts' | 'notes'> & { passes?: PassRun[] }, extra: string[], color: boolean): string {
+/**
+ * The PR description's `me_kode_review:` line after this run, as a task's review writes it: this
+ * run's kept findings and `--prior`'s earlier rounds' added up, dismissed ones left out.
+ */
+export function cliReviewLine(counts: SeverityCounts, prior: PriorRound[], strategy: string): string {
+  const all = { ...counts };
+  for (const round of prior) for (const f of round.findings) if (!f.dismissed) all[f.severity]++;
+  return meAkReviewLine(all, strategy);
+}
+
+/** What the output asks of whoever ran the review: the line into the PR description, once this run's findings are dealt with. */
+export function reviewLineAsk(line: string, findings: number): string {
+  return `${findings ? 'Once each finding is fixed or declined, put' : 'Put'} this line in the PR description, exactly as written and on a line of its own:\n\n${line}`;
+}
+
+/**
+ * The findings as text: each with its severity, place and comment, the notes, then the summary line
+ * and, with `line`, the ask to put it in the PR description.
+ */
+export function formatFindings(r: Pick<HeadlessResult, 'kept' | 'counts' | 'notes'> & { passes?: PassRun[] }, extra: string[], color: boolean, line?: string | null): string {
   const lines: string[] = [];
   const sev = { blocker: '31', major: '33', minor: '2' } as const;
   for (const f of r.kept) {
@@ -412,6 +432,7 @@ export function formatFindings(r: Pick<HeadlessResult, 'kept' | 'counts' | 'note
   const n = totalCount(r.counts);
   const head = n ? `${n} finding${n === 1 ? '' : 's'}: ${countsText(r.counts)}` : 'LGTM';
   lines.push([head, ...extra].filter(Boolean).join(paint(color, '2', ' · ')));
+  if (line) lines.push('', reviewLineAsk(line, n));
   return lines.join('\n');
 }
 
@@ -565,6 +586,7 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
       summarize({
         repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: 0, counts: noCounts(), findings: [], notes: '',
         issues: ctx.issues.map(jsonIssue), passes: [], scoring: { steps: 0, reported: 0, costUsd: 0 }, seconds: Math.round((io.now() - started) / 1000), costUsd: 0,
+        reviewLine: null, reviewLineAsk: null,
       });
       if (!a.json) io.out(`Nothing changed against ${base}.`);
       return 0;
@@ -614,13 +636,18 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     clearProgress();
     finish('done', { result });
     const seconds = Math.round((io.now() - started) / 1000);
+    const whole = result.passes.every((p) => p.reported);
+    // Only a whole review vouches for the change: one a pass dropped out of gives no line.
+    const reviewLine = whole ? cliReviewLine(result.counts, prior, strategy.id) : null;
     summarize({
       repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: diff.files.length, counts: result.counts,
       findings: result.kept.map(jsonFinding), notes: result.notes, issues: ctx.issues.map(jsonIssue), passes: result.passes.map(jsonPass),
       scoring: { steps: result.scoring.steps, reported: result.scoring.reported, costUsd: cents(result.scoring.usage.costUsd) }, seconds, costUsd: cents(result.usage.costUsd),
+      // The ask too: an agent that reads only the JSON is still asked to put the line in the PR description.
+      reviewLine, reviewLineAsk: reviewLine ? reviewLineAsk(reviewLine, totalCount(result.counts)) : null,
     });
-    if (!a.json) io.out(formatFindings(result, [duration(io.now() - started), dollars(result.usage.costUsd)], io.color));
-    return result.passes.every((p) => p.reported) ? 0 : 2;
+    if (!a.json) io.out(formatFindings(result, [duration(io.now() - started), dollars(result.usage.costUsd)], io.color, reviewLine));
+    return whole ? 0 : 2;
   } catch (e) {
     clearProgress();
     const stopped = controller.signal.aborted;
