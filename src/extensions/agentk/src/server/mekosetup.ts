@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mekoPluginInstalls } from './capture.js';
+import { mekoPluginEnabled, mekoPluginInstalls } from './capture.js';
 import { DEFAULT_MEKO_URL } from '../shared/mekourls.js';
 
 /**
@@ -48,8 +48,7 @@ export function readClaudeMeko(claudeDir: string): ClaudeMeko {
   const settings = readJson(join(claudeDir, 'settings.json'));
   const env = isRecord(settings) && isRecord(settings.env) ? settings.env : {};
   const installed = (mekoPluginInstalls(claudeDir)?.length ?? 0) > 0;
-  const plugins = isRecord(settings) && isRecord(settings.enabledPlugins) ? settings.enabledPlugins : {};
-  const enabled = Object.entries(plugins).some(([k, v]) => k.startsWith('meko-agent-skills@') && v === true);
+  const enabled = mekoPluginEnabled(claudeDir);
   return {
     plugin: !installed ? 'missing' : enabled ? 'ok' : 'disabled',
     settings: { url: nonBlank(env.MEKO_MCP_URL), token: nonBlank(env.MEKO_API_KEY) },

@@ -25,7 +25,7 @@ instructions, and the `review` argument of the `start_sessions` tool, so "start 
 
 | Setting | Global default | What it does |
 |---|---|---|
-| `strategy` | `sagittarius-3.0` | Which algorithm runs: `off` for no review, `sirius-1.0`, or `sagittarius-3.0`. |
+| `strategy` | `sagittarius-3.0` | Which algorithm runs: `off` for no review, `sirius-1.0`, `sagittarius-3.0`, or `sagittarius-3.0-xhigh`. |
 | `depth` | `1` | Sweeps in each round, 1 to 5: the number of times a review runs before Kode gets the findings to fix. More than one sweep makes it a deep review: each sweep after the first is told what the earlier ones found and looks elsewhere, and the sweeps run up to this count, but from the second sweep on, one that finds nothing new ends it ([how a review runs](#how-a-review-runs)). Costs more tokens. |
 | `rounds` | `0` | Re-review rounds, 0 to 5: the number of times the code review runs again after Kode fixes the last review's findings, before the PR opens. A review that finds nothing ends it early. |
 | `check` | `true` | Check the findings first: each round's kept findings wait for the user to add notes or dismiss some before they go to the task ([Findings that wait on you](#findings-that-wait-on-you)). Off, they go at once. Run to merge never waits. Read when each round ends, not stored on the review, so a change applies at the review's next round. |
@@ -48,6 +48,16 @@ resolves to the default.
 |---|---|---|
 | `sirius-1.0` | One large-tier pass whose mandate covers all five | None: every candidate goes to Validate |
 | `sagittarius-3.0` | guide (large), diff (small), dependents (large, with its state ledger), history (large), claims (large, with its claims ledger): the cloud's mandates word for word | A small-tier scorer for each candidate |
+| `sagittarius-3.0-xhigh` | Sagittarius 3.0's, with the four large-tier passes at `xhigh` effort (`Pass.effort`) | A small-tier scorer for each candidate |
+
+Sagittarius 3.0 xHigh is its own id, not a setting of Sagittarius 3.0, so a review's record and the
+PR's line (`Sagittarius3.0xHigh`) say which one ran. It costs more and finds more: when the cloud's
+reviewer moved from high to xhigh effort, a review cost about twice as much and posted about half
+again as many comments, most of them minors. The other strategies set no
+effort: their steps run at the agent's own. The diff pass and the scorers keep the small tier's,
+whose default model takes no effort. Only Claude Code can run a step at an effort
+(`"effort"` in `--agents`, `--effort` for `meko kode review`); on OpenCode and Kiro the strategy
+runs as Sagittarius 3.0 does.
 
 The cloud Kode isn't changed: its strategy keeps its own name, and only this registry calls the
 algorithm Sagittarius 3.0.
@@ -142,13 +152,25 @@ user cancels it, when another review replaces it, and with its task; a failed re
 Retry. Its edit guard denies every
 edit in the repo, and on Claude Code `--disallowedTools` takes Bash and the edit and web tools away
 from it and its subagents; OpenCode's session config denies them. Its first prompt is the first
-sweep's, and Kode sends each later step's prompt as the turn before ends.
+sweep's, and Kode sends each later step's prompt as the turn before ends. It's launched with
+`--add-dir` for its design folder and its review's run folder (`run/reviews/<review id>`). Newer
+Claude Code asks about each `--add-dir` folder it hasn't worked in ("Adding a new directory … Is
+this a directory you created or one you trust?") and fires no hooks until it's answered. With no
+tab to answer in, the review would look stuck. Kode trusts both folders before the launch, as it
+trusts the repo (`beforeLaunch`), and removes those entries when the session is archived
+(`untrustFolders`: checked again as an add is, best effort, since a Claude writing back its older
+copy of `~/.claude.json` can restore them). Whether that trust stops the dialog is unmeasured: it
+writes the folder-trust key, and the Claude Code here (2.1.319) doesn't show the dialog. What's
+tested is the fallback: `TRUST_PROMPT_RE` knows the dialog, and the review shows as waiting on you
+(below).
 
 **Steps.** The main thread only starts steps. Each pass and each scorer runs with a fresh context,
 as the cloud's separate processes do (`HARNESS_CAPS.reviewSteps`):
 
 - `subagents` (Claude Code, OpenCode): the session is launched with a subagent per tier
   (`kode-review-large`, `-mid`, `-small`: Claude Code's `--agents`, OpenCode's `agent` config),
+  and one more for each tier and effort its strategy's passes run at (`reviewAgent`: Sagittarius
+  3.0 xHigh's `kode-review-large-xhigh`, the large tier's model with `"effort": "xhigh"`),
   and one prompt lists the steps, each in its subagent with the prompt "Read {file} and do what it
   says." A sweep's passes start all at once, in one message, as the cloud runs them; the scorers
   run in batches of 5 (`SCORE_BATCH`), since a round can have dozens: Kode numbers the batches
@@ -157,7 +179,21 @@ as the cloud's separate processes do (`HARNESS_CAPS.reviewSteps`):
   depend on the order: reports are keyed by step. The turn's end is the sweep's end, so the
   subagents must run inside it: Claude Code backgrounds a subagent by default, which ends the turn
   before any step reports, so a Claude Code review session launches with
-  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`.
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`. Claude Code's subagents also get the meko-agent-skills
+  plugin's `meko-mcp-tools` skill preloaded (`"skills"` in `--agents`, `REVIEW_SKILL`), so a pass
+  follows it when it calls Meko. It has to be the bare name, since a plugin-namespaced one doesn't
+  load. Every tier gets it, because a tier runs passes and scorers alike. If no plugin the session
+  loads has the skill, Claude Code ignores the name without a word.
+  The skill comes from the user's own installed and enabled plugin, but the session often won't
+  load that plugin. While `[meko] capture_transcripts` is off (the default), Kode's `--settings`
+  turns it off in every session (see datapacks.md). On a home under `/net`, Claude Code refuses an
+  install whose recorded path is on a network drive. In either case the session loads a copy of
+  the skill alone, `kode-meko-skill`, in `run/mod/meko-skill` (`mekoReviewPluginDir` in
+  `src/server/mekoskill.ts`). The copy is the skill's folder (SKILL.md and its references) with a
+  manifest of its own and no hooks, so the plugin's capture hooks never run because of it. With
+  capture on and a local install, the session loads the user's plugin and gets no copy.
+  The skill doesn't give a pass a `conversation_id`, and without one a pass that has the skill
+  skips Meko, so it relies on the id in the base prompt.
 - `turns` (Kiro): each step is a turn of its own. The first starts the review session (on its
   tier's model, when one is set); each later one goes when the turn before ends, after `/clear`
   and, when the tier has a model, `/model`. Those are Kiro's own commands, which start no turn and
@@ -353,17 +389,25 @@ with a notice. Cancelling or leaving the review drops its prompt, queued or out.
 no task, session or server: a person, a plain Claude Code session or a script can run it on any
 checkout (`src/server/reviewcli.ts`). It reads the change from where it left its base to the working
 tree, uncommitted and untracked files included, as a task's review does, prints what it kept and
-exits 0; it exits 1 when it couldn't review (bad options, not a git folder, no Claude Code, no base,
-a `--pr` gh can't read, no pass reporting, or Ctrl+C). It only reports: one round, no fix prompt,
-no triage, no PR, no line. Whoever ran it fixes what it found and runs it again.
+exits 0, or 2 when a pass didn't report and the review went on without it, so a script that reads
+only the exit code can tell a partial review from a whole one; it exits 1 when it couldn't review
+(bad options, not a git folder, no Claude Code, no base, a `--pr` gh can't read, a `--prior` file
+it can't read or take, no pass reporting in the first sweep, or Ctrl+C). It
+only reports: one round, no fix prompt, no triage, no PR. Whoever ran it fixes what it
+found and runs it again, with `--prior` for what came of the earlier runs, and puts the
+`me_kode_review:` line it ends with in the PR description: with no task, Kode can't write it in
+itself, so the output asks for it.
 
 ```
-meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--depth 1-5] [--strategy <id>] [--json]
+meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--issue <issue>]... [--prior <file>] [--depth 1-5] [--strategy <id>] [--model [<tier>=]<model>]... [--out-dir <dir>] [--json]
 ```
 
-- **What it reviews against.** `--base`, origin's copy of the branch first (as `baseRefIn` reads a
-  task's), else `--pr`'s base branch, else the branch `origin/HEAD` names, else `main`, then
-  `master` (`pickBase`).
+- **What it reviews against.** `--base`, else `--pr`'s base branch, else the branch's
+  `gh-merge-base` (a Kode session's base, which Kode keeps there: the CLI never opens `state.db`),
+  else the branch `upstream/HEAD` names (in a fork, origin's default branch is the fork's own, which can lag far
+  behind), else `origin/HEAD`'s, else `main`, then `master` (`pickBase`). Like a task's review,
+  it reads the change from that branch as the Changes panel does (`diffBase`): from origin's copy
+  or, in a fork, upstream's, whichever the branch left last.
 - **The author's account.** `--pr` (a number, `owner/name#n` or a link) reads that PR's title and
   description with gh; `--description` takes text. One or the other: with neither, the passes
   have the diff alone. Either reaches them as the PR description does in Pull Request, quoted and
@@ -376,14 +420,55 @@ meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--depth 1
   passes, with the user's Meko token, at datapacks of its author's choosing: the review runs
   without them and says so (`untrustedPr`), as Kode runs a session on such a PR's head without the
   repo's config ([Code from public repos](security.md#code-from-public-repos)).
+- **Linked issues.** `--issue` (a number in the reviewed repo, upstream's in a fork as its PRs are,
+  `owner/name#n` or an issue link; once per issue) is read with gh into the run folder and listed
+  for the passes to read, as a task's linked issues are (`writeIssue`, `linkedIssues` in the base
+  prompt): what the change was meant to do, from someone other than its author. One gh can't read
+  goes to them by its link only, saying so on stderr; a bare number in a folder where neither
+  upstream nor origin is on GitHub stops the review before anything is recorded.
+- **Earlier rounds.** `--prior` names a JSON file of the earlier runs on this change, as a task's
+  next round is told about its earlier ones (`PriorRound`, `priorRounds` in the base prompt): an
+  array of `{ round?, findings: [{ file, line, severity, comment, outcome?: { status: fixed |
+  declined, note? }, dismissed?, note? }] }`, a round without a number numbered by its place in
+  the array (`readPriorRounds`). The passes check those findings instead of raising them again;
+  the prompt carries the newest of them, as a task's does (`trimPriorRounds`). A file that isn't
+  one stops the review before anything is recorded, saying which round (by its number, else its
+  place) and finding is wrong.
 - **Settings.** Strategy and depth are `[code_review]`'s, or `--strategy` and `--depth`; strategy
-  Off runs the default, as **Run code review** does. Re-review rounds and the check don't apply.
+  Off runs the default, as **Run code review** does. Each tier's model is
+  `[code_review.models.claude]`'s, or `--model`'s: a model for the large tier, or `<tier>=<model>`
+  for any (`large`, `mid`, `small`), once per tier (a tier named twice is refused), checked as a
+  session's model is (`checkModel`). Re-review rounds and the check don't apply: a script that runs
+  it again passes what came of the earlier runs with `--prior`.
+- **Keeping the run.** `--out-dir` names a new or empty folder outside the reviewed repo (the next
+  review would read one inside it as part of the change); one that isn't, or a file, is refused
+  before anything is recorded, and it is made owner-only, as the run folder is. Each step then
+  streams every message (`--output-format stream-json`) into its own owner-only transcript there as
+  it runs (`r1s1-guide.jsonl`, `r1c3.jsonl`; `.2` for its ask-again: `transcriptName`), its result
+  read from the stream's last result line (`streamResult`). However the review ends, the run folder
+  is copied in beside them, `mcp.json` and its tokens left out, and a finished one adds its result
+  as `review.json`, what `--json` prints (one that can't be written is said on stderr, and the
+  result is still printed). Without it, nothing of what the steps read or said outlives the run,
+  only its record's counts.
 - **Output.** stdout gets the kept findings, worst first, each with its comment (and **Caught with
-  Meko** with the gotchas it credits), the passes' notes, then one line: the counts or `LGTM`, how
-  long it took and what Claude Code says it cost. `--json` gives `{ repo, branch, base, head,
-  strategy, depth, files, counts, findings: [{ key, file, line, severity, comment, confidence,
-  passes, credits }], notes, seconds, costUsd }` instead (with `files: 0` and no findings when
-  nothing changed). stderr gets what it's reviewing and its
+  Meko** with the gotchas it credits), the passes' notes and a note for each pass that never
+  reported (`missedPass`: the review went on without it, so it isn't taken for a whole one; it
+  also exits 2), then
+  one line: the counts or `LGTM`, how long it took and what Claude Code says it cost. After a
+  whole review it ends with the ask to put the `me_kode_review:` line in the PR description, exactly
+  as written and on a line of its own, once each finding is fixed or declined (`reviewLineAsk`).
+  The line is a task's (`meAkReviewLine`): this run's kept findings and `--prior`'s earlier
+  rounds' added up, dismissed ones left out, then the strategy (`cliReviewLine`), so the last run
+  of a fix-and-run-again loop gives the line for all of it. A review a pass dropped out of (exit 2)
+  gives none, since it doesn't vouch for the change, and neither does one with nothing changed. `--json`
+  gives `{ repo, branch, base, head, strategy, depth, models, files, counts, findings: [{ key, file, line,
+  severity, comment, confidence, passes, credits }], notes, issues: [{ url, title, read }], passes: [{ name, sweep, reported,
+  findings, costUsd, error }], scoring: { steps, reported, costUsd }, seconds, costUsd, reviewLine, reviewLineAsk }` instead (`reviewLine` the
+  line and `reviewLineAsk` the ask in the same words, so an agent that reads only the JSON is asked
+  too; both null when there's no line):
+  each sweep's passes with what each raised and spent, its ask-again included, and why one that
+  failed didn't report (`PassRun`), then the scorers together (with `files: 0`, no findings and no
+  passes when nothing changed). stderr gets what it's reviewing and its
   progress (one line redrawn on a terminal, a line per phase elsewhere) and any error.
 
 **How it runs** (`src/server/review/headless.ts`, `HeadlessReview`). It runs headless in the CLI's
@@ -391,7 +476,8 @@ own process, not through the server, whose runner is keyed on a task row and its
 may not be running. Both drivers share the algorithm: `review/context.ts` reads the change and
 its context (`readChange`), and `merge.ts` has the sweep rule (`moreSweeps`), merging, scoring and
 keeping (`judgeRound`), so the CLI's review is the task's review, one round long. Each pass and
-each scorer is its own `claude -p` on its tier's model (`[code_review.models.claude]`), its prompt
+each scorer is its own `claude -p` on its tier's model (`[code_review.models.claude]`), with
+`--effort` for a pass that has its own (Sagittarius 3.0 xHigh's large passes), its prompt
 on stdin ("Read {file} and do what it says.", the same step files a task's review writes): a
 process is a fresh context and its exit is the step's end, so none of the subagent and turn-end
 machinery above is needed. A sweep's passes start at once, the scorers 5 at a time (`SCORE_BATCH`),
@@ -403,10 +489,20 @@ the run's record counts what they spent. Claude Code only for now: OpenCode and 
 need a headless launch and tool wiring of their own.
 
 A step's launch (`reviewStepArgs` in `src/server/claude.ts`): print mode, `--output-format json`
-(its tokens and cost), only Read, Grep and Glob of its own tools, `--strict-mcp-config` with the run's
+(its tokens and cost; `stream-json` with `--verbose` for a kept run's transcript), only Read, Grep and Glob of its own tools, `--strict-mcp-config` with the run's
 `mcp.json`, `--allowedTools` the two report tools and Meko's `knowledgebase_search` and
 `context_search` in the default permission mode (in `-p` anything else that asks is denied, so a
-step never hangs on a prompt), the run folder by `--add-dir`, and no session kept. It reads no
+step never hangs on a prompt), the run folder by `--add-dir`, and no session kept. When the step
+gets Meko, and the user's Claude Code has the meko-agent-skills plugin installed and enabled
+(`mekoSkillsPluginDir` in `src/server/capture.ts`: the first install in Claude Code's plugin
+registry that has `skills/meko-mcp-tools/SKILL.md`), the step loads Kode's hook-less copy of that
+skill (`mekoStepPluginDir`, the same `run/mod/meko-skill` a review session loads) with
+`--plugin-dir`, in its local spelling (`claudePath()`). It also adds `Skill` to its tools, so it can
+follow the skill on its Meko calls. The copy has none of the plugin's hooks, and every hook is off
+anyway, so nothing captures a step's transcript, which holds the diff, into Meko. Skill asks no
+permission (Claude Code 2.1.319), so no allow rule names it. With no settings source, a step sees
+only Claude Code's own skills and the copy's: the reviewed repo's `.claude/skills` and the user's
+`~/.claude/skills` don't load. It reads no
 settings file, the user's or the repo's (`--setting-sources ''`): only the sign-in part of the
 user's (`signInSettings`: `env`, `apiKeyHelper`, as the work queue's Slack read takes), with every
 hook off, so nothing the user pre-allowed (an MCP server's writes, `bypassPermissions`) runs while a
@@ -421,7 +517,7 @@ answers (`serveTools`, `KODE_HOOK_SOCK` and a one-time token), listing only thos
 (`KODE_TOOLS`). It names Meko's server (its URL and token from `meko token --json`, the way Kode
 reads them) only when the change's `MEKO.md` files list datapacks and Meko is running. The run's
 folder (`run/cli-reviews/<id>/`: the base prompt, step files, patches, `mcp.json`) is removed when
-it ends, however it ends; one a killed run left behind is removed by the next run once it's a day
+it ends, however it ends, after `--out-dir` copies it; one a killed run left behind is removed by the next run once it's a day
 old.
 
 **Counted with the other reviews** (`src/server/review/clirecords.ts`). Every run that got as far as
@@ -441,14 +537,17 @@ transcripts.
 ## Context the passes get
 
 The base prompt follows the cloud's `BuildPrompt`, for a change rather than a PR: the branch
-against its base (origin's copy when there is one), the PR title and description the task wrote,
+against its base (origin's or, in a fork, upstream's copy, whichever the branch left last: `diffBase`, as the Changes panel reads it), the PR title and description the task wrote,
 its first prompt and where its design is, `git log` of its commits, the change from the merge-base to the working tree (untracked
 files included, since nothing is committed before the PR prompt), the review guides (REVIEW.md at
 the root and in each ancestor folder of a changed file), the history of the rewritten lines
 (`git blame` and recent commits, since the passes have no git), the task's linked issues (its work
 item's GitHub issues fetched into the run folder; other links by name), and earlier rounds. Secret
 files, deleted files and generated files are withheld (`withhold.go`, `generated.go`). A diff over
-256 KiB is written one patch per file instead of inline. The description is the PR title and
+256 KiB is written one patch per file instead of inline. A change over git's 32 MB of output
+(`GIT_MAX_OUTPUT`) fails the review with a sentence naming the base and how many commits the
+branch is past it, since its base is nearly always wrong (such as a fork's own base far behind
+upstream's). The description is the PR title and
 description the task wrote, quoted, followed by the task it was written for; with none, the
 task alone. Left out: the cloud's injection screen and budget caps (the change is the user's own, on
 their own account), and the PR description's skip patterns.
@@ -464,7 +563,9 @@ here keeps its old text through Retry; the scorers' base is rendered again at ea
 
 **Meko.** In a trusted repo, Kode reads the `MEKO.md` files that apply (the root's and each
 changed file's ancestors': a table of Datapack, ID and What's in it, `src/shared/mekomd.ts`) and
-lists their datapacks in the base prompt. The passes search the gotchas datapack (its name ends in
+lists their datapacks in the base prompt, with a conversation_id for every Meko call (Meko Cloud
+refuses one that isn't a UUID, and passes make one up): one per review (`reviewConversation`), one
+per `meko kode review` run, and none on Kiro, whose review session gives its own. The passes search the gotchas datapack (its name ends in
 `/gotchas`, as the cloud's miner names them) themselves with `knowledgebase_search` and its id, and
 may search the others with `context_search`; a finding credits a gotcha (`MG-<n>`) only with the
 sentence it instantiates, and Kode drops a credit without one. A credit keeps that sentence

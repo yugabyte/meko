@@ -37,7 +37,8 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
   **Open project** starts one; **Close project** stops its sessions when you're done. The repo,
   branches and datapack stay: opening its datapack again brings the same project back, with its
   sessions, settings and usage.
-  New sessions start from the base branch after it's fast-forwarded to `origin`, on a branch
+  New sessions start from the base branch after it's fast-forwarded to `origin` (in a fork, to
+  `upstream` when its base is newer than the fork's), on a branch
   named `ak_<your GitHub login>/<task>` (the prefix is a project setting). Under
   **Advanced** a session can work in another of your repos, on a new branch you name, or pick up
   existing work: an **existing branch** (its open PR is linked), or one of your open **pull
@@ -96,11 +97,11 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
   worktrees when sessions end).
 - **Survives restarts:** after a host reboot, every open session is brought back with
   `claude --resume`, and sessions that were mid-turn are told to continue. A session whose agent
-  was stopped for sitting idle stays stopped until it's needed.
-- **Stops idle agents:** a session's agent idle for 24 hours is stopped to free its memory; the
-  session, its worktree and conversation stay. It starts again with `--resume` when you resume it,
-  type in its terminal, take an action that sends it a prompt, or Kode has work for it. Change
-  the hours, or turn it off with 0, in Settings › General.
+  was paused for sitting idle stays paused until it's needed.
+- **Pauses idle agents:** a session's agent idle for 24 hours is paused: its process is stopped to
+  free its memory, and the session, its worktree and conversation stay. It starts again with
+  `--resume` when you resume it, type in its terminal, take an action that sends it a prompt, or
+  Kode has work for it. Change the hours, or turn it off with 0, in Settings › General.
 
 ## Design, code review and PRs
 
@@ -117,7 +118,7 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
   Before a PR opens, Kode has the task write the PR's title and description, with its Meko lines,
   which the review checks the change against and the PR opens with; meanwhile, and while the review
   runs, the task shows in Code Review. Then Kode reviews the change on your computer with the cloud reviewer's algorithm
-  (Sagittarius 3.0: five specialist passes and a scorer per finding; or the quicker Sirius 1.0), in a
+  (Sagittarius 3.0: five specialist passes and a scorer per finding; Sagittarius 3.0 xHigh, the same at xhigh effort, which costs about twice as much and finds more; or the quicker Sirius 1.0), in a
   review session shown as a magnifier on the task's tab, which opens the review's terminal while its passes run and its findings once they wait on you, the task is fixing them or the review is done. The findings also open by themselves beside the task's terminal while the review runs or they wait on you, and once the review reads LGTM the magnifier goes (the session's ⋯ menu still opens its findings). Click a finding's `file:line` to see that line in the Changes panel, and **← Findings** (the back button on a phone) to go back. Each round's findings wait for you first: add a note to any of them, or dismiss some with a note, then **Send to Kode**, and the task fixes the rest (with Run to merge on, or **Check the findings first** set to No, they go to it at once). The PR
   says how it went (`me_kode_review:2 blockers,1 major addressed;Sagittarius3.0`, or `me_kode_review:LGTM;Sirius1.0`); findings you dismissed aren't counted. Strategy,
   re-review rounds, depth and Check the findings first are in Settings, the project's settings and each session's own.
@@ -128,8 +129,10 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
   Or run it from a terminal, on any checkout, without a session: `meko kode review` reviews the
   change in the folder it runs in against its base, on Claude Code, prints what it kept and exits
   (`--pr <number>` or `--description <text>` gives it the author's account to check the change
-  against, `--json` for scripts and agents). It only reports: you, or the agent that ran it, fix
-  what it found. Its runs count in Usage's **Code Reviews**.
+  against, `--issue` the issues it is for, `--json` for scripts and agents). It only reports: you, or the agent that ran it, fix
+  what it found and put the `me_kode_review:` line it asks for in the PR description (`--json` has the line and the ask as `reviewLine` and `reviewLineAsk`), and `--prior <file>` tells the next run what earlier runs found and what came of
+  each, so it checks them rather than raising them again, and `--out-dir <dir>` keeps the run: each step's
+  whole transcript and what it read. Its runs count in Usage's **Code Reviews**.
   The Code gate says what its press does: **Review Changes** when it starts the code review first,
   **Open PR** when it doesn't (the review is off, or one already ran). The stage bar's **Code Review**
   step, between Code and Pull Request, shows the review as it runs, and – in a dashed circle when
@@ -159,6 +162,10 @@ Everything Kode does, by area. The [README](../README.md) has the short version,
 - **Changes panel:** click the `N files · +N −N` diff size in a session's footer to see every changed file
   (committed, uncommitted and untracked) with a diff per file. Jump between files with the
   **Files** menu (its filter takes a regex too) or `[` / `]`, and leave review comments on lines (drag the **+** to cover a range) that go to Claude as one prompt.
+  A comment can suggest a change, as on GitHub (**± Suggest a change**): send it to Claude, or
+  **Apply** it to the file yourself while Kode is idle.
+  A changed image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO or SVG, untracked ones too) shows as
+  *Before* and *After* side by side, an SVG above its diff.
   Click ↑ or ↓ on a hunk to see more of the file around it, 20 lines a click, as on GitHub, and
   turn on **Wrap lines** to wrap long lines instead of scrolling sideways. The
   **All changes ▾** menu shows one of the branch's commits alone instead (read-only).

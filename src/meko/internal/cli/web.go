@@ -64,6 +64,7 @@ type webListener struct {
 	st      *store.Store
 	log     *slog.Logger
 	port    int
+	signIn  string                                 // [web] signin as serve started: config.toml's, read at start only
 	reload  chan struct{}                          // Reload's, one waiting at most
 	newOpts func(cfg config.Config) server.Options // the server for the settings, as serve builds it
 
@@ -97,8 +98,9 @@ type webListener struct {
 }
 
 // newWebListener is serve's listener on port, reported on (Enabled) until Bind has read the settings.
-func newWebListener(l paths.Layout, st *store.Store, log *slog.Logger, port int) *webListener {
-	return &webListener{l: l, st: st, log: log, port: port, reload: make(chan struct{}, 1),
+// signIn is [web] signin as serve started, which every server it builds enforces until a restart.
+func newWebListener(l paths.Layout, st *store.Store, log *slog.Logger, port int, signIn string) *webListener {
+	return &webListener{l: l, st: st, log: log, port: port, signIn: signIn, reload: make(chan struct{}, 1),
 		sockets: map[string]string{}, paths: map[string]string{}, releases: map[string]string{},
 		handed: map[string]bool{}, asked: map[string]time.Time{},
 		warned: map[string]string{}, proxied: map[string]*extproxy.Proxy{}, jobs: server.NewExtensionJobs(),
@@ -267,6 +269,7 @@ func (w *webListener) report(cfg config.Config) {
 	w.set(func(s *server.WebStatus) {
 		s.URL, s.Access, s.Enabled, s.Listening, s.Error = webURL(cfg.Web, w.port), cfg.Web.Access, cfg.Web.Enabled, true,
 			w.certErr
+		s.SignIn = w.signIn // what the server enforces, not a later config.toml edit
 		if w.host != "" {
 			s.Fingerprint, s.SelfSigned = "", false
 		}
@@ -448,15 +451,26 @@ func (w *webListener) stop() {
 
 // closeWebSockets closes the WebSockets the extensions' proxies upgraded: Kode's terminals.
 func (w *webListener) closeWebSockets() {
+	for _, p := range w.proxies() {
+		p.CloseAll()
+	}
+}
+
+// closeSessionWebSockets closes those upgraded under a browser session, when every session ends.
+func (w *webListener) closeSessionWebSockets() {
+	for _, p := range w.proxies() {
+		p.CloseSessions()
+	}
+}
+
+func (w *webListener) proxies() []*extproxy.Proxy {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	proxies := make([]*extproxy.Proxy, 0, len(w.proxied))
 	for _, p := range w.proxied {
 		proxies = append(proxies, p)
 	}
-	w.mu.Unlock()
-	for _, p := range proxies {
-		p.CloseAll()
-	}
+	return proxies
 }
 
 // Proxies are the registered extensions with a web UI, read from the registry each time, so one

@@ -17,6 +17,7 @@ describe('the me_kode_review line', () => {
   it.each([
     [counts(0, 0, 0), 'sagittarius-3.0', 'me_kode_review:LGTM;Sagittarius3.0'],
     [counts(4, 4, 0), 'sagittarius-3.0', 'me_kode_review:4 blockers,4 major addressed;Sagittarius3.0'],
+    [counts(1, 0, 0), 'sagittarius-3.0-xhigh', 'me_kode_review:1 blocker addressed;Sagittarius3.0xHigh'],
     [counts(1, 2, 3), 'sirius-1.0', 'me_kode_review:1 blocker,2 major,3 minor addressed;Sirius1.0'],
     [counts(0, 0, 2), 'golum-9', 'me_kode_review:2 minor addressed;golum-9'],
   ])('writes %j under %s as %s and reads it back', (c, strategy, line) => {
@@ -79,7 +80,7 @@ describe('review settings', () => {
   it('lists the strategies from the lightest review to the most thorough', () => {
     const html = renderToStaticMarkup(createElement(ReviewFields, { id: 'r', value: {}, scoped: true, inherited: global, onChange: () => {} }));
     const strategy = html.slice(html.indexOf('id="r-strategy"'), html.indexOf('</select>'));
-    expect([...strategy.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1])).toEqual(['', 'off', 'sirius-1.0', 'sagittarius-3.0']);
+    expect([...strategy.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1])).toEqual(['', 'off', 'sirius-1.0', 'sagittarius-3.0', 'sagittarius-3.0-xhigh']);
   });
 });
 
@@ -94,6 +95,7 @@ describe("the review's part of a task's tab", () => {
     [r({}), '3/6'],
     [r({ passesDone: 5 }), '5/6'],
     [r({ state: 'scoring' }), '6/6'],
+    [r({ strategy: 'sagittarius-3.0-xhigh', state: 'scoring' }), '6/6'],
     [r({ strategy: 'sirius-1.0', passes: 1, passesDone: 0 }), '1/1'],
     [r({ state: 'fixing' }), 'R1'],
     [r({ state: 'triage', counts: counts(2, 1, 4) }), '2·1·4'],

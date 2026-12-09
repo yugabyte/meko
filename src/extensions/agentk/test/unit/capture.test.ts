@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { TranscriptCapture, findMekoCaptureScript, mekoPluginInstalls, mekoPluginKeys } from '../../src/server/capture.js';
+import { TranscriptCapture, findMekoCaptureScript, mekoPluginEnabled, mekoPluginInstalls, mekoPluginKeys, mekoSkillsPluginDir } from '../../src/server/capture.js';
 import { silentLogger } from '../../src/server/log.js';
 import { FAKE_CAPTURE, readJsonl } from '../helpers.js';
 
@@ -33,6 +33,45 @@ describe('findMekoCaptureScript', () => {
     expect(findMekoCaptureScript(dir)).toBeNull();
     registry(dir, {});
     expect(findMekoCaptureScript(dir)).toBeNull();
+  });
+});
+
+describe('mekoSkillsPluginDir', () => {
+  const withSkill = (dir: string) => {
+    mkdirSync(join(dir, 'skills', 'meko-mcp-tools'), { recursive: true });
+    writeFileSync(join(dir, 'skills', 'meko-mcp-tools', 'SKILL.md'), '---\nname: meko-mcp-tools\n---\n');
+    return dir;
+  };
+  const enable = (claudeDir: string, enabledPlugins: Record<string, boolean>) => writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ enabledPlugins }));
+
+  it("finds the enabled plugin's first install that has the Meko skill", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'akl-capture-'));
+    const old = join(dir, 'cache', 'old');
+    mkdirSync(old, { recursive: true });
+    const good = withSkill(join(dir, 'cache', 'good'));
+    registry(dir, { 'meko-agent-skills@meko-agent-skills': [{ installPath: join(dir, 'gone') }, { installPath: old }, { installPath: good }] });
+    enable(dir, { 'meko-agent-skills@meko-agent-skills': true });
+    expect(mekoPluginEnabled(dir)).toBe(true);
+    expect(mekoSkillsPluginDir(dir)).toBe(good);
+  });
+
+  it('is null when the plugin is disabled, not enabled, not installed, or has no such skill', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'akl-capture-'));
+    const install = withSkill(join(dir, 'cache', 'meko'));
+    // No registry, no settings.
+    expect(mekoSkillsPluginDir(dir)).toBeNull();
+    registry(dir, { 'meko-agent-skills@meko-agent-skills': [{ installPath: install }] });
+    // Installed, but never enabled, or turned off.
+    expect(mekoSkillsPluginDir(dir)).toBeNull();
+    enable(dir, { 'meko-agent-skills@meko-agent-skills': false, 'other@x': true });
+    expect(mekoPluginEnabled(dir)).toBe(false);
+    expect(mekoSkillsPluginDir(dir)).toBeNull();
+    // Enabled from another marketplace counts.
+    enable(dir, { 'meko-agent-skills@team-fork': true });
+    expect(mekoSkillsPluginDir(dir)).toBe(install);
+    // Enabled, but its install has no Meko skill.
+    rmSync(join(install, 'skills'), { recursive: true });
+    expect(mekoSkillsPluginDir(dir)).toBeNull();
   });
 });
 

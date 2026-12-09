@@ -89,4 +89,8 @@ describe('a strategy id', () => {
   it('resolves an unknown one to the default', () => {
     expect(strategyFor('nope').id).toBe('sagittarius-3.0');
   });
+
+  it("gives Sagittarius 3.0 xHigh the passes of Sagittarius 3.0, apart from their effort", () => {
+    expect(strategyFor('sagittarius-3.0-xhigh').passes.map(({ effort: _, ...p }) => p)).toEqual(passes);
+  });
 });

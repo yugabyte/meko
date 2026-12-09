@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claudeLauncher, hooksSettingsPath, transcriptPathFor, writeHookFiles } from '../../src/server/claude.js';
+import { claudeLauncher, hooksSettingsPath, reviewStepArgs, transcriptPathFor, writeHookFiles } from '../../src/server/claude.js';
 import { shq, writeLauncher } from '../../src/server/launcher.js';
 import { getPaths, type Paths } from '../../src/server/paths.js';
 import { tempDir } from '../helpers.js';
@@ -55,6 +55,12 @@ describe('paths Claude is started with, for a home it reaches by another spellin
       '--add-dir', local(join(paths.designs, 'demo--x')),
       '--plugin-dir', local(join(paths.run, 'mod', 'agentk')), '--plugin-dir', '/elsewhere/plugin',
     ]);
+  });
+
+  it("gives a review step the Meko plugin's folder in its local spelling: Claude Code refuses a plugin on a network drive", () => {
+    const plugin = join(view.from, 'claude', 'plugins', 'cache', 'meko-agent-skills', 'abc');
+    const args = reviewStepArgs({ model: '', mcpConfig: '/m', runDir: '/r', pluginDir: plugin });
+    expect(args[args.indexOf('--plugin-dir') + 1]).toBe(plugin.replace(view.from, view.to));
   });
 
   it('writes the allow rules for designs and pasted images with the local spelling', () => {

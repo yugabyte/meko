@@ -174,6 +174,29 @@ describe('projects and sessions (real session host + git, fake claude)', () => {
     expect(env.core.state().projects[0].usage.messages).toBe(2); // archived sessions still count
   });
 
+  it("starts a session's pane at the size its browser asked for, else the latest any browser asked for", async () => {
+    const p = await newProject();
+    // A browser showing the new session asked before Claude started (its id is the project's and the name's).
+    env.core.termSizes.asked('demo-repo--sized', { cols: 61, rows: 33 });
+    env.core.termSizes.asked('elsewhere', { cols: 57, rows: 32 });
+    const own = await env.core.sessions.create(p.id, { name: 'Sized', prompt: 'hi', kind: 'quick' });
+    const other = await env.core.sessions.create(p.id, { name: 'Unsized', prompt: 'hi', kind: 'quick' });
+    expect(own.id).toBe('demo-repo--sized');
+    await waitFor(() => env.core.host.panes(), (m) => m.has(own.paneName) && m.has(other.paneName), 10000, 'both panes');
+    // A viewer with no size of its own watches without resizing, and is told the pane's (frames wait for both listeners).
+    const sizeOf = async (pane: string) => {
+      const s = await env.core.host.attach(pane);
+      try {
+        s.onData(() => {});
+        return await new Promise((resolve) => s.onControl((m) => m.type === 'size' && resolve({ cols: m.cols, rows: m.rows })));
+      } finally {
+        s.close();
+      }
+    };
+    expect(await sizeOf(own.paneName)).toEqual({ cols: 61, rows: 33 });
+    expect(await sizeOf(other.paneName)).toEqual({ cols: 57, rows: 32 });
+  });
+
   it("keeps what Claude's turn left running in the background until the next Stop, or Claude's exit", async () => {
     const p = await newProject();
     const s = await env.core.sessions.create(p.id, { name: 'Background', prompt: 'run the tests BACKGROUND', kind: 'quick' });
@@ -328,6 +351,9 @@ describe('projects and sessions (real session host + git, fake claude)', () => {
     await waitFor(() => env.core.sessions.get(s.id).status, (st) => st === 'idle', 10000, 'first turn');
     expect(await env.core.sessions.baseBranches(s.id)).toEqual(expect.arrayContaining(['main', 'rel', 'alone']));
     expect(await env.core.sessions.baseBranches(s.id)).not.toContain(s.branch);
+    // The base is kept in the branch's gh-merge-base too, where meko kode review finds it.
+    const mergeBase = () => execFileSync('git', ['config', '--get', `branch.${s.branch}.gh-merge-base`], { cwd: env.repo, encoding: 'utf8' }).trim();
+    expect(mergeBase()).toBe('main');
 
     // Claude moves the branch onto rel and works there: against main, rel's file shows too.
     g(s.worktreePath, 'reset', '-q', '--hard', 'rel');
@@ -340,6 +366,7 @@ describe('projects and sessions (real session host + git, fake claude)', () => {
     const moved = await env.core.sessions.edit(s.id, { baseBranch: ' rel ' });
     expect(moved).toMatchObject({ baseBranch: 'rel', name: 'Backport', diffStat: { files: 1, added: 1, removed: 0 } });
     expect((await env.core.projects.home(p.id)).activity.find((a) => a.kind === 'base')).toMatchObject({ text: 'Base changed from main to rel' });
+    await waitFor(mergeBase, (b) => b === 'rel', 5000, 'gh-merge-base follows the base');
 
     const refused = async (req: Parameters<typeof env.core.sessions.edit>[1], status: number) =>
       expect(env.core.sessions.edit(s.id, req)).rejects.toMatchObject({ status });
@@ -981,7 +1008,15 @@ describe('projects and sessions (real session host + git, fake claude)', () => {
     await env.core.checkHookSocket();
     expect(existsSync(env.core.paths.hookSock)).toBe(true);
     await env.core.sessions.submit(s.id, 'second turn');
-    await waitFor(() => env.core.sessions.get(s.id).status, (st) => st === 'idle', 10000, 'the Stop hook');
+    // The first turn ('hi') can still be running when the socket is bound again, and its Stop's handling
+    // sets idle only after awaits, so maybe after the second turn began: wait for the second turn's own
+    // Stop (the fake runs turns one after another, and logs a hook once the server took it), then for
+    // every turn end's handling.
+    const stops = () => readJsonl<{ sessionId: string; event: string }>(join(env.fakeDir, 'hooks.jsonl'))
+      .filter((h) => h.sessionId === s.claudeSessionId && h.event === 'Stop').length;
+    await waitFor(stops, (n) => n >= 2, 10000, "the second turn's Stop hook");
+    await env.core.sessions.turnEndsSettled();
+    expect(env.core.sessions.get(s.id).status).toBe('idle');
     // Hooks arrive again, so the transcript no longer sets the status.
     writeFileSync(transcript, '{}\n{}\n{}\n');
     await env.core.sessions.reconcile();
@@ -1212,10 +1247,10 @@ describe('projects and sessions (real session host + git, fake claude)', () => {
 
     await stopIdleIn(2 * HOUR);
     const stopped = env.core.sessions.get(s.id);
-    expect(stopped).toMatchObject({ status: 'exited', statusDetail: 'Stopped after 1 hour idle to free memory. Resume to pick up where it left off.' });
+    expect(stopped).toMatchObject({ status: 'exited', statusDetail: 'Paused after 1 hour idle to free memory. Resume to pick up where it left off.' });
     expect(stopped.idleStoppedAt).not.toBeNull();
     expect(await live()).toBe(false);
-    expect(events(s.id).at(-1)).toEqual({ kind: 'idle-stopped', text: 'Claude stopped after 1 hour idle' });
+    expect(events(s.id).at(-1)).toEqual({ kind: 'idle-stopped', text: 'Claude paused after 1 hour idle' });
 
     // Neither reconcile nor a recovery after the host restarted brings it back.
     const launches = argvLog(env).length;
@@ -1547,6 +1582,46 @@ describe('projects and sessions (real session host + git, fake claude)', () => {
     await env.core.sessions.action(s.id, 'archive');
     expect(() => env.core.comments.add(s.id, { ...at, body: 'Late.' })).toThrow(/archived/);
     expect(env.core.comments.list(s.id)).toHaveLength(3);
+  });
+
+  it("applies a draft's suggested change to the worktree only while Kode is idle and the lines are as shown", async () => {
+    const p = await newProject();
+    const s = await env.core.sessions.create(p.id, { name: 'Suggest', prompt: 'hi', kind: 'quick' });
+    const get = () => env.core.sessions.get(s.id);
+    await waitFor(get, (x) => x.status === 'idle', 10000, 'first turn');
+    const file = join(s.worktreePath, 'calc.ts');
+    writeFileSync(file, 'let n = 1;\nn++;\nexport { n };\n');
+    const at = { path: 'calc.ts', side: 'new', line: 1, endLine: 2, excerpt: 'let n = 1;\nn++;' };
+    const c = env.core.comments.add(s.id, { ...at, body: 'Shorter:\n```suggestion\nconst n = 2;\n```' });
+    const here = { line: 1, endLine: 2, current: ['let n = 1;', 'n++;'] };
+
+    // Lines that changed since the diff was read, or a comment with no suggestion, are refused.
+    expect(() => env.core.comments.apply(s.id, c.id, { ...here, current: ['let n = 0;', 'n++;'] })).toThrow(/have changed since/);
+    const plain = env.core.comments.add(s.id, { ...at, body: 'Why?' });
+    expect(() => env.core.comments.apply(s.id, plain.id, here)).toThrow(/no suggestion/);
+    expect(() => env.core.comments.apply(s.id, c.id, { line: 1, endLine: 2 })).toThrow(/needs the lines/);
+    // Lines that match the file but not the text the suggestion was written on (Kode edited them).
+    writeFileSync(file, 'let n = 1;\nn += 1;\nexport { n };\n');
+    expect(() => env.core.comments.apply(s.id, c.id, { ...here, current: ['let n = 1;', 'n += 1;'] })).toThrow(/since the comment was written/);
+    writeFileSync(file, 'let n = 1;\nn++;\nexport { n };\n');
+    // A removed line takes no suggestion, edited in or written with it.
+    const old = env.core.comments.add(s.id, { ...at, side: 'old', body: 'Why remove this?' });
+    expect(() => env.core.comments.edit(s.id, old.id, '```suggestion\nn++;\n```')).toThrow(/not removed ones/);
+    env.core.comments.remove(s.id, old.id);
+
+    // Mid-turn: refused, so it never writes under Kode's edit.
+    writeFileSync(join(env.fakeDir, 'turn-ms'), '1500');
+    await env.core.sessions.submit(s.id, 'a long turn');
+    await waitFor(get, (x) => x.status === 'working', 10000, 'long turn started');
+    expect(() => env.core.comments.apply(s.id, c.id, here)).toThrow(/Kode is working/);
+    await waitFor(get, (x) => x.status === 'idle', 10000, 'long turn');
+    writeFileSync(join(env.fakeDir, 'turn-ms'), '200');
+    expect(readFileSync(file, 'utf8')).toBe('let n = 1;\nn++;\nexport { n };\n');
+
+    env.core.comments.apply(s.id, c.id, here);
+    expect(readFileSync(file, 'utf8')).toBe('const n = 2;\nexport { n };\n');
+    expect(env.core.comments.list(s.id).map((x) => x.id)).toEqual([plain.id]);
+    expect(() => env.core.comments.apply(s.id, c.id, here)).toThrow(/no longer exists/);
   });
 });
 

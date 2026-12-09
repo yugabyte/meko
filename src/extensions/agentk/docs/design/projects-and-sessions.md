@@ -8,9 +8,10 @@ The project only points at the repo. It changes two things there, and two more f
 an existing branch (below). A repo with no commits and
 no files gets an empty first commit on `HEAD`'s branch when its project opens or a session starts
 in it (see [Open project](open-project-and-new-session.md#open-project)), since a worktree needs a commit to branch from. And when a
-session starts, it fast-forwards the local base branch to `origin`. That's a `merge --ff-only`
+session starts, it fast-forwards the local base branch to `origin`, or in a fork to `upstream`
+when `upstream/<base>` is strictly ahead of `origin/<base>` (both are fetched first). That's a `merge --ff-only`
 with autostash off when your main checkout has the branch checked out (git refuses if it would
-overwrite local edits), or a non-forced local fetch (`git fetch . origin/<base>:<base>`) when no
+overwrite local edits), or a non-forced local fetch (`git fetch . <remote>/<base>:<base>`) when no
 worktree has it checked out (git refuses anything but a fast-forward, and a branch being rebased
 or bisected). A base checked out in another session's worktree is left alone. Read-only git
 commands run with `GIT_OPTIONAL_LOCKS=0`, so they never take a lock Claude's own git commands need. A session
@@ -88,7 +89,7 @@ idle_stop_hours = 24      # a session's agent idle this long is stopped, and res
 # resolve_conflicts = false  # don't have Kode resolve a PR's merge conflicts with its base (Settings → General); on by default
 
 [code_review]                # the code review before a PR opens (docs/design/code-review.md), also in Settings › Code review
-# strategy = "off"           # off, sirius-1.0, or sagittarius-3.0 (the default); a project's and a session's own go over it
+# strategy = "off"           # off, sirius-1.0, sagittarius-3.0 (the default), or sagittarius-3.0-xhigh (its large passes at xhigh effort: costs about twice as much, finds more); a project's and a session's own go over it
 # depth = 3                  # times a review runs before Kode gets the findings to fix (1 to 5; 1 by default); more than one is a deep review: each sweep looks past what the earlier ones found, up to this count, and from the second on, one that finds nothing new ends it; costs more tokens
 # rounds = 1                 # times the code review runs again after Kode fixes the last review's findings (0 to 5; 0 by default); a review that finds nothing ends it early
 # check = false              # each round's findings wait for you to add notes or dismiss some before Kode gets them (true by default); Run to merge never waits
@@ -123,7 +124,7 @@ idle_stop_hours = 24      # a session's agent idle this long is stopped, and res
 
 | Action | What the server does |
 |---|---|
-| New session | `git fetch origin <base>`, fast-forward the local `<base>` to `origin/<base>` if safe, then in the repo's most recently idled worktree `git checkout --no-track -b <prefix><slug> <base>` (`<prefix>` is the project's branch prefix, `ak_<login>/` by default; or `origin/<base>` if the fast-forward was skipped), or with none `git worktree add … -b <prefix><slug> <base>`, then a `spawn` of pane `ak-<proj>--<slug>` in the session host, in the worktree, running `claude --session-id <uuid> --settings <hooks> -n "<name>" [--plugin-dir <Kode's mod> --plugin-dir <its view mod>] [-- prompt]` (on Kiro, `kiro-cli chat --agent agentk [prompt]`) through your login shell, with the session's variables (Meko, hook token) set after your profile runs so it can't override them. |
+| New session | `git fetch origin <base>` (and `git fetch upstream <base>` in a fork), fast-forward the local `<base>` to `origin/<base>` (or `upstream/<base>` when that's strictly ahead) if safe, then in the repo's most recently idled worktree `git checkout --no-track -b <prefix><slug> <base>` (`<prefix>` is the project's branch prefix, `ak_<login>/` by default; or `origin/<base>`, or `upstream/<base>`, if the fast-forward was skipped), or with none `git worktree add … -b <prefix><slug> <base>`, then a `spawn` of pane `ak-<proj>--<slug>` in the session host, in the worktree, running `claude --session-id <uuid> --settings <hooks> -n "<name>" [--plugin-dir <Kode's mod> --plugin-dir <its view mod>] [-- prompt]` (on Kiro, `kiro-cli chat --agent agentk [prompt]`) through your login shell, with the session's variables (Meko, hook token) set after your profile runs so it can't override them. |
 | Open tab | Attaches to the pane in the session host, one attach per viewer. The pane takes the size of the viewer that attached or was used last (see *Sizing* in [Architecture](architecture.md)). A phone lets go of its terminals after its page has been hidden for 30 seconds, and of a session's terminal 5 seconds after you switch away from it, so it holds no connections it doesn't show, and reconnects when it is shown again. The 30 seconds are measured by the clock: a phone that suspended the page (so its timers didn't run) lets go of the terminals when the page is shown again, then reconnects the ones on screen. The browser opens the socket at its terminal size (`?cols=&rows=`). A dropped connection reconnects with backoff (reset once a connection has stayed up 5 seconds); a close for a lost login (4401) goes to the login screen, a missing or archived session stops with a **Try again** button, and an attach that couldn't start retries with backoff. |
 | Close tab | Ends that attach only. The session host and Claude keep running. |
 | Claude exits | The pane dies and the status becomes *exited*. **Resume** relaunches `claude --resume <uuid>` in the same worktree (a Kiro session: `kiro-cli chat --agent agentk --resume-id <Kiro's id>`, see [Agents](harnesses.md)). It sends no prompt, except a PR prompt the last Claude exited before taking ([Kode's mod](mod.md)). |

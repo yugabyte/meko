@@ -7,10 +7,11 @@ import type { ClaudeCode } from '../claudecode.js';
 import type { Config } from '../config.js';
 import type { HookPayload } from '../hooks.js';
 import { errMsg, type Logger } from '../log.js';
+import { mekoReviewPluginDir } from '../mekoskill.js';
 import { claudePath, type Paths } from '../paths.js';
 import { toolsMcpConfigPath, toolsPluginDir } from '../tools.js';
 import type { SessionRow } from '../store.js';
-import { SETUP_PROMPT_RE, TRUST_PROMPT_RE, skipClaudeSetup, trustFolder } from '../trust.js';
+import { SETUP_PROMPT_RE, TRUST_PROMPT_RE, skipClaudeSetup, trustFolder, untrustFolders } from '../trust.js';
 import { ingestSessionUsage, sessionTranscript } from '../usage.js';
 import type { CliStatus, Harness } from './types.js';
 
@@ -55,7 +56,7 @@ export function claudeHarness(deps: { claudeCode: ClaudeCode; log: Logger }): Ha
       // wait for it, and New session and the banners know whether it's there.
       await deps.claudeCode.version();
     },
-    async beforeLaunch({ row, repo, log }) {
+    async beforeLaunch({ row, repo, addDirs, log }) {
       await skipClaudeSetup(log);
       // Claude Code keys folder trust by the git root, which for a worktree is the main repo, and
       // only the repo's own entry counts: a trusted home or repos folder doesn't.
@@ -64,8 +65,13 @@ export function claudeHarness(deps: { claudeCode: ClaudeCode; log: Logger }): Ha
       // file names the stored spelling), so Claude asks about the worktree itself: trust exactly it.
       const cwd = claudePath(row.worktree_path);
       if (cwd !== row.worktree_path) await trustFolder(cwd, log);
+      // Newer versions ask about each --add-dir folder too ("Adding a new directory"). Which config
+      // key that dialog reads is unmeasured: this writes the folder-trust one, in the spelling the
+      // launcher passes. If it isn't that key, TRUST_PROMPT_RE still shows the session as waiting on you.
+      for (const d of addDirs) await trustFolder(claudePath(d), log);
     },
     trustFolder,
+    untrustFolders: (dirs, log) => untrustFolders([...new Set(dirs.flatMap((d) => [d, claudePath(d)]))], log),
     trustPrompt: TRUST_PROMPT_RE,
     setupPrompt: SETUP_PROMPT_RE,
     async modDir(paths, cfg) {
@@ -77,7 +83,12 @@ export function claudeHarness(deps: { claudeCode: ClaudeCode; log: Logger }): Ha
       sessionId: l.row.id, worktree: l.row.worktree_path, claudeCommand: cfg.claude.command, claudeSessionId: l.row.claude_session_id,
       resume: l.resume, name: l.row.name, model: l.model, planMode: l.planMode, addDirs: l.addDirs,
       // The view mod with the mod: it draws the prompts the mod submits.
-      pluginDirs: [...(l.modDir ? [l.modDir, ...(viewReady(paths) ? [viewDirPath(paths)] : [])] : []), ...(l.tools ? [toolsPluginDir(paths)] : [])],
+      // A review's subagents preload the Meko plugin's skill: from the user's own install when the session
+      // loads it, else from Kode's hook-less copy of the skill (mekoReviewPluginDir).
+      pluginDirs: [
+        ...(l.modDir ? [l.modDir, ...(viewReady(paths) ? [viewDirPath(paths)] : [])] : []), ...(l.tools ? [toolsPluginDir(paths)] : []),
+        ...(l.review ? [mekoReviewPluginDir(paths, cfg.meko.captureTranscripts)].filter((d): d is string => !!d) : []),
+      ],
       mcpConfigs: l.tools ? [toolsMcpConfigPath(paths)] : [],
       appendSystemPrompt: l.systemPrompt, prompt: l.prompt, unsetEnv: l.unsetEnv, userSettingsOnly: l.untrusted,
       agents: l.review?.agents, disallowedTools: l.review ? REVIEW_DISALLOWED_TOOLS : undefined,

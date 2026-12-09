@@ -13,10 +13,18 @@ import type { FindingOutcome, ReviewStrategyId, ScoreVerdict, Severity } from '.
  */
 export type Tier = 'large' | 'mid' | 'small';
 
+/**
+ * The reasoning effort a pass runs at, over the agent's own: Claude Code's levels. A harness that
+ * can't set one for a step (OpenCode, Kiro) runs the pass at its own effort.
+ */
+export type Effort = 'xhigh';
+
 /** One reviewer with one job (the cloud's `Pass`). */
 export interface Pass {
   name: string;
   tier: Tier;
+  /** The effort it runs at (Sagittarius 3.0 xHigh's large passes); left out, the agent's own. */
+  effort?: Effort;
   /** What the pass owns, word for word from the cloud. */
   mandate: string;
   /**
@@ -198,4 +206,11 @@ export interface ReviewContext {
   worktree: string;
   /** The review's run folder (absolute): prompts, patches, issues. Kode's spelling, as `worktree`. */
   runDir: string;
+  /**
+   * The conversation_id the passes send on their Meko calls when there are datapacks: Meko Cloud
+   * requires one, a UUID, and a pass left to make one up sends one it refuses. A task's review sends
+   * the same one every round (`reviewConversation`), `meko kode review` a new one per run; none when
+   * Kiro's review session already gives its own.
+   */
+  mekoConversation?: string;
 }

@@ -196,7 +196,7 @@ func Serve(ctx context.Context, o ServeOptions) (err error) {
 
 	// The one port, for agents, the CLI and browsers: taken now, so one another program holds stops
 	// serve before anything starts. The extensions hand over once it serves (web.Run).
-	web := newWebListener(l, st, log, cfg.Server.Port)
+	web := newWebListener(l, st, log, cfg.Server.Port, cfg.Web.SignIn)
 	if err = web.Bind(cfg); err != nil {
 		return err
 	}
@@ -373,6 +373,13 @@ func Serve(ctx context.Context, o ServeOptions) (err error) {
 	cloud = &cloudlink.Service{Store: cloudSt, Check: cloudlink.CheckMCP, CheckAPI: cloudlink.CheckAPI,
 		List: cloudlink.ListDatapacks,
 		Changed: func(ctx context.Context) {
+			// The link says who the owner is: a new one ends every browser's session.
+			if err := st.DeleteAllSessions(context.WithoutCancel(ctx)); err != nil {
+				log.Error("ending the browsers' sessions after a Meko Cloud link change", "error", err)
+			}
+			// And their open extension WebSockets (Kode's terminals), which the proxies hijacked, so
+			// deleting the rows doesn't reach them. This computer's own, opened without a session, stay.
+			web.closeSessionWebSockets()
 			go cloud.CloudTools(context.WithoutCancel(ctx))
 			web.notify(ctx, "cloud")
 		},
@@ -397,6 +404,7 @@ func Serve(ctx context.Context, o ServeOptions) (err error) {
 			UsageStats: usage.State, Storage: svc.Storage, MCP: mcpHandler, REST: registerREST, Upload: upload,
 			Download: download, UI: ui, Cloud: cloud, Agents: agentsMgr, WebStatus: web.Status, ReloadWeb: web.Reload,
 			Web: &server.Web{Access: wcfg.Web.Access, Off: !wcfg.Web.Enabled, Extensions: web.Proxies,
+				SignIn: web.signIn == config.SignInCloud, Address: webURL(wcfg.Web, cfg.Server.Port), Sessions: st,
 				Installed: web.Installed, Run: web.RunExtension, ExtensionUpdates: web.ExtensionUpdates,
 				CheckExtensions: web.CheckExtensions, SetAutoUpdate: web.SetAutoUpdate, Jobs: web.jobs, Updates: updates}}
 	}

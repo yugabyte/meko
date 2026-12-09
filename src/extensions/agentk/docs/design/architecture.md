@@ -92,7 +92,9 @@ either (a path counts only whole, so a short local spelling such as `/data` does
 `src/database.ts`), and a session's transcript is looked up under both (a session started before
 keeps its transcript: a resume from the local spelling finds it). Started by the local spelling,
 a worktree isn't tied back to its repo for folder trust (its `.git` file names the stored
-spelling), so Kode also trusts that exact folder in `~/.claude.json` before launching.
+spelling), so Kode also trusts that exact folder in `~/.claude.json` before launching, and the
+`--add-dir` folders in the spelling Claude is given them in (newer versions ask about each one;
+whether that key stops their dialog is unmeasured).
 The project's main checkout keeps its path, and paths on other hosts stay under `/net`.
 
 **Sizing.** A pane has one size: the active viewer's. A viewer is active when it has just
@@ -104,7 +106,24 @@ server sends the output it's holding before passing that answer on. The host's o
 screen and the browser's terminal each apply a size behind the output written to them before it,
 since both parse what they're given later: Claude Code's main-screen
 output moves the cursor by rows at the pty's width, and drawn at another width it leaves repeated
-or broken lines in the scrollback for good. Any input counts as use, mouse and focus reports included, since programs turn them on: Claude Code
+or broken lines in the scrollback for good. A pane starts at the size the screen that had its
+session last asked for (`TermSizes` in `src/server/terminal.ts`, kept in memory). Without one, a
+new pane starts at the latest size any screen asked for, a screen waiting for a session held
+elsewhere included. That is usually the browser that started the session, but it can be another
+device that opened or resized a terminal since. Only before any screen asked does a new pane
+start at the host's 200×50. A relaunched pane keeps its last size. That way, the browser that
+attaches next doesn't narrow the pane once Claude has drawn. On a narrower terminal, xterm
+reflows the wider rows into more rows, pushing the screen's top rows into the scrollback, and
+Claude's redraw after a resize then reprints the last screenful, those rows included, so they
+show twice (the logo at the top of a new session, two or three times). For the same reason a
+browser terminal measures itself only once it draws the way it will stay (`attach()` in
+`src/web/terminals.ts`): on a touch screen, xterm's WebGL renderer rounds a cell's width down to
+whole device pixels and the DOM renderer doesn't, so on a 3× phone one box holds 60 columns with
+WebGL and 57 without. So the WebGL chunk is fetched as the page loads and switched on before the
+terminal connects or asks for its session. A terminal attached as the page starts also waits for
+the terminal font (its glyphs are a different width from the fallback's) and the WebGL chunk: one
+wait for the page, 1.5 s at most (`startReady()`), after which every terminal connects with what
+it has, and a chunk that arrives later still switches it to WebGL. Any input counts as use, mouse and focus reports included, since programs turn them on: Claude Code
 focus reports, and a full-screen program such as OpenCode mouse reports too.
 
 **One screen per session.** Two browsers taking a session's size from each other made the pane
