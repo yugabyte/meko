@@ -7,11 +7,20 @@ import (
 	"strings"
 )
 
-// JSON's limits: a file larger than maxJSONBytes, or nested deeper than maxJSONDepth, is chunked as
-// text, as before, since its decoded tree would cost several times its size.
+// JSON's limits. A file larger than maxJSONBytes, nested deeper than maxJSONDepth, or with more
+// values than one per bytesPerValue bytes of it (plus minValues) is chunked as text. A decoded
+// value costs about 100 bytes, so without the value budget tiny values ("[{},{},...]") would cost
+// about 35 times the file. With it, chunking 16 MiB of JSON measured a peak heap of 170 MiB (10.7
+// times) for records right at the budget, and for an array of articles; as text, 100 MiB.
 const (
-	maxJSONBytes = 16 << 20
-	maxJSONDepth = 64
+	maxJSONBytes  = 16 << 20
+	maxJSONDepth  = 64
+	bytesPerValue = 32
+	minValues     = 1024
+	// smallRecord is the mean length, in characters, under which a file's records are packed into
+	// shared chunks instead of a section each, so a file of tiny records ({"id": 1, "tag": "a"})
+	// doesn't become a prefixed chunk per record, many times the file's size.
+	smallRecord = 2 * minBody
 	// shortValue is the longest string, in characters, that's a fact about a record (its source, its
 	// date) rather than its text.
 	shortValue = 100
@@ -32,8 +41,10 @@ type jsonValue struct {
 // says which record it's from. Records are the top-level object, the objects of a top-level array,
 // or the objects of a top-level object's one array of objects ({"articles": [...]}). A record's
 // title field names it; its short fields (source, date) are its section's meta line, and its long
-// strings are its text, their escapes decoded so a "\n" is a line break. ok is false for text that
-// isn't JSON, isn't objects, or passes the size or depth limit.
+// strings are its text, their escapes decoded and their line ends made "\n", so a line break is a
+// line break. Records shorter than smallRecord on average are packed instead: one section of
+// all of them, each written out whole, so chunks hold several. ok is false for text that isn't
+// JSON, isn't objects, or passes the limits.
 func jsonSections(text string) (title string, sections []section, ok bool) {
 	if len(text) > maxJSONBytes {
 		return "", nil, false
@@ -76,6 +87,20 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 			sections = append(sections, section{text: s})
 		}
 	}
+	if !single && packed(records) {
+		blocks := make([]string, 0, len(records))
+		for _, r := range records {
+			var w textWriter
+			for i, k := range r.keys {
+				w.value(k, r.values[i], true)
+			}
+			if b := w.String(); b != "" {
+				blocks = append(blocks, b)
+			}
+		}
+		_, meta, _ := record(&jsonValue{kind: 'o'}, shared)
+		return title, append(sections, section{meta: meta, text: strings.Join(blocks, "\n\n")}), true
+	}
 	for _, r := range records {
 		name, meta, body := record(r, shared)
 		if single {
@@ -92,6 +117,15 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 	return title, sections, true
 }
 
+// packed says whether records are short enough on average to share chunks (smallRecord).
+func packed(records []*jsonValue) bool {
+	total := 0
+	for _, r := range records {
+		total += textSize(r)
+	}
+	return total < smallRecord*len(records)
+}
+
 // sameSlice says whether a and b are the same slice.
 func sameSlice(a, b []*jsonValue) bool { return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0] }
 
@@ -99,7 +133,8 @@ func sameSlice(a, b []*jsonValue) bool { return len(a) == len(b) && len(a) > 0 &
 func parseJSON(text string) (*jsonValue, error) {
 	d := json.NewDecoder(strings.NewReader(text))
 	d.UseNumber()
-	v, err := readJSON(d, 0)
+	budget := len(text)/bytesPerValue + minValues
+	v, err := readJSON(d, 0, &budget)
 	if err != nil {
 		return nil, err
 	}
@@ -109,11 +144,18 @@ func parseJSON(text string) (*jsonValue, error) {
 	return v, nil
 }
 
-var errJSONDepth = errors.New("JSON nested too deep")
+var (
+	errJSONDepth  = errors.New("JSON nested too deep")
+	errJSONValues = errors.New("JSON has too many values for its size")
+)
 
-func readJSON(d *json.Decoder, depth int) (*jsonValue, error) {
+// readJSON reads a value, counting it and every value inside it against budget.
+func readJSON(d *json.Decoder, depth int, budget *int) (*jsonValue, error) {
 	if depth > maxJSONDepth {
 		return nil, errJSONDepth
+	}
+	if *budget--; *budget < 0 {
+		return nil, errJSONValues
 	}
 	t, err := d.Token()
 	if err != nil {
@@ -134,7 +176,7 @@ func readJSON(d *json.Decoder, depth int) (*jsonValue, error) {
 				key, _ := k.(string)
 				v.keys = append(v.keys, key)
 			}
-			e, err := readJSON(d, depth+1)
+			e, err := readJSON(d, depth+1, budget)
 			if err != nil {
 				return nil, err
 			}
@@ -144,8 +186,8 @@ func readJSON(d *json.Decoder, depth int) (*jsonValue, error) {
 			return nil, err
 		}
 		return v, nil
-	case string:
-		return &jsonValue{kind: 's', s: t}, nil
+	case string: // extract made the file's line ends "\n"; escaped ones ("\r\n", "\r") are made so here
+		return &jsonValue{kind: 's', s: lineEnds(t)}, nil
 	case json.Number:
 		return &jsonValue{kind: 'n', s: t.String()}, nil
 	case bool:
@@ -156,6 +198,14 @@ func readJSON(d *json.Decoder, depth int) (*jsonValue, error) {
 	default:
 		return &jsonValue{kind: 'z'}, nil
 	}
+}
+
+// lineEnds makes "\r\n" and a lone "\r" in s "\n".
+func lineEnds(s string) string {
+	if !strings.Contains(s, "\r") {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
 // objects says whether an array holds objects only, at least one.

@@ -82,6 +82,10 @@ func TestPerDocument(t *testing.T) {
 	if got := ids(perDocument(rs("a", "a", "b"), 1)); got != "a0 b2" {
 		t.Errorf("1 per document: %s", got)
 	}
+	// Promoted memories from no conversation have no document id: each is its own.
+	if got := ids(perDocument(rs("", "", "a", "", "a"), 1)); got != "0 1 a2 3" {
+		t.Errorf("no document id: %s", got)
+	}
 }
 
 // upload uploads a file through an upload link, as the REST sink does.

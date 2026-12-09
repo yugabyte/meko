@@ -73,6 +73,15 @@ func Chunks(ctx context.Context, filename string, data []byte) (chunks []string,
 	return chunks, nil
 }
 
+// total is how many bytes of text chunks hold.
+func total(chunks []string) int {
+	n := 0
+	for _, c := range chunks {
+		n += len(c)
+	}
+	return n
+}
+
 // capChunks keeps the chunks while their text adds up to at most limit bytes.
 func capChunks(chunks []string, limit int) []string {
 	total := 0
@@ -115,10 +124,14 @@ func extract(ctx context.Context, filename string, data []byte) ([]string, error
 		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
 	case ".json":
 		title, sections, ok := jsonSections(text)
-		if !ok { // not JSON objects: chunked as text is, as Meko Cloud chunks JSON
-			return splitText(text, ChunkSize, ChunkOverlap), nil
+		if !ok { // not JSON objects, or past jsonSections' limits: chunked as plain text is
+			return titledChunks(stem(filename), text), nil
 		}
-		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
+		chunks := sectionChunks(cmp.Or(title, stem(filename)), sections)
+		if total(chunks) > textCap(len(data)) { // its records' prefixes outweigh it: keep all its text
+			return titledChunks(stem(filename), text), nil
+		}
+		return chunks, nil
 	case ".xml":
 		return titledChunks(stem(filename), text), nil
 	}

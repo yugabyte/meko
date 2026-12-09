@@ -379,10 +379,10 @@ func TestChunksByType(t *testing.T) {
 	}
 
 	// Text, XML and JSON get a title on every chunk; text loses its BOM and CRs, and JSON that isn't
-	// objects is chunked as it is.
+	// objects is chunked as text is.
 	for name, c := range map[string]struct{ data, want string }{
 		"a.json": {`{"k": "v"}`, "Document: a\n\nk: v"},
-		"b.json": {`[1, 2]`, `[1, 2]`},
+		"b.json": {`[1, 2]`, "Document: b\n\n[1, 2]"},
 		"a.xml":  {"<a>b</a>", "Document: a\n\n<a>b</a>"},
 		"a.txt":  {"\ufeffhi\r\nthere", "Document: hi\n\nhi\nthere"},
 	} {

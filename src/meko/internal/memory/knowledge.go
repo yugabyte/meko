@@ -884,7 +884,8 @@ func fuse(semantic, keyword []store.KBHit) []KBResult {
 }
 
 // perDocument keeps, in order, at most n results of each document (a promoted memory's is its
-// conversation); n of 0 or less keeps them all.
+// conversation); n of 0 or less keeps them all. A result with no document id (a promoted memory
+// from no conversation) is its own, so unrelated memories aren't limited together.
 func perDocument(rs []KBResult, n int) []KBResult {
 	if n <= 0 {
 		return rs
@@ -892,6 +893,10 @@ func perDocument(rs []KBResult, n int) []KBResult {
 	seen := map[string]int{}
 	out := rs[:0]
 	for _, r := range rs {
+		if r.DocumentID == "" {
+			out = append(out, r)
+			continue
+		}
 		if seen[r.DocumentID]++; seen[r.DocumentID] <= n {
 			out = append(out, r)
 		}

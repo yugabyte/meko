@@ -101,7 +101,7 @@ func TestJSONArticle(t *testing.T) {
 }
 
 func TestJSONRecords(t *testing.T) {
-	story := words(25, "story") // too long for the meta line: the record's text
+	story := words(90, "story") // too long for the meta line, and long enough for a section of its own
 	arr := fmt.Sprintf(`[{"title": "One", "source": "A", "text": %q},
 {"title": "Two", "text": %q}, {"text": %q, "tags": ["x", "y"]}, {"title": "Three", "source": "B"}]`,
 		story, story, story)
@@ -116,13 +116,13 @@ func TestJSONRecords(t *testing.T) {
 		t.Errorf("records:\n%q\nwant\n%q", got, want)
 	}
 
-	wrapped := `{"name": "Feed", "source": "Wire", "meta": {"page": 2}, "articles": [
-{"headline": "Up", "body": "markets rose today"}, {"headline": "Down", "body": "markets fell today"}]}`
+	wrapped := fmt.Sprintf(`{"name": "Feed", "source": "Wire", "meta": {"page": 2}, "articles": [
+{"headline": "Up", "body": %q}, {"headline": "Down", "body": %q}]}`, story, story)
 	got = chunksOf(t, "feed.json", wrapped)
 	want = []string{
 		"Document: Feed\n\nmeta.page: 2",
-		"Document: Feed\nSection: Up\nsource: Wire\n\nheadline: Up\nbody: markets rose today",
-		"Document: Feed\nSection: Down\nsource: Wire\n\nheadline: Down\nbody: markets fell today",
+		"Document: Feed\nSection: Up\nsource: Wire\n\n" + story,
+		"Document: Feed\nSection: Down\nsource: Wire\n\n" + story,
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("wrapped records:\n%q\nwant\n%q", got, want)
@@ -135,6 +135,59 @@ func TestJSONRecords(t *testing.T) {
 	got = chunksOf(t, "n.json", nested)
 	if len(got) != 1 || got[0] != "Document: T\n\nz.b: 1\n\nz.a.note:\n"+long+"\n\nauthors.name: Ada" {
 		t.Errorf("nested: %q", got)
+	}
+}
+
+// Small records share chunks: written out whole, a blank line apart, under one prefix with the
+// wrapper's facts, so the file's chunks hold about its own size, not a chunk per record.
+func TestJSONSmallRecordsPacked(t *testing.T) {
+	const tag = "a short label for the record, of the kind a feed gives every item it lists"
+	var b strings.Builder
+	b.WriteString(`{"source": "Example Wire", "status": "ok", "results": [`)
+	for i := 0; i < 5000; i++ {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"id": %d, "tag": "%s"}`, i, tag)
+	}
+	b.WriteString("]}")
+	data := b.String()
+	got := chunksOf(t, "results.json", data)
+	checkPrefix(t, "packed", got, "Document: results\nsource: Example Wire; status: ok\n\n")
+	if !strings.Contains(got[0], "id: 0\ntag: "+tag+"\n\nid: 1\ntag: "+tag) {
+		t.Errorf("records aren't packed: %.120q", got[0])
+	}
+	if n := total(got); n > 2*len(data) || len(got) > len(data)/ChunkSize*2 {
+		t.Errorf("%d chunks, %d bytes, from a %d-byte file", len(got), n, len(data))
+	}
+	if last := got[len(got)-1]; !strings.Contains(last, "id: 4999") {
+		t.Errorf("the last record is missing: %.120q", last)
+	}
+
+	// Records so small they'd pass the value budget are chunked as the file's text, titled.
+	tiny := "[" + strings.Repeat(`{"id": 1, "tag": "a"},`, 5000) + `{"id": 1, "tag": "a"}]`
+	got = chunksOf(t, "tiny.json", tiny)
+	checkPrefix(t, "tiny records", got, "Document: tiny\n\n")
+	if !strings.HasPrefix(got[0], "Document: tiny\n\n[{\"id\": 1") {
+		t.Errorf("tiny records aren't the file's text: %.80q", got[0])
+	}
+}
+
+// A JSON string's escaped line ends ("\r\n", "\r") are line breaks, so its paragraphs are cut at.
+func TestJSONEscapedLineEnds(t *testing.T) {
+	para := words(120, "alpha")
+	for name, sep := range map[string]string{"crlf": `\r\n\r\n`, "cr": `\r\r`} {
+		data := `{"title": "T", "body": "` + para + sep + para + sep + para + `", "note": "a\rb"}`
+		got := chunksOf(t, "x.json", data)
+		if joined := strings.Join(got, "\n"); strings.Contains(joined, "\r") {
+			t.Errorf("%s: a CR is left: %.120q", name, joined)
+		}
+		for _, c := range got {
+			body := c[strings.Index(c, "\n\n")+2:]
+			if !strings.HasPrefix(body, "alpha") && !strings.HasPrefix(body, "note") {
+				t.Errorf("%s: a chunk starts mid-paragraph: %.80q", name, body)
+			}
+		}
 	}
 }
 
@@ -152,10 +205,15 @@ func TestJSONFallsBack(t *testing.T) {
 		"empty array":  `[]`,
 	} {
 		got := chunksOf(t, "f.json", data)
-		want := splitText(strings.TrimSpace(data), ChunkSize, ChunkOverlap)
+		want := titledChunks("f", data)
 		if strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("%s: %q, want the raw chunks %q", name, got, want)
 		}
+	}
+	// Too many values for the file's size: chunked as text, without building the tree.
+	tiny := "[" + strings.Repeat("{},", 100_000) + "{}]"
+	if _, _, ok := jsonSections(tiny); ok {
+		t.Error("a file of tiny values was parsed past the value budget")
 	}
 	if _, _, ok := jsonSections(`{"title": "` + strings.Repeat("a", maxJSONBytes) + `"}`); ok {
 		t.Error("a JSON file over the size limit was parsed")
