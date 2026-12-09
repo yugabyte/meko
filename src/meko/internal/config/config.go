@@ -144,6 +144,9 @@ type KnowledgeBase struct {
 	// alone may be from the query for context_search to keep it; a reranked keyword or hybrid match
 	// is kept past it. 0 means the default, tuned for the embedding model (internal/memory).
 	MaxDistance float64 `toml:"max_distance"`
+	// MaxChunksPerDocument is the most chunks of one document a knowledge-base search ranks, so
+	// chunks that share a title can't crowd out other documents. 0, the default, is no limit.
+	MaxChunksPerDocument int `toml:"max_chunks_per_document"`
 }
 
 // Update is the [update] table: how a release install updates itself.
@@ -510,6 +513,9 @@ func (c Config) validate() error {
 	}
 	if d := c.KnowledgeBase.MaxDistance; d < 0 || d > 2 {
 		return fmt.Errorf("knowledge_base.max_distance %g is out of range: use 0 to 2", d)
+	}
+	if n := c.KnowledgeBase.MaxChunksPerDocument; n < 0 {
+		return fmt.Errorf("knowledge_base.max_chunks_per_document %d is out of range: use 0 (no limit) or more", n)
 	}
 	if u := c.CallHome.URL; u != "" {
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {

@@ -126,6 +126,28 @@ func TestContextEngineSettings(t *testing.T) {
 	}
 }
 
+func TestMaxChunksPerDocument(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		file string
+		want int
+		ok   bool
+	}{
+		{"", 0, true},
+		{"[knowledge_base]\nmax_chunks_per_document = 2\n", 2, true},
+		{"[knowledge_base]\nmax_chunks_per_document = -1\n", 0, false},
+	} {
+		path := filepath.Join(dir, "config.toml")
+		if err := os.WriteFile(path, []byte(c.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path, func(string) string { return "" }, Overrides{})
+		if c.ok != (err == nil) || c.ok && got.KnowledgeBase.MaxChunksPerDocument != c.want {
+			t.Errorf("%q: %v %v", c.file, got.KnowledgeBase, err)
+		}
+	}
+}
+
 func TestConversationSearchDistance(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct {

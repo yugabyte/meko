@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"path/filepath"
@@ -86,11 +87,11 @@ func capChunks(chunks []string, limit int) []string {
 func extract(ctx context.Context, filename string, data []byte) ([]string, error) {
 	ext := Ext(filename)
 	if ext == ".pdf" {
-		text, err := pdfText(ctx, data, textCap(len(data)))
+		text, title, err := pdfDocument(ctx, data, textCap(len(data)))
 		if err != nil {
 			return nil, err
 		}
-		return splitText(text, ChunkSize, ChunkOverlap), nil
+		return titledChunks(cmp.Or(title, stem(filename)), text), nil
 	}
 	if !utf8.Valid(data) {
 		return nil, invalid("%s isn't UTF-8 text", filepath.Base(filename))
@@ -99,28 +100,50 @@ func extract(ctx context.Context, filename string, data []byte) ([]string, error
 	text := strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(string(data), bom), "\r\n", "\n"), "\r", "\n")
 	switch ext {
 	case ".csv":
-		return packLines(text), nil
+		return titledLines(stem(filename), text), nil
 	case ".md":
 		title, sections, err := markdownSections(ctx, text)
 		if err != nil {
 			return nil, err
 		}
-		if title == "" {
-			title = strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
-		}
-		return sectionChunks(title, sections), nil
+		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
 	case ".html", ".htm":
 		title, sections, err := htmlSections(text)
 		if err != nil {
 			return nil, err
 		}
-		if title == "" {
-			title = strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
+	case ".json":
+		title, sections, ok := jsonSections(text)
+		if !ok { // not JSON objects: chunked as text is, as Meko Cloud chunks JSON
+			return splitText(text, ChunkSize, ChunkOverlap), nil
 		}
-		return sectionChunks(title, sections), nil
+		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
+	case ".xml":
+		return titledChunks(stem(filename), text), nil
 	}
-	// Plain text, JSON and XML are chunked as they are, as Meko Cloud chunks them.
-	return splitText(text, ChunkSize, ChunkOverlap), nil
+	return titledChunks(cmp.Or(textTitle(text), stem(filename)), text), nil
+}
+
+// stem is a file's name without its folder or extension, the title of a document that names none.
+func stem(filename string) string {
+	return strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+}
+
+// textTitle is plain text's first line that isn't blank, trimmed, when it's short enough to be a
+// title (at most maxHeading characters); else "".
+func textTitle(text string) string {
+	for rest := text; rest != ""; {
+		line, after, _ := strings.Cut(rest, "\n")
+		if line = strings.TrimSpace(line); line != "" {
+			if runes(line) > maxHeading {
+				return ""
+			}
+			return line
+		}
+		rest = after
+	}
+	return ""
 }
 
 // cutText is text cut at limit bytes, on a rune boundary.

@@ -22,19 +22,41 @@ import (
 // pages could be read is invalid. The text is cleaned (cleanText) before it's returned. Reading
 // stops early, keeping what it has, once the work a budget allows is spent (see budget).
 func pdfText(ctx context.Context, data []byte, limit int) (string, error) {
+	text, _, err := pdfDocument(ctx, data, limit)
+	return text, err
+}
+
+// pdfDocument is a PDF's text, as pdfText, and its title: its Info dictionary's /Title when that
+// looks like one (pdfInfoTitle), else the largest text on its first page with text (pageTitle),
+// else "".
+func pdfDocument(ctx context.Context, data []byte, limit int) (text, title string, err error) {
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if errors.Is(err, pdf.ErrInvalidPassword) {
-		return "", invalid("the PDF is encrypted")
+		return "", "", invalid("the PDF is encrypted")
 	}
 	if err != nil {
-		return "", invalid("the PDF couldn't be read")
+		return "", "", invalid("the PDF couldn't be read")
 	}
+	title = pdfInfoTitle(r)
+	text, first, err := readPages(ctx, r, len(data), limit)
+	if err != nil {
+		return "", "", err
+	}
+	if title == "" {
+		title = pageTitle(first)
+	}
+	return text, title, nil
+}
+
+// readPages is a PDF's text, at most limit bytes, and the pieces of the first page that has text.
+func readPages(ctx context.Context, r *pdf.Reader, size, limit int) (string, []pdf.Text, error) {
 	var out strings.Builder
+	var first []pdf.Text
 	read, broken := 0, 0
-	b := &budget{ctx: ctx, ops: opsPerByte*len(data) + minOps, text: limit}
+	b := &budget{ctx: ctx, ops: opsPerByte*size + minOps, text: limit}
 	for i := 1; i <= r.NumPage() && b.stopped == nil; i++ {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		p := r.Page(i)
 		if p.V.IsNull() {
@@ -46,28 +68,31 @@ func pdfText(ctx context.Context, data []byte, limit int) (string, error) {
 			continue
 		}
 		read++
+		if first == nil && hasText(texts) {
+			first = texts
+		}
 		if out.Len() > 0 {
 			out.WriteString("\n\n")
 		}
 		writePage(&out, texts)
 		if out.Len() > limit {
-			return cutText(cleanText(out.String()), limit), nil
+			return cutText(cleanText(out.String()), limit), first, nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if out.Len() > limit {
-		return cutText(cleanText(out.String()), limit), nil
+		return cutText(cleanText(out.String()), limit), first, nil
 	}
 	if read == 0 && broken > 0 {
-		return "", invalid("the PDF's pages couldn't be read")
+		return "", nil, invalid("the PDF's pages couldn't be read")
 	}
 	if errors.Is(b.stopped, errTooMuch) && strings.TrimSpace(out.String()) == "" {
 		// Not ErrNoText: the PDF may well have text, past what it was stopped at.
-		return "", invalid("the PDF draws too much to read")
+		return "", nil, invalid("the PDF draws too much to read")
 	}
-	return cleanText(out.String()), nil
+	return cleanText(out.String()), first, nil
 }
 
 // pageText is a page's pieces of text, or false when the library panics on the page.

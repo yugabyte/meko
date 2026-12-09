@@ -197,38 +197,44 @@ func (p *packer) chunk() string {
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
-// packLines packs a CSV's lines into chunks of at most ChunkSize characters overlapping by
-// ChunkOverlap, as Meko Cloud's line splitter does (the header isn't repeated). A line longer than
-// a chunk is split like text.
-func packLines(text string) []string {
-	p := newPacker(text, "\n", ChunkSize, ChunkOverlap)
+// packLines packs a CSV's lines into chunks of at most size characters overlapping by overlap, as
+// Meko Cloud's line splitter does (the header isn't repeated). A line longer than a chunk is split
+// like text.
+func packLines(text string, size, overlap int) []string {
+	p := newPacker(text, "\n", size, overlap)
 	eachPiece(text, "\n", func(start, end int) {
 		line := strings.TrimRight(text[start:end], "\r")
-		if n := runes(line); n <= ChunkSize {
+		if n := runes(line); n <= size {
 			p.add(start, start+len(line), n)
 			return
 		}
 		p.flush()
-		p.out = append(p.out, splitText(line, ChunkSize, ChunkOverlap)...)
+		p.out = append(p.out, splitText(line, size, overlap)...)
 	})
 	p.flush()
 	return p.out
 }
 
 // section is a run of a document's text under one heading path ("" for the text before the first
-// heading).
+// heading). meta, when set, is a line of short facts about it (a JSON record's source and date),
+// repeated in each of its chunks' prefixes.
 type section struct {
 	path []string
+	meta string
 	text string
 }
 
+// maxMeta caps a section's meta line in a chunk's prefix, in characters.
+const maxMeta = 200
+
 // sectionChunks chunks a document's sections, prefixing each chunk with the document's title and
 // its section's heading path, as Meko Cloud's Markdown chunker does: "Document: <title>" and
-// "Section: h1 > h2". The prefix counts toward the chunk's size and is repeated on every chunk of a
+// "Section: h1 > h2", then the section's meta line if it has one. A blank title gives no
+// "Document:" line. The prefix counts toward the chunk's size and is repeated on every chunk of a
 // section that's cut.
 func sectionChunks(title string, sections []section) []string {
 	var out []string
-	title = shorten(title, maxHeading)
+	title = shorten(strings.TrimSpace(title), maxHeading)
 	for _, s := range sections {
 		body := strings.TrimSpace(s.text)
 		if body == "" {
@@ -241,15 +247,47 @@ func sectionChunks(title string, sections []section) []string {
 		if len(s.path) > 0 { // each heading was cut as it was read (headings.enter)
 			prefix += "Section: " + shorten(strings.Join(s.path, " > "), 2*maxHeading) + "\n"
 		}
+		if s.meta != "" {
+			prefix += shorten(s.meta, maxMeta) + "\n"
+		}
 		if prefix != "" {
 			prefix += "\n"
 		}
-		room := max(ChunkSize-runes(prefix), minBody)
-		for _, c := range splitText(body, room, min(ChunkOverlap, room/4)) {
+		size, overlap := room(prefix)
+		for _, c := range splitText(body, size, overlap) {
 			out = append(out, prefix+c)
 		}
 	}
 	return out
+}
+
+// room is the chunk size and overlap a prefix leaves for text: the rest of ChunkSize, but at least
+// minBody, and an overlap of at most a quarter of it.
+func room(prefix string) (size, overlap int) {
+	size = max(ChunkSize-runes(prefix), minBody)
+	return size, min(ChunkOverlap, size/4)
+}
+
+// titledChunks chunks a document with a title and no sections of its own (plain text, XML, a PDF):
+// one section, so every chunk says which document it's from.
+func titledChunks(title, text string) []string {
+	return sectionChunks(title, []section{{text: text}})
+}
+
+// titledLines chunks a CSV's lines (packLines) with "Document: <title>" on every chunk, or with no
+// prefix when the title is blank.
+func titledLines(title, text string) []string {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return packLines(text, ChunkSize, ChunkOverlap)
+	}
+	prefix := "Document: " + shorten(title, maxHeading) + "\n\n"
+	size, overlap := room(prefix)
+	chunks := packLines(text, size, overlap)
+	for i, c := range chunks {
+		chunks[i] = prefix + c
+	}
+	return chunks
 }
 
 // headings tracks the heading path while walking a document's headings.

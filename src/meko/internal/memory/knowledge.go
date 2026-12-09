@@ -781,6 +781,10 @@ type KBResult struct {
 //   - Results stay while each scores at least trimRatio of the one before and of the best, and at
 //     least one stays.
 //
+// With [knowledge_base] max_chunks_per_document set, the fused candidates keep at most that many
+// chunks of each document before the reranker's are chosen, so the places others' would take go to
+// other documents.
+//
 // limit widens the pool but doesn't cap the reply, as in Cloud. If the reranker can't run, the
 // candidates come back in fused order, untrimmed, without a rerank score, as Cloud falls back.
 func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, limit int) ([]KBResult, error) {
@@ -803,7 +807,7 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	if err != nil {
 		return nil, err
 	}
-	cands := fuse(semantic, keyword)
+	cands := perDocument(fuse(semantic, keyword), s.kbPerDocument)
 	if len(cands) == 0 {
 		return []KBResult{}, nil
 	}
@@ -875,6 +879,22 @@ func fuse(semantic, keyword []store.KBHit) []KBResult {
 	out := make([]KBResult, len(order))
 	for i, c := range order {
 		out[i] = c.r
+	}
+	return out
+}
+
+// perDocument keeps, in order, at most n results of each document (a promoted memory's is its
+// conversation); n of 0 or less keeps them all.
+func perDocument(rs []KBResult, n int) []KBResult {
+	if n <= 0 {
+		return rs
+	}
+	seen := map[string]int{}
+	out := rs[:0]
+	for _, r := range rs {
+		if seen[r.DocumentID]++; seen[r.DocumentID] <= n {
+			out = append(out, r)
+		}
 	}
 	return out
 }

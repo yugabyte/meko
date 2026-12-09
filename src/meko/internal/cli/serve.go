@@ -247,7 +247,8 @@ func Serve(ctx context.Context, o ServeOptions) (err error) {
 	var cloud *cloudlink.Service // set below, before anything serves
 	svc := memory.New(st, contextengine.NewClient(l.ContextEngineSock, internalToken), memory.Options{
 		UserID: userID, Log: log, NoContextEngine: noContextEngine, MaxDistance: cfg.ConversationSearch.MaxDistance,
-		KBMaxDistance: cfg.KnowledgeBase.MaxDistance, FilesDir: l.KnowledgeFiles,
+		KBMaxDistance: cfg.KnowledgeBase.MaxDistance, KBMaxChunksPerDocument: cfg.KnowledgeBase.MaxChunksPerDocument,
+		FilesDir:        l.KnowledgeFiles,
 		MaxContentBytes: cfg.Storage.MaxContentBytes(), BaseURL: fmt.Sprintf("http://127.0.0.1:%d", cfg.Server.Port),
 		CloudLinked: func() bool {
 			linked, err := cloud.IsLinked()
