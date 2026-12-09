@@ -36,6 +36,10 @@ const (
 	trimRatio = 0.3
 	// rrfK is reciprocal-rank fusion's constant, which orders the candidates before reranking.
 	rrfK = 60
+	// perDocumentWiden is how many times more candidates each leg takes when a search keeps only so
+	// many chunks per document, so documents past one file's chunks are fetched for the places it
+	// frees.
+	perDocumentWiden = 4
 	// DefaultKBMaxDistance is the farthest (cosine distance) a knowledge-base result found by meaning
 	// alone may be from the query for context_search to keep it (keptKB keeps reranked word matches
 	// past it). Cloud's 0.5 suits its embedding model; with
@@ -781,9 +785,9 @@ type KBResult struct {
 //   - Results stay while each scores at least trimRatio of the one before and of the best, and at
 //     least one stays.
 //
-// With [knowledge_base] max_chunks_per_document set, the fused candidates keep at most that many
-// chunks of each document before the reranker's are chosen, so the places others' would take go to
-// other documents.
+// With [knowledge_base] max_chunks_per_document set, each leg takes perDocumentWiden times as many
+// candidates, and the fused ones keep at most that many chunks of each document before the
+// reranker's are chosen, so the places one document's would take go to others that were fetched.
 //
 // limit widens the pool but doesn't cap the reply, as in Cloud. If the reranker can't run, the
 // candidates come back in fused order, untrimmed, without a rerank score, as Cloud falls back.
@@ -798,7 +802,7 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	if err != nil {
 		return nil, s.contextEngineErr(err)
 	}
-	pool := max(kbPool, limit)
+	pool := candidatePool(limit, s.kbPerDocument)
 	semantic, err := s.st.SearchKBVectors(ctx, datapack, vecs[0], pool)
 	if err != nil {
 		return nil, err
@@ -881,6 +885,16 @@ func fuse(semantic, keyword []store.KBHit) []KBResult {
 		out[i] = c.r
 	}
 	return out
+}
+
+// candidatePool is how many candidates each leg of a search takes: max(kbPool, limit), and
+// perDocumentWiden times that when only perDoc chunks of each document are kept.
+func candidatePool(limit, perDoc int) int {
+	pool := max(kbPool, limit)
+	if perDoc > 0 {
+		pool *= perDocumentWiden
+	}
+	return pool
 }
 
 // perDocument keeps, in order, at most n results of each document (a promoted memory's is its

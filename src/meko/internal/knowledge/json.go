@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,14 +38,16 @@ type jsonValue struct {
 	values []*jsonValue
 }
 
-// jsonSections reads JSON objects as a document: the title and a section per record, so every chunk
-// says which record it's from. Records are the top-level object, the objects of a top-level array,
-// or the objects of a top-level object's one array of objects ({"articles": [...]}). A record's
-// title field names it; its short fields (source, date) are its section's meta line, and its long
-// strings are its text, their escapes decoded and their line ends made "\n", so a line break is a
-// line break. Records shorter than smallRecord on average are packed instead: one section of
-// all of them, each written out whole, so chunks hold several. ok is false for text that isn't
-// JSON, isn't objects, or passes the limits.
+// jsonSections reads JSON objects as a document. Records are the top-level object, the objects of
+// a top-level array, or the objects of a top-level object's one array of objects ({"articles":
+// [...]}), the wrapper. The title is the wrapper's title field; else, for a file of one record,
+// the record's; else "". A record's short fields (source, date) are its section's meta line, its
+// long strings its text, their escapes decoded and their line ends made "\n", so a line break is a
+// line break. A file of several records gives each a section named by its title field, so every
+// chunk says which record it's from; records shorter than smallRecord on average are packed
+// instead, one section of all of them, each written out whole, so chunks hold several. A wrapper's
+// other fields, its short ones too, are a section before the records. ok is false for text that
+// isn't JSON, isn't objects, or passes the limits.
 func jsonSections(text string) (title string, sections []section, ok bool) {
 	if len(text) > maxJSONBytes {
 		return "", nil, false
@@ -67,21 +70,23 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 			wrapper, records = top, top.values[i].values
 		}
 	}
-	single := wrapper == nil && top.kind == 'o'
+	single := len(records) == 1
 	var shared []string // the wrapper's short fields, a fact about every record
 	if wrapper != nil {
 		var t int
 		title, t = titleOf(wrapper)
-		var rest textWriter // the wrapper's other fields, a section of their own
+		// The wrapper's other fields are a section of their own, its short fields too: they're on
+		// each record's meta line only while it has room, so they're always in some chunk.
+		var rest textWriter
 		for i, k := range wrapper.keys {
 			v := wrapper.values[i]
-			switch f, ok := fact(k, v); {
-			case i == t || v.kind == 'a' && objects(v) && sameSlice(v.values, records):
-			case ok:
-				shared = append(shared, f)
-			default:
-				rest.value(k, v, true)
+			if i == t || v.kind == 'a' && objects(v) && sameSlice(v.values, records) {
+				continue
 			}
+			if f, ok := fact(k, v); ok {
+				shared = append(shared, f)
+			}
+			rest.value(k, v, true)
 		}
 		if s := rest.String(); s != "" {
 			sections = append(sections, section{text: s})
@@ -103,8 +108,8 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 	}
 	for _, r := range records {
 		name, meta, body := record(r, shared)
-		if single {
-			title = name
+		if single { // one record names the document, unless its wrapper does
+			title = cmp.Or(title, name)
 			sections = append(sections, section{meta: meta, text: body})
 			continue
 		}
@@ -151,7 +156,7 @@ var (
 
 // readJSON reads a value, counting it and every value inside it against budget.
 func readJSON(d *json.Decoder, depth int, budget *int) (*jsonValue, error) {
-	if depth > maxJSONDepth {
+	if depth >= maxJSONDepth { // the top value is depth 0, so maxJSONDepth levels in all
 		return nil, errJSONDepth
 	}
 	if *budget--; *budget < 0 {

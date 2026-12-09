@@ -1,7 +1,6 @@
 package knowledge
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"path/filepath"
@@ -100,7 +99,7 @@ func extract(ctx context.Context, filename string, data []byte) ([]string, error
 		if err != nil {
 			return nil, err
 		}
-		return titledChunks(cmp.Or(title, stem(filename)), text), nil
+		return titledChunks(titleOr(title, filename), text), nil
 	}
 	if !utf8.Valid(data) {
 		return nil, invalid("%s isn't UTF-8 text", filepath.Base(filename))
@@ -115,27 +114,37 @@ func extract(ctx context.Context, filename string, data []byte) ([]string, error
 		if err != nil {
 			return nil, err
 		}
-		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
+		return sectionChunks(titleOr(title, filename), sections), nil
 	case ".html", ".htm":
 		title, sections, err := htmlSections(text)
 		if err != nil {
 			return nil, err
 		}
-		return sectionChunks(cmp.Or(title, stem(filename)), sections), nil
+		return sectionChunks(titleOr(title, filename), sections), nil
 	case ".json":
 		title, sections, ok := jsonSections(text)
 		if !ok { // not JSON objects, or past jsonSections' limits: chunked as plain text is
 			return titledChunks(stem(filename), text), nil
 		}
-		chunks := sectionChunks(cmp.Or(title, stem(filename)), sections)
-		if total(chunks) > textCap(len(data)) { // its records' prefixes outweigh it: keep all its text
+		chunks := sectionChunks(titleOr(title, filename), sections)
+		// No record has text ({"results": []}, [{}]): the file's text is all there is. Or its
+		// records' prefixes outweigh it, past the text cap: keep all its text.
+		if len(chunks) == 0 || total(chunks) > textCap(len(data)) {
 			return titledChunks(stem(filename), text), nil
 		}
 		return chunks, nil
 	case ".xml":
 		return titledChunks(stem(filename), text), nil
 	}
-	return titledChunks(cmp.Or(textTitle(text), stem(filename)), text), nil
+	return titledChunks(titleOr(textTitle(text), filename), text), nil
+}
+
+// titleOr is title, or when it's blank, the file's name (stem).
+func titleOr(title, filename string) string {
+	if strings.TrimSpace(title) == "" {
+		return stem(filename)
+	}
+	return title
 }
 
 // stem is a file's name without its folder or extension, the title of a document that names none.

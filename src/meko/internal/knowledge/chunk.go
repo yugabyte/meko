@@ -234,7 +234,10 @@ const maxMeta = 200
 // section that's cut.
 func sectionChunks(title string, sections []section) []string {
 	var out []string
-	title = shorten(strings.TrimSpace(title), maxHeading)
+	if strings.TrimSpace(title) == "" {
+		title = ""
+	}
+	title = shorten(title, maxHeading)
 	for _, s := range sections {
 		body := strings.TrimSpace(s.text)
 		if body == "" {

@@ -1,9 +1,9 @@
 # Meko backend: knowledge files
 
 Knowledge files work on Meko as they do on Meko Cloud, on the MCP and REST API in [api.md](api.md)
-and the context engine in [context-engine.md](context-engine.md), except for chunk prefixes: Meko
-names the document in every chunk of text, JSON, XML, CSV and PDF files too, where Meko Cloud
-doesn't:
+and the context engine in [context-engine.md](context-engine.md), except for chunking: Meko
+names the document in every chunk of text, JSON, XML, CSV and PDF files too, and reads JSON as
+records (the `.json` row below), where Meko Cloud chunks those files' text as it is:
 
 - **Uploads** of PDF, TXT, Markdown, JSON, CSV, XML and HTML up to 50 MiB, through Cloud's
   presigned flow: `upload-url`, then a multipart POST of the file to the link it returns. The web UI,
@@ -84,7 +84,7 @@ they're queued once they arrive. `meko-cli upload` waits for a file already uplo
 | Type | Text | Chunks |
 |---|---|---|
 | `.txt`, `.text`, `.xml` | UTF-8 as it is, BOM dropped, CRLF and lone CR line ends read as LF | Recursive: paragraphs, lines, words, characters; 1000 / 100, less the prefix. Prefixed `Document: <title>`: a text file's first line that isn't blank when it's at most 200 characters, else (and for XML) the file's name |
-| `.json` | Read in field order (`encoding/json`'s tokens) up to 16 MiB and 64 levels deep. Records are the top-level object, the objects of a top-level array, or the objects of a top-level object's one array of objects when that array holds most of its text (`{"source": …, "articles": [...]}`). A record's long strings (over 100 characters, or holding a line break) are its text with their escapes decoded, nested values `path: value` lines, and its short fields (strings of at most 100 characters, numbers, booleans) its meta line, while they fit in 200 characters; a record of short fields only has them as its text. Escaped line ends (`\r\n`, `\r`) are line breaks. Records averaging under 400 characters are packed instead, each written out whole, a blank line apart, under one prefix with the wrapper's short fields. A file that doesn't parse, isn't objects, or passes the limits (16 MiB, 64 levels, one value per 32 bytes plus 1024, the text cap) is chunked as plain text is, with the file's name as its title | A section per record, as for Markdown: `Document: <title>` (one record's title field: `title`, `name`, `headline` or `subject`; else the wrapper's, else the file's name), `Section: <record's title>` for a file of several, then the meta line (`source: The Daily; published_at: 2023-10-02`), on every chunk |
+| `.json` | Read in field order (`encoding/json`'s tokens) up to 16 MiB and 64 levels deep. Records are the top-level object, the objects of a top-level array, or the objects of a top-level object's one array of objects when that array holds most of its text (`{"source": …, "articles": [...]}`). A record's long strings (over 100 characters, or holding a line break) are its text with their escapes decoded, nested values `path: value` lines, and its short fields (strings of at most 100 characters, numbers, booleans) its meta line, while they fit in 200 characters; a record of short fields only has them as its text. A wrapper's short fields go on each record's meta line after the record's own, while there's room. Escaped line ends (`\r\n`, `\r`) are line breaks. Records averaging under 400 characters are packed instead, each written out whole, a blank line apart, under one prefix with the wrapper's short fields. A file that doesn't parse, isn't objects, has no text in its records (`{"results": []}`), or passes the limits (16 MiB, 64 levels, one value per 32 bytes plus 1024, the text cap) is chunked as plain text is, with the file's name as its title | As for Markdown, a prefix on every chunk: `Document: <title>`, then `Section: <record's title>` where a file has several records, then the meta line (`source: The Daily; published_at: 2023-10-02`). The title is a wrapper's title field (`title`, `name`, `headline` or `subject`); else, for a file of one record (a top-level object, an array of one, or a wrapper of one), that record's; else the file's name. A file of several records has a section per record, named by its title field (none without one), except packed records, which share one section with no `Section:` line. A wrapper's other fields, its short ones included, are a section of their own before the records |
 | `.csv` | Its lines | Packed to 1000 characters less the prefix, 100 overlapping, each prefixed `Document: <file name>`; the header isn't repeated |
 | `.md` | Front matter's title (a leading `---` block only when its lines read as YAML: comments, and `key: value` lines each followed by list items or indented lines, a key with spaces such as `Date Created:` counting once the block has one without); top-level ATX and setext headings as CommonMark reads them, found by `yuin/goldmark` parsing blocks only, a 1 MiB window at a time: none inside code, HTML blocks, quotes or list items. One exception: link definitions aren't read, so link definitions at the start of a paragraph under a setext underline are a heading or part of its text (`[a]: /url` then `---` is a heading `[a]: /url`, where CommonMark has a definition and a rule). A lone `</pre>`, `</script>` or `</style>` line is text, so a heading right after it counts, where commonmark.js starts an HTML block. A section holding only rules (a leading `---` that isn't front matter) makes no chunk | A section per heading, prefixed `Document: <title>` and `Section: h1 > h2` |
 | `.html`, `.htm` | `golang.org/x/net/html`, without `script`, `style`, `noscript`, `template`, `svg` or `head` (but its title); block elements become line breaks | Sections at `h1`–`h6`, as for Markdown |
@@ -111,9 +111,10 @@ the cap), and stops between windows once the file's deadline has passed.
 3. Merge: `semantic`, `keyword`, or `hybrid` (found both ways), ordered by reciprocal-rank fusion,
    which adds a hybrid's two ranks' shares, so it usually comes first (with a pool past about 60, a
    hybrid ranked low in both lists can fall below one list's best). With `[knowledge_base]
-   max_chunks_per_document` set (it's 0, no limit, by default), only that many of each document's
-   chunks stay, best first, so the places the rest would take in step 4 go to other documents (a
-   promoted memory's document is its conversation).
+   max_chunks_per_document` set (it's 0, no limit, by default), step 2 takes 4 times as many
+   candidates from each list, and only that many of each document's chunks stay, best first, so
+   the places the rest would take in step 4 go to other documents among them. A promoted memory's
+   document is its conversation; one from no conversation isn't limited.
 4. The cross-encoder scores the best `max(20, limit)`; `rerank_score` is the sigmoid of its logit.
 5. Keep results while each scores at least 0.3 of the one before and of the best, and at least one.
 

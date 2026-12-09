@@ -47,6 +47,18 @@ func TestTextTitle(t *testing.T) {
 	checkPrefix(t, ".text", chunksOf(t, "log.text", "Build log\nok"), "Document: Build log\n\n")
 }
 
+// A blank title found in a file falls back to the file's name; a padded one is kept as it is.
+func TestBlankTitleFallsBack(t *testing.T) {
+	got := chunksOf(t, "runbook.md", "---\ntitle: \"  \"\n---\nText.")
+	if len(got) != 1 || got[0] != "Document: runbook\n\nText." {
+		t.Errorf("a blank front matter title: %q", got)
+	}
+	got = chunksOf(t, "runbook.md", "---\ntitle: \" Ops \"\n---\nText.")
+	if len(got) != 1 || got[0] != "Document:  Ops \n\nText." {
+		t.Errorf("a padded front matter title: %q", got)
+	}
+}
+
 // A file named only by its extension has no title: its chunks get no "Document:" line.
 func TestNoTitle(t *testing.T) {
 	for _, f := range []struct{ name, data string }{
@@ -120,7 +132,7 @@ func TestJSONRecords(t *testing.T) {
 {"headline": "Up", "body": %q}, {"headline": "Down", "body": %q}]}`, story, story)
 	got = chunksOf(t, "feed.json", wrapped)
 	want = []string{
-		"Document: Feed\n\nmeta.page: 2",
+		"Document: Feed\n\nsource: Wire\nmeta.page: 2",
 		"Document: Feed\nSection: Up\nsource: Wire\n\n" + story,
 		"Document: Feed\nSection: Down\nsource: Wire\n\n" + story,
 	}
@@ -153,9 +165,12 @@ func TestJSONSmallRecordsPacked(t *testing.T) {
 	b.WriteString("]}")
 	data := b.String()
 	got := chunksOf(t, "results.json", data)
-	checkPrefix(t, "packed", got, "Document: results\nsource: Example Wire; status: ok\n\n")
-	if !strings.Contains(got[0], "id: 0\ntag: "+tag+"\n\nid: 1\ntag: "+tag) {
-		t.Errorf("records aren't packed: %.120q", got[0])
+	if got[0] != "Document: results\n\nsource: Example Wire\nstatus: ok" {
+		t.Errorf("the wrapper's fields: %q", got[0])
+	}
+	checkPrefix(t, "packed", got[1:], "Document: results\nsource: Example Wire; status: ok\n\n")
+	if !strings.Contains(got[1], "id: 0\ntag: "+tag+"\n\nid: 1\ntag: "+tag) {
+		t.Errorf("records aren't packed: %.120q", got[1])
 	}
 	if n := total(got); n > 2*len(data) || len(got) > len(data)/ChunkSize*2 {
 		t.Errorf("%d chunks, %d bytes, from a %d-byte file", len(got), n, len(data))
@@ -191,9 +206,56 @@ func TestJSONEscapedLineEnds(t *testing.T) {
 	}
 }
 
+// The title by shape: a file of one record, whether a top-level object, an array of one or a
+// wrapper of one, takes its title with no Section line; a wrapper's own title comes first.
+func TestJSONOneRecord(t *testing.T) {
+	body := words(90, "story")
+	for name, data := range map[string]string{
+		"object":     fmt.Sprintf(`{"title": "Solo", "body": %q}`, body),
+		"array":      fmt.Sprintf(`[{"title": "Solo", "body": %q}]`, body),
+		"wrapper":    fmt.Sprintf(`{"items": [{"title": "Solo", "body": %q}]}`, body),
+		"wrapper of": fmt.Sprintf(`{"name": "Feed", "items": [{"title": "Solo", "body": %q}]}`, body),
+	} {
+		want := "Document: Solo\n\n" + body
+		if name == "wrapper of" {
+			want = "Document: Feed\n\n" + body
+		}
+		if got := chunksOf(t, "f.json", data); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// A wrapper's short fields that don't fit on a record's meta line are still in a chunk: the
+// wrapper's own section holds all of them.
+func TestJSONSharedFactsKept(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("{")
+	for i := 0; i < 10; i++ {
+		fmt.Fprintf(&b, `"fact%d": "a value of thirty characters %d", `, i, i)
+	}
+	fmt.Fprintf(&b, `"items": [{"title": "A", "body": %q}, {"title": "B", "body": %q}]}`, words(90, "x"), words(90, "y"))
+	joined := strings.Join(chunksOf(t, "w.json", b.String()), "\n")
+	for i := 0; i < 10; i++ {
+		if f := fmt.Sprintf("fact%d: a value of thirty characters %d", i, i); !strings.Contains(joined, f) {
+			t.Errorf("%q is in no chunk", f)
+		}
+	}
+}
+
+// Objects with no text at all are chunked as the file's text, not failed for having none.
+func TestJSONNoRecordText(t *testing.T) {
+	for _, data := range []string{`{"results": [], "next": null}`, `[{}]`, `[{"a": null}, {}]`} {
+		got := chunksOf(t, "e.json", data)
+		if len(got) != 1 || got[0] != "Document: e\n\n"+data {
+			t.Errorf("%s: %q", data, got)
+		}
+	}
+}
+
 func TestJSONFallsBack(t *testing.T) {
-	deep := strings.Repeat("[", maxJSONDepth+2) + strings.Repeat("]", maxJSONDepth+2)
-	deepObj := strings.Repeat(`{"a":`, maxJSONDepth+2) + "1" + strings.Repeat("}", maxJSONDepth+2)
+	deep := strings.Repeat("[", maxJSONDepth+1) + strings.Repeat("]", maxJSONDepth+1)
+	deepObj := strings.Repeat(`{"a":`, maxJSONDepth) + "1" + strings.Repeat("}", maxJSONDepth) // 65 levels
 	for name, data := range map[string]string{
 		"invalid":      `{"title": "x", `,
 		"trailing":     `{"title": "x"} {"title": "y"}`,
@@ -209,6 +271,10 @@ func TestJSONFallsBack(t *testing.T) {
 		if strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("%s: %q, want the raw chunks %q", name, got, want)
 		}
+	}
+	// maxJSONDepth levels, and no more, are read.
+	if _, err := parseJSON(strings.Repeat("[", maxJSONDepth) + strings.Repeat("]", maxJSONDepth)); err != nil {
+		t.Errorf("%d levels: %v", maxJSONDepth, err)
 	}
 	// Too many values for the file's size: chunked as text, without building the tree.
 	tiny := "[" + strings.Repeat("{},", 100_000) + "{}]"

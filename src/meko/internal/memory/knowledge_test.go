@@ -82,6 +82,9 @@ func TestPerDocument(t *testing.T) {
 	if got := ids(perDocument(rs("a", "a", "b"), 1)); got != "a0 b2" {
 		t.Errorf("1 per document: %s", got)
 	}
+	if candidatePool(10, 0) != kbPool || candidatePool(50, 0) != 50 || candidatePool(10, 2) != kbPool*perDocumentWiden {
+		t.Errorf("candidate pools: %d %d %d", candidatePool(10, 0), candidatePool(50, 0), candidatePool(10, 2))
+	}
 	// Promoted memories from no conversation have no document id: each is its own.
 	if got := ids(perDocument(rs("", "", "a", "", "a"), 1)); got != "0 1 a2 3" {
 		t.Errorf("no document id: %s", got)
