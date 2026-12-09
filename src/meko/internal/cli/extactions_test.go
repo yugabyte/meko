@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yugabyte/meko/src/meko/internal/config"
 	"github.com/yugabyte/meko/src/meko/internal/extensions"
 	"github.com/yugabyte/meko/src/meko/internal/paths"
 	"github.com/yugabyte/meko/src/meko/internal/store"
@@ -29,7 +30,7 @@ func testListener(t *testing.T, dir string) *webListener {
 	if err = st.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return newWebListener(paths.New(dir), st, slog.New(slog.DiscardHandler), 0)
+	return newWebListener(paths.New(dir), st, slog.New(slog.DiscardHandler), 0, config.SignInNone)
 }
 
 // webExtension writes a fake extension with a web UI at path: it logs its arguments, echoes
