@@ -248,3 +248,21 @@ func TestRemoteAccessWithoutItsCertificate(t *testing.T) {
 	code, _, errs = run("ui", "--data-dir", dir)
 	want(t, "ui", code, exitError, errs, "can't be reached at https://")
 }
+
+// status reports the sign-in the server enforces, which serve reads at its start: a config.toml
+// edit taken up by a reload (meko ui stop and start, a handoff) changes neither until a restart.
+func TestReportKeepsTheSignInServeStartedWith(t *testing.T) {
+	for _, tc := range []struct{ started, edited string }{
+		{config.SignInNone, config.SignInCloud},
+		{config.SignInCloud, config.SignInNone},
+	} {
+		w := testListener(t, t.TempDir())
+		w.signIn = tc.started
+		var cfg config.Config
+		cfg.Web.Access, cfg.Web.SignIn = config.AccessRemote, tc.edited
+		w.report(cfg)
+		if got := w.Status().SignIn; got != tc.started {
+			t.Errorf("started with %q, config.toml now %q: status says %q", tc.started, tc.edited, got)
+		}
+	}
+}

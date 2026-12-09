@@ -34,7 +34,10 @@ var openBrowser = func(url string) error {
 }
 
 // runUI opens Meko's web UI in the browser, when there's one here, and prints its link. The link
-// carries no credential: there's no login, with local or remote access.
+// carries no credential: with local access there's no login, and with remote access only another
+// computer's browser signs in ([web] signin = "cloud"). So with sign-in on, the browser here is
+// sent to this computer's own address (plain HTTP on 127.0.0.1), which needs none; the remote
+// address is still printed where there's no browser to open (over SSH, say).
 func runUI(l paths.Layout, stdout, stderr io.Writer) int {
 	up, err := running(l.Lock)
 	if err != nil {
@@ -76,12 +79,24 @@ func runUI(l paths.Layout, stdout, stderr io.Writer) int {
 	}
 	link := w.URL + "/"
 	if canOpenBrowser() {
+		link = localUILink(st, link)
 		if err = openBrowser(link); err != nil {
 			fmt.Fprintf(stderr, "meko: couldn't open the browser (%v); open the link below instead\n", err)
 		}
 	}
 	fmt.Fprintln(stdout, link)
 	return exitOK
+}
+
+// localUILink is the link to open in a browser on this computer: this computer's own address while
+// remote access asks other computers to sign in, else link. Both come from the running server (its
+// status), not config.toml, so a port or sign-in set by flag or the service's environment holds.
+func localUILink(st server.StatusReply, link string) string {
+	w := st.Web
+	if w == nil || w.Access != config.AccessRemote || w.SignIn != config.SignInCloud || st.Port == 0 {
+		return link
+	}
+	return webURL(config.Web{Access: config.AccessLocal}, st.Port) + "/"
 }
 
 var errWebOff = errors.New("the web UI is off. Turn it on with meko ui start")

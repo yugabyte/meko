@@ -111,3 +111,43 @@ func TestServesAtItsPathAndRedirectsTheOther(t *testing.T) {
 		t.Errorf("the old path after the update: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
+
+// A WebSocket ends with the browser session it was upgraded under: signing out closes that
+// session's (CloseSession), every session ending closes all of them but this computer's own,
+// opened without one (CloseSessions), and a session ended while the upgrade was under way closes it
+// as soon as it's tracked.
+func TestWebSocketsEndWithTheirSession(t *testing.T) {
+	p := New("kode", "Kode", func() string { return "" }, slog.New(slog.DiscardHandler))
+	open := func(sess session) net.Conn {
+		c, peer := net.Pipe()
+		t.Cleanup(func() { _ = peer.Close() })
+		return p.track(c, sess)
+	}
+	tracked := func(c net.Conn) bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		_, ok := p.conns[c]
+		return ok
+	}
+	alice, bob, local := open(session{id: "alice"}), open(session{id: "bob"}), open(session{})
+
+	p.CloseSession("alice")
+	if tracked(alice) || !tracked(bob) || !tracked(local) {
+		t.Fatalf("after alice signed out: alice %v, bob %v, local %v", tracked(alice), tracked(bob), tracked(local))
+	}
+	p.CloseSession("") // no session names none of them
+	if !tracked(bob) || !tracked(local) {
+		t.Fatal(`CloseSession("") closed a connection`)
+	}
+	p.CloseSessions()
+	if tracked(bob) || !tracked(local) {
+		t.Fatalf("after every session ended: bob %v, local %v", tracked(bob), tracked(local))
+	}
+
+	if late := open(session{id: "carol", valid: func() bool { return false }}); tracked(late) {
+		t.Fatal("a WebSocket whose session ended during the upgrade stayed open")
+	}
+	if live := open(session{id: "dave", valid: func() bool { return true }}); !tracked(live) {
+		t.Fatal("a WebSocket with a live session was closed")
+	}
+}
