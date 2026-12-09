@@ -136,7 +136,8 @@ func extract(ctx context.Context, filename string, data []byte) ([]string, error
 	case ".xml":
 		return titledChunks(stem(filename), text), nil
 	}
-	return titledChunks(titleOr(textTitle(text), filename), text), nil
+	title, meta := textHeader(text)
+	return sectionChunks(titleOr(title, filename), []section{{meta: meta, text: text}}), nil
 }
 
 // titleOr is title, or when it's blank, the file's name (stem).
@@ -152,20 +153,64 @@ func stem(filename string) string {
 	return strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
 }
 
-// textTitle is plain text's first line that isn't blank, trimmed, when it's short enough to be a
-// title (at most maxHeading characters); else "".
-func textTitle(text string) string {
-	for rest := text; rest != ""; {
-		line, after, _ := strings.Cut(rest, "\n")
-		if line = strings.TrimSpace(line); line != "" {
-			if runes(line) > maxHeading {
-				return ""
+// maxOpening is the most lines a text file's opening block may have for its lines after the first
+// to be its header's meta line: a headline over a byline and a date, not a paragraph or a stanza.
+const maxOpening = 4
+
+// textHeader is plain text's title and meta line. The title is its first line that isn't blank,
+// trimmed, when it's at most maxHeading characters; else there's none. The meta line is the rest
+// of its opening block, the lines up to the first blank line ("TechCrunch · Alice · 2023-10-31"),
+// joined by "; " while they fit in maxMeta, but only when that block has 2 to maxOpening lines, a
+// blank line after it and every line at most maxHeading characters, so prose isn't taken for one.
+// URLs are left out: they'd fill the line without naming anything a question asks for.
+func textHeader(text string) (title, meta string) {
+	var block []string
+	rest := strings.TrimLeft(text, " \t\n")
+	for rest != "" {
+		line, after, found := strings.Cut(rest, "\n")
+		line = strings.TrimSpace(line)
+		if line == "" {
+			break
+		}
+		if runes(line) > maxHeading {
+			if len(block) == 0 {
+				return "", ""
 			}
-			return line
+			return block[0], ""
+		}
+		if block = append(block, line); len(block) > maxOpening {
+			return block[0], ""
+		}
+		if !found { // the whole file is this block: no body under it
+			return block[0], ""
 		}
 		rest = after
 	}
-	return ""
+	if len(block) == 0 {
+		return "", ""
+	}
+	var parts []string
+	used := 0
+	for _, l := range block[1:] {
+		if isURL(l) {
+			continue
+		}
+		n := runes(l)
+		if used > 0 {
+			n += 2
+		}
+		if used+n > maxMeta {
+			break
+		}
+		used += n
+		parts = append(parts, l)
+	}
+	return block[0], strings.Join(parts, "; ")
+}
+
+// isURL says whether a line is a lone URL.
+func isURL(line string) bool {
+	return !strings.ContainsAny(line, " \t") && strings.Contains(line, "://")
 }
 
 // cutText is text cut at limit bytes, on a rune boundary.

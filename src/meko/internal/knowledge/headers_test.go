@@ -76,6 +76,33 @@ func TestNoTitle(t *testing.T) {
 	}
 }
 
+// A text file's opening block (a headline over a byline) is its header: the first line the title,
+// the others its meta line, without URLs. Prose, a long block or a lone block gets a title only.
+func TestTextHeader(t *testing.T) {
+	body := words(400, "story")
+	article := "Apple unveils new chips\nTechCrunch · Alice · 2023-10-31T17:21:47+00:00 · technology\n" +
+		"https://example.com/2023/10/31/apple-chips\n\n" + body
+	got := chunksOf(t, "a.txt", article)
+	checkPrefix(t, "article", got,
+		"Document: Apple unveils new chips\nTechCrunch · Alice · 2023-10-31T17:21:47+00:00 · technology\n\n")
+	if len(got) < 2 || !strings.Contains(got[0], "https://example.com") {
+		t.Errorf("the text isn't kept whole: %d chunks, %.200q", len(got), got[0])
+	}
+
+	for name, c := range map[string]struct{ text, want string }{
+		"two facts":           {"Title\nThe Daily\n2023-10-02\n\n" + body, "Document: Title\nThe Daily; 2023-10-02\n\n"},
+		"title only":          {"Title\n\n" + body, "Document: Title\n\n"},
+		"no blank line after": {"Title\nThe Daily", "Document: Title\n\n"},
+		"block too long":      {"Title\na\nb\nc\nd\n\n" + body, "Document: Title\n\n"},
+		"a long line in it":   {"Title\n" + strings.Repeat("prose ", 50) + "\n\n" + body, "Document: Title\n\n"},
+		"only urls":           {"Title\nhttps://example.com/x\n\n" + body, "Document: Title\n\n"},
+		"meta cap": {"Title\n" + strings.Repeat("m", 150) + "\n" + strings.Repeat("n", 150) + "\n\n" + body,
+			"Document: Title\n" + strings.Repeat("m", 150) + "\n\n"},
+	} {
+		checkPrefix(t, name, chunksOf(t, "t.txt", c.text), c.want)
+	}
+}
+
 func TestXMLAndCSVTitles(t *testing.T) {
 	checkPrefix(t, "xml", chunksOf(t, "feed.xml", "<feed>"+words(500, "<item>x</item>")+"</feed>"),
 		"Document: feed\n\n")
@@ -249,6 +276,38 @@ func TestJSONNoRecordText(t *testing.T) {
 		got := chunksOf(t, "e.json", data)
 		if len(got) != 1 || got[0] != "Document: e\n\n"+data {
 			t.Errorf("%s: %q", data, got)
+		}
+	}
+}
+
+// Records as workplace tools export them: nested lists of values and of objects (labels,
+// reviewers, related pages) are "path: value" lines in the record's text, beside its long body,
+// and the record isn't mistaken for a list of its reviewers.
+func TestJSONNestedRecord(t *testing.T) {
+	body := words(120, "launch")
+	page := fmt.Sprintf(`{"title": "Q3 launch plan", "space": "ENG", "author": "Alice", "created_at": "2026-01-02",
+"labels": ["launch", "q3"], "reviewers": [{"name": "Bob", "role": "lead"}, {"name": "Cara"}],
+"related_pages": [{"title": "Spec", "url": "https://example.com/spec"}], "body": %q}`, body)
+	got := chunksOf(t, "page.json", page)
+	prefix := "Document: Q3 launch plan\nspace: ENG; author: Alice; created_at: 2026-01-02\n\n"
+	checkPrefix(t, "page", got, prefix)
+	joined := strings.Join(got, "\n")
+	for _, w := range []string{"labels: launch, q3", "reviewers.name: Bob\nreviewers.role: lead\nreviewers.name: Cara",
+		"related_pages.title: Spec\nrelated_pages.url: https://example.com/spec", body[:200]} {
+		if !strings.Contains(joined, w) {
+			t.Errorf("page chunks lack %q:\n%s", w, joined)
+		}
+	}
+
+	// A short message whose one list of objects outweighs its text is read as a wrapper of them,
+	// but nothing is lost: its own fields are a section, and its records are packed under it.
+	msg := `{"channel": "eng", "user": "Alice", "text": "Ship it on Friday?", "reactions": [
+{"name": "thumbsup", "users": ["Bob", "Cara", "Dan"], "count": 3}, {"name": "eyes", "users": ["Erin"], "count": 1}]}`
+	joined = strings.Join(chunksOf(t, "msg.json", msg), "\n")
+	for _, w := range []string{"channel: eng", "user: Alice", "text: Ship it on Friday?", "name: thumbsup",
+		"users: Bob, Cara, Dan", "name: eyes"} {
+		if !strings.Contains(joined, w) {
+			t.Errorf("message chunks lack %q:\n%s", w, joined)
 		}
 	}
 }
