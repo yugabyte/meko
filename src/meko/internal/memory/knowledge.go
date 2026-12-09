@@ -784,6 +784,44 @@ type KBResult struct {
 // limit widens the pool but doesn't cap the reply, as in Cloud. If the reranker can't run, the
 // candidates come back in fused order, untrimmed, without a rerank score, as Cloud falls back.
 func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, limit int) ([]KBResult, error) {
+	return s.SearchKnowledgeMode(ctx, datapack, query, limit, SearchDefault)
+}
+
+// SearchMode picks which stages of knowledge-base search run, for retrieval ablations (MEKO-1493).
+// The names match the search_mode the meko-evaluations harness sends to Meko Cloud.
+type SearchMode string
+
+const (
+	// SearchDefault is SearchKnowledge as it always runs: hybrid, RRF, reranked, trimmed (arm A2).
+	SearchDefault SearchMode = ""
+	// SearchDense is the nearest chunks by cosine only: no keyword leg, no fusion, no reranker (A0).
+	SearchDense SearchMode = "dense"
+	// SearchHybridRRF fuses the vector and keyword legs by RRF, without the reranker (A1).
+	SearchHybridRRF SearchMode = "hybrid_rrf"
+	// SearchHybridRRFRerank names the default explicitly (A2).
+	SearchHybridRRFRerank SearchMode = "hybrid_rrf_rerank"
+	// SearchHybridRRFRerankFixed reranks as the default does but skips the trim (A2b).
+	SearchHybridRRFRerankFixed SearchMode = "hybrid_rrf_rerank_fixed"
+)
+
+// ParseSearchMode accepts a mode's name; "" and "default" are the default.
+func ParseSearchMode(name string) (SearchMode, error) {
+	switch m := SearchMode(strings.TrimSpace(name)); m {
+	case SearchDefault, "default", SearchHybridRRFRerank:
+		return SearchDefault, nil
+	case SearchDense, SearchHybridRRF, SearchHybridRRFRerankFixed:
+		return m, nil
+	}
+	return "", fmt.Errorf("%w: search_mode must be one of default, dense, hybrid_rrf, hybrid_rrf_rerank, "+
+		"hybrid_rrf_rerank_fixed", ErrBadRequest)
+}
+
+// SearchKnowledgeMode is SearchKnowledge with the stages mode picks. Every mode but the default
+// returns at most limit results, so ablation arms compare at the same depth, and fails rather than
+// fall back to unranked results when its reranker can't run, so an arm never silently measures
+// another.
+func (s *Service) SearchKnowledgeMode(ctx context.Context, datapack, query string, limit int,
+	mode SearchMode) ([]KBResult, error) {
 	if strings.TrimSpace(query) == "" {
 		return nil, fmt.Errorf("%w: query must not be empty", ErrBadRequest)
 	}
@@ -799,6 +837,9 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	if err != nil {
 		return nil, err
 	}
+	if mode == SearchDense {
+		return capResults(fuse(semantic, nil), limit), nil
+	}
 	keyword, err := s.st.SearchKBKeywords(ctx, datapack, query, vecs[0], pool)
 	if err != nil {
 		return nil, err
@@ -806,6 +847,9 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	cands := fuse(semantic, keyword)
 	if len(cands) == 0 {
 		return []KBResult{}, nil
+	}
+	if mode == SearchHybridRRF {
+		return capResults(cands, limit), nil
 	}
 	top := cands[:min(len(cands), max(maxReranked, limit), contextengine.MaxRerank)]
 	texts := make([]string, len(top))
@@ -816,6 +860,9 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if mode != SearchDefault {
+			return nil, s.contextEngineErr(err)
 		}
 		if s.log != nil {
 			if errors.Is(err, contextengine.ErrRerankerNotReady) { // loading, or reviving a dead worker
@@ -831,7 +878,15 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 		top[i].RerankScore = &v
 	}
 	sort.SliceStable(top, func(i, j int) bool { return *top[i].RerankScore > *top[j].RerankScore })
+	if mode == SearchHybridRRFRerankFixed {
+		return capResults(top, limit), nil
+	}
 	return trimResults(top), nil
+}
+
+// capResults keeps the first limit results.
+func capResults(rs []KBResult, limit int) []KBResult {
+	return rs[:min(len(rs), max(limit, 1))]
 }
 
 // fuse merges the vector and keyword candidates, ordered by reciprocal-rank fusion (ties by

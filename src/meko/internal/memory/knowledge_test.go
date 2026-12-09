@@ -57,6 +57,94 @@ func TestFuseAndTrim(t *testing.T) {
 	}
 }
 
+func TestParseSearchMode(t *testing.T) {
+	for in, want := range map[string]SearchMode{"": SearchDefault, "default": SearchDefault,
+		"hybrid_rrf_rerank": SearchDefault, "dense": SearchDense, " hybrid_rrf ": SearchHybridRRF,
+		"hybrid_rrf_rerank_fixed": SearchHybridRRFRerankFixed} {
+		if got, err := ParseSearchMode(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	if _, err := ParseSearchMode("bm25"); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("bm25: %v", err)
+	}
+}
+
+// TestSearchModes checks each ablation arm runs only its stages and returns at most limit results.
+func TestSearchModes(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, hashEmbedder)
+	var doc strings.Builder
+	doc.WriteString("# Runbook\n\n")
+	for _, s := range []string{"Backups", "Restores", "Pager", "Deploys", "Backup retention", "Schema changes",
+		"Backup encryption", "Incidents"} {
+		doc.WriteString("## " + s + "\n\nThe " + strings.ToLower(s) + " section: backups run nightly, " +
+			"and this part covers " + s + " in detail.\n\n")
+	}
+	h.upload("runbook.md", []byte(doc.String()))
+	h.index()
+	const q, limit = "how long are backups kept", 3
+
+	run := func(mode SearchMode) []KBResult {
+		t.Helper()
+		res, err := h.svc.SearchKnowledgeMode(ctx, h.dp, q, limit, mode)
+		if err != nil {
+			t.Fatalf("%q: %v", mode, err)
+		}
+		return res
+	}
+
+	dense := run(SearchDense)
+	if len(dense) != limit {
+		t.Fatalf("dense: %d results, want %d", len(dense), limit)
+	}
+	for i, r := range dense {
+		if r.MatchType != "semantic" || r.RerankScore != nil || r.Rank != nil {
+			t.Errorf("dense %d: %+v", i, r)
+		}
+		if i > 0 && r.Distance < dense[i-1].Distance {
+			t.Errorf("dense not nearest first: %v then %v", dense[i-1].Distance, r.Distance)
+		}
+	}
+
+	rrf := run(SearchHybridRRF)
+	if len(rrf) != limit {
+		t.Fatalf("hybrid_rrf: %d results, want %d", len(rrf), limit)
+	}
+	hybrid := false
+	for _, r := range rrf {
+		if r.RerankScore != nil {
+			t.Errorf("hybrid_rrf reranked: %+v", r)
+		}
+		hybrid = hybrid || r.MatchType == "hybrid"
+	}
+	if !hybrid {
+		t.Error("hybrid_rrf: no chunk found both ways; the keyword leg didn't run")
+	}
+
+	fixed := run(SearchHybridRRFRerankFixed)
+	if len(fixed) != limit {
+		t.Fatalf("hybrid_rrf_rerank_fixed: %d results, want %d", len(fixed), limit)
+	}
+	for i, r := range fixed {
+		if r.RerankScore == nil || (i > 0 && *r.RerankScore > *fixed[i-1].RerankScore) {
+			t.Errorf("hybrid_rrf_rerank_fixed %d not reranked best first: %+v", i, r)
+		}
+	}
+
+	// The default is SearchKnowledge, unchanged: reranked and trimmed, not capped at limit.
+	def := run(SearchDefault)
+	old, err := h.svc.SearchKnowledge(ctx, h.dp, q, limit)
+	if err != nil || len(def) != len(old) || len(def) == 0 || def[0].RerankScore == nil {
+		t.Fatalf("default %d results, SearchKnowledge %d (%v)", len(def), len(old), err)
+	}
+	for i := range def {
+		if def[i].ID != old[i].ID {
+			t.Errorf("default %d: %s, SearchKnowledge %s", i, def[i].ID, old[i].ID)
+		}
+	}
+}
+
 // upload uploads a file through an upload link, as the REST sink does.
 func (h *harness) upload(name string, data []byte) UploadOffer {
 	h.t.Helper()

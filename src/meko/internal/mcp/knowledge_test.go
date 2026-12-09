@@ -334,3 +334,49 @@ func TestContextSearchKeepsKeywordHits(t *testing.T) {
 		t.Errorf("context_search dropped the keyword hit (distance %v): %s", obj(raw[0])["distance"], r.Text)
 	}
 }
+
+// TestKnowledgeSearchMode checks the hidden search_mode argument the retrieval ablations send:
+// read and honored, refused when unknown, and left out of tools/list.
+func TestKnowledgeSearchMode(t *testing.T) {
+	e := testenv.Start(t, testenv.Options{})
+	doc := []byte("# Runbook\n\n## Rollback\n\nTo roll back a bad deploy, run the rollback script.\n\n" +
+		"## Pager\n\nThe pager rotation changes every Monday.\n\n## Backups\n\nBackups run nightly.\n")
+	offer := ok(t, e, "knowledgebase_upload_document", uploadArgs("runbook.md", doc))
+	key := str(offer.JSON["key"])
+	if code := postFile(t, str(offer.JSON["url"]), obj(offer.JSON["fields"]), "runbook.md",
+		doc); code != http.StatusNoContent {
+		t.Fatalf("upload answered %d", code)
+	}
+	waitIndexed(t, e, key)
+
+	search := func(mode string) callResult {
+		return call(t, e, "knowledgebase_search", map[string]any{"query": "roll back a bad deploy",
+			"conversation_id": "c", "datapack_id": "", "limit": 2, "search_mode": mode})
+	}
+	for _, mode := range []string{"dense", "hybrid_rrf"} {
+		r := search(mode)
+		res := arr(r.JSON["results"])
+		if r.IsError || len(res) == 0 || len(res) > 2 || obj(res[0])["rerank_score"] != nil {
+			t.Errorf("%s: %s", mode, r.Text)
+		}
+	}
+	for _, mode := range []string{"default", "hybrid_rrf_rerank_fixed"} {
+		r := search(mode)
+		res := arr(r.JSON["results"])
+		if r.IsError || len(res) == 0 || obj(res[0])["rerank_score"] == nil {
+			t.Errorf("%s: %s", mode, r.Text)
+		}
+	}
+	if r := search("bm25"); !r.IsError && r.JSON["error"] == nil {
+		t.Errorf("an unknown search_mode was accepted: %s", r.Text)
+	}
+
+	_, reply := rpc(t, e, testenv.ClientToken, map[string]any{"id": 2, "method": "tools/list"})
+	for _, tl := range arr(obj(reply["result"])["tools"]) {
+		if m := obj(tl); m["name"] == "knowledgebase_search" {
+			if _, shown := obj(obj(m["inputSchema"])["properties"])["search_mode"]; shown {
+				t.Error("tools/list advertises search_mode")
+			}
+		}
+	}
+}

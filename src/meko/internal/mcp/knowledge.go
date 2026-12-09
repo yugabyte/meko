@@ -32,6 +32,9 @@ func knowledgeTools() []*tool {
 				{name: "limit", typ: "integer", def: 10,
 					desc: "Widens the candidates searched; how many results come back depends on how well they match."},
 				{name: "skip_conversation", typ: "boolean", def: false, desc: "Ignored; kept for clients that send it."},
+				{name: "search_mode", typ: "string", hidden: true,
+					desc: "Retrieval ablations only: default, dense, hybrid_rrf, hybrid_rrf_rerank or " +
+						"hybrid_rrf_rerank_fixed."},
 			},
 			run: knowledgeSearch,
 		},
@@ -108,6 +111,16 @@ func knowledgeSearch(ctx context.Context, c *call, a args) (any, error) {
 	if _, err = a.boolean("skip_conversation"); err != nil {
 		return nil, err
 	}
+	modeName, err := a.optStr("search_mode")
+	if err != nil {
+		return nil, err
+	}
+	mode := memory.SearchDefault
+	if modeName != nil {
+		if mode, err = memory.ParseSearchMode(*modeName); err != nil {
+			return nil, err
+		}
+	}
 	if _, err = c.agent(a); err != nil {
 		return nil, err
 	}
@@ -115,7 +128,7 @@ func knowledgeSearch(ctx context.Context, c *call, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.svc.SearchKnowledge(ctx, dp, query, max(limit, 1))
+	res, err := c.svc.SearchKnowledgeMode(ctx, dp, query, max(limit, 1), mode)
 	if err != nil {
 		return nil, err
 	}
