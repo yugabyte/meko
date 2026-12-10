@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { gitRepo, tempDir } from '../helpers.js';
 
-// The repo root's scripts/release/*.sh release Kode, Meko and Present from one history: each
+// The repo root's scripts/release/*.sh release Kode, Meko, Present and Voyager from one history: each
 // product has its own tags, versions, notes and pruning (--product, scripts/release/product.sh). The rules
 // about which types release are tested in check-title.test.ts.
 const DIR = fileURLToPath(new URL('../../../../../scripts/release/', import.meta.url));
@@ -88,37 +88,27 @@ describe('release-notes.sh', () => {
     expect(r.stdout).not.toMatch(/Kode feature|first/);
   });
 
-  it('gives Present only the subjects naming present, alone or in a list, and from the first commit before its first tag', () => {
+  // Present and Voyager release on their own trains: each takes only the subjects naming it.
+  it.each([
+    ['present', 'Present'],
+    ['voyager', 'Voyager'],
+  ])('gives %s only the subjects naming it, alone or in a list, and from the first commit before its first tag', (product, title) => {
     commit('feat(agentk): a Kode feature');
     commit('fix(meko): a Meko fix');
-    commit('feat(presentish): a lookalike');
-    expect(run('release-notes.sh', ['--product', 'present']).status).toBe(3);
-    commit('feat(present/web): a Present page');
-    commit('feat(present,meko): install Present from its releases');
-    commit('fix(agentk,present/server): a shared fix');
-    const r = run('release-notes.sh', ['--product', 'present']);
+    commit(`feat(${product}ish): a lookalike`);
+    expect(run('release-notes.sh', ['--product', product]).status).toBe(3);
+    commit(`feat(${product}/web): a ${title} page`);
+    commit(`feat(${product},meko): install ${title} from its releases`);
+    commit(`fix(agentk,${product}/server): a shared fix`);
+    const r = run('release-notes.sh', ['--product', product]);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('### Features\n\n- present,meko: install Present from its releases');
-    expect(r.stdout).toContain('- present/web: a Present page');
-    expect(r.stdout).toContain('### Fixes\n\n- agentk,present/server: a shared fix');
+    expect(r.stdout).toContain(`### Features\n\n- ${product},meko: install ${title} from its releases`);
+    expect(r.stdout).toContain(`- ${product}/web: a ${title} page`);
+    expect(r.stdout).toContain(`### Fixes\n\n- agentk,${product}/server: a shared fix`);
     expect(r.stdout).not.toMatch(/Kode feature|Meko fix|lookalike|first/);
-    // Present's subjects stay out of Kode's notes; the one naming meko is Meko's too.
-    expect(run('release-notes.sh', ['--product', 'agentk']).stdout).not.toMatch(/Present page|its releases/);
-    expect(run('release-notes.sh', ['--product', 'meko']).stdout).toContain('- present,meko: install Present from its releases');
-  });
-
-  it('gives Voyager only the subjects naming voyager, alone or in a list', () => {
-    commit('feat(agentk): a Kode feature');
-    commit('feat(voyagerish): a lookalike');
-    expect(run('release-notes.sh', ['--product', 'voyager']).status).toBe(3);
-    commit('feat(voyager/install): check for Claude Code');
-    commit('fix(voyager,meko): install Voyager from its releases');
-    const r = run('release-notes.sh', ['--product', 'voyager']);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain('### Features\n\n- voyager/install: check for Claude Code');
-    expect(r.stdout).toContain('### Fixes\n\n- voyager,meko: install Voyager from its releases');
-    expect(r.stdout).not.toMatch(/Kode feature|lookalike|first/);
-    expect(run('release-notes.sh', ['--product', 'agentk']).stdout).not.toMatch(/Claude Code|its releases/);
+    // Its subjects stay out of Kode's notes; the one naming meko is Meko's too.
+    expect(run('release-notes.sh', ['--product', 'agentk']).stdout).not.toMatch(new RegExp(`${title} page|its releases`));
+    expect(run('release-notes.sh', ['--product', 'meko']).stdout).toContain(`- ${product},meko: install ${title} from its releases`);
   });
 
   it('counts from the product’s newest tag of any major, a 1.x one above any 0.x', () => {
@@ -276,6 +266,44 @@ describe('present-release.yml’s hand-run rebuild', () => {
     ['meko-v0.20261024.0', "isn't a Present release tag"],
     ['present-v0.20261099.0', 'no such tag'],
     ['present-v0.20261020.0', 'from before Present moved to src/extensions/present'],
+  ])('refuses %s', (tag, why) => {
+    const r = rebuild(tag);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain(why);
+    expect(r.output).toBe('');
+  });
+});
+
+describe('voyager-release.yml’s hand-run rebuild', () => {
+  const plan = planStep('voyager-release.yml');
+  const rebuild = (tag: string) => {
+    const out = join(root, 'out');
+    writeFileSync(out, '');
+    const r = spawnSync('sh', ['-c', plan], { cwd: repo, encoding: 'utf8', env: { ...process.env, DISPATCH_TAG: tag, GITHUB_OUTPUT: out } });
+    return { status: r.status, stdout: r.stdout, output: readFileSync(out, 'utf8') };
+  };
+
+  beforeEach(() => {
+    commit('feat(voyager): first');
+    git('tag', 'voyager-v0.20261208.0'); // from before Voyager had release scripts
+    mkdirSync(join(repo, 'src/extensions/voyager/scripts'), { recursive: true });
+    writeFileSync(join(repo, 'src/extensions/voyager/scripts/package-release.sh'), '');
+    git('add', '.');
+    commit('feat(voyager,repo): release Voyager on its own train');
+    for (const t of ['voyager-v0.20261210.0', 'present-v0.20261210.0', 'meko-v1.20261210.0']) git('tag', t);
+  });
+
+  it('rebuilds a Voyager tag', () => {
+    const r = rebuild('voyager-v0.20261210.0');
+    expect(r.status).toBe(0);
+    expect(r.output).toBe('release=true\nrebuild=true\ntag=voyager-v0.20261210.0\nversion=0.20261210.0\nref=voyager-v0.20261210.0\n');
+  });
+
+  it.each([
+    ['present-v0.20261210.0', "isn't a Voyager release tag"],
+    ['meko-v1.20261210.0', "isn't a Voyager release tag"],
+    ['voyager-v0.20261299.0', 'no such tag'],
+    ['voyager-v0.20261208.0', 'from before Voyager had releases'],
   ])('refuses %s', (tag, why) => {
     const r = rebuild(tag);
     expect(r.status).toBe(1);

@@ -1,4 +1,4 @@
-# Sourced by the release scripts in this folder. The repo releases three products from one
+# Sourced by the release scripts in this folder. The repo releases four products from one
 # history, each with its own tags, versions and notes:
 #
 #   agentk  Kode (src/extensions/agentk): tags kode-v<version>; agentk-v<version> before Meko

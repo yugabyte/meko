@@ -1,7 +1,8 @@
 #!/bin/sh
-# Check a release tarball on this machine: it unpacks, says its version, passes its self-test, and
-# its server starts and serves the factory's page on its socket, with a scratch Meko data folder
-# (no Meko needed).
+# Check a release tarball on this machine: it unpacks, says its version, passes its self-test (the
+# UI embedded, SQLite working), and its server starts and serves Voyager's page on its socket, with
+# a scratch Meko data folder. No Meko is needed: a meko on PATH runs the server through its _launch
+# only if it knows voyager, else the server runs on its own.
 #
 #   scripts/smoke-release.sh <tarball> <version>
 set -eu
