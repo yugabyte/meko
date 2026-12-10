@@ -140,9 +140,12 @@ type Agent struct {
 	// folders are its own install folders, under the home folder, beside the usual ones; apps are
 	// under Applications (inside a macOS app).
 	folders, apps []string
-	// read returns the user-level meko server (nil with none) and notes on others that win over it
-	// (Claude Code's folders).
-	read func(t Target) (*server, []string, error)
+	// read returns the user-level meko server (nil with none or turned off) and notes on others that
+	// win over it (Claude Code's folders). rawURL is that entry's url, whether it's turned off or has
+	// no url of its own (a stdio entry): nil only when there's no meko entry there at all, which is
+	// the one case Disconnect has nothing to do. A turned-off or stdio entry is still something to
+	// disconnect or to note as elsewhere, unlike having none.
+	read func(t Target) (s *server, rawURL *string, notes []string, err error)
 	// connect points its meko server at the target, run with the command found; notes are what the
 	// user should know.
 	connect func(ctx context.Context, cmd string, t Target) ([]string, error)
@@ -350,7 +353,7 @@ func (m *Manager) List() (List, error) {
 // note saying why.
 func (a Agent) row(cmd string, t Target) Row {
 	r := Row{Name: a.Name, Title: a.Title, Command: tilde(cmd), Notes: []string{}}
-	s, notes, err := a.read(t)
+	s, _, notes, err := a.read(t)
 	if err != nil {
 		r.State = StateNone
 		r.Notes = append(r.Notes, fmt.Sprintf("Meko can't read %s's settings: %s", a.Title, t.blank(err.Error())))
@@ -422,7 +425,7 @@ func (m *Manager) Connect(ctx context.Context, name string) (Result, error) {
 // connectTo connects the agent and says which server elsewhere it replaced. Its error never holds
 // the target's token.
 func (a Agent) connectTo(ctx context.Context, cmd string, t Target) ([]string, error) {
-	old, _, _ := a.read(t) // unreadable: connect says what's wrong
+	old, _, _, _ := a.read(t) // unreadable: connect says what's wrong, old is the *server return
 	notes, err := a.connect(ctx, cmd, t)
 	if err != nil {
 		return nil, errors.New(t.blank(err.Error()))
@@ -434,8 +437,9 @@ func (a Agent) connectTo(ctx context.Context, cmd string, t Target) ([]string, e
 }
 
 // Disconnect removes the agent's meko server when it's one of Meko's own (this computer's, or the
-// linked Meko Cloud's). One elsewhere is left as it is, with a note, and one with none changes
-// nothing.
+// linked Meko Cloud's), turned off or not: a user can turn an entry off from the agent's own
+// settings without removing it, and disconnect should still take out what's Meko's. One elsewhere
+// is left as it is, with a note, and one with none at all changes nothing.
 func (m *Manager) Disconnect(ctx context.Context, name string) (Result, error) {
 	a, cmd, err := installed(name)
 	if err != nil {
@@ -454,15 +458,15 @@ func (m *Manager) Disconnect(ctx context.Context, name string) (Result, error) {
 		return &Error{Code: CodeFailed, msg: "Couldn't disconnect " + a.Title + ": " +
 			strings.TrimSuffix(t.blank(err.Error()), ".")}
 	}
-	s, _, err := a.read(t)
+	_, rawURL, _, err := a.read(t)
 	switch {
 	case err != nil:
 		return Result{}, failed(err)
-	case s == nil:
+	case rawURL == nil:
 		return Result{Agent: a.row(cmd, t), Notes: []string{}}, nil
-	case !t.ours(s.url):
+	case !t.ours(*rawURL):
 		return Result{Agent: a.row(cmd, t),
-			Notes: []string{a.Title + "'s meko server points at " + shownURL(s.url) + ", not Meko: left as it is"}}, nil
+			Notes: []string{a.Title + "'s meko server points at " + shownURL(*rawURL) + ", not Meko: left as it is"}}, nil
 	}
 	notes, err := a.disconnect(ctx, cmd, t)
 	if err != nil {
@@ -527,7 +531,7 @@ func (m *Manager) Move(ctx context.Context, from, to Target) Moves {
 		if !ok {
 			continue
 		}
-		s, _, err := a.read(to)
+		s, _, _, err := a.read(to)
 		switch {
 		case err != nil:
 			out.Failed = append(out.Failed, Failed{a.Name, a.Title, from.blank(to.blank(err.Error()))})

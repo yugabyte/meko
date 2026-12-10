@@ -444,8 +444,9 @@ beside an installer's `--meko-key`, to a token never reaching a command line. Wr
 files instead would race Claude Code's running sessions, which rewrite `~/.claude.json`, and would
 have to follow OpenCode's config shape, which changes between its versions. A file Meko writes is
 made 0600 (it holds the token), and an existing one is written in place, keeping its mode and a
-symlink to it. Disconnect removes only a `meko` server that's Meko's own; one pointing elsewhere
-is the user's and stays. Connect, disconnect and a link change's move hold one lock across
+symlink to it. Disconnect removes only a `meko` server that's Meko's own, turned off or not: a
+user can turn one off from the agent's own settings without removing it, and disconnect still
+takes it out. One pointing elsewhere, even turned off, is the user's and stays. Connect, disconnect and a link change's move hold one lock across
 processes (`run/agents.lock`), so the CLI and the server never edit an agent's config at once;
 each reads the target and the agents' state under it, so a connect waiting on a link change's move
 writes the new target. No
@@ -454,7 +455,7 @@ reply, error or log holds a token or key: an agent's CLI that echoes one has it 
 | Route | Credential | What |
 |---|---|---|
 | `GET /api/v1/agents` | Any: the admin or client token, or a browser (remote or local) | `{target: {kind, url}, agents: [{name, title, command, state, url, notes}]}`: `kind` is `local` (this Meko, linked to Meko Cloud or not; an older Meko also sent `cloud`); the installed agents in the order above, `command` with `~` for the home folder, `url` the agent's `meko` server's (null with none), `notes` what's worth showing (a Claude Code folder whose own `meko` wins there, a config Meko can't read) |
-| `POST /api/v1/agents/<name>/connect`, `/disconnect` | The owner (a browser, remote or local) or the admin token; a client token, or none with `auth = "none"`, gets 403 `OWNER_ONLY` | `{agent, notes}`: the agent's row after it, and notes only for what the user should know (the `meko` server elsewhere connect replaced, a Claude Code folder's own). Disconnecting one whose `meko` points elsewhere changes nothing and says so in a note; one with none changes nothing. 404 `UNKNOWN_AGENT`, 409 `AGENT_NOT_INSTALLED`, 502 `AGENT_CLI_FAILED` (the agent's CLI, or its config file, failed; the message says why) |
+| `POST /api/v1/agents/<name>/connect`, `/disconnect` | The owner (a browser, remote or local) or the admin token; a client token, or none with `auth = "none"`, gets 403 `OWNER_ONLY` | `{agent, notes}`: the agent's row after it, and notes only for what the user should know (the `meko` server elsewhere connect replaced, a Claude Code folder's own). Disconnecting takes out a `meko` server of Meko's own whether it's turned off or not; one whose `meko` points elsewhere, turned off or not, changes nothing and says so in a note; one with no `meko` server at all changes nothing. 404 `UNKNOWN_AGENT`, 409 `AGENT_NOT_INSTALLED`, 502 `AGENT_CLI_FAILED` (the agent's CLI, or its config file, failed; the message says why) |
 
 Connect takes the owner because it writes the client token into the agent's config, which an
 agent's own client token mustn't be able to set off for another agent.

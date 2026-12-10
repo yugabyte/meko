@@ -691,6 +691,32 @@ func TestKiro(t *testing.T) {
 	if err != nil || r.Changed || len(r.Notes) != 0 {
 		t.Errorf("disconnect with none: %+v %v", r, err)
 	}
+
+	// Turned off (Kiro's own settings can do this without removing the entry) is still Meko's own to
+	// take out, and the file's other server stays.
+	write(t, path, `{"mcpServers": {"git": {"command": "git-mcp"}, "meko": `+
+		`{"url": "`+localURL+`", "headers": {"Authorization": "Bearer `+token+`"}, "disabled": true}}}`)
+	r, err = m.Disconnect(context.Background(), "kiro")
+	if err != nil || !r.Changed || r.Agent.State != StateNone {
+		t.Fatalf("disconnect a turned-off kiro: %+v %v", r, err)
+	}
+	if doc := readKiroDoc(t, path); doc.MCPServers["git"].Command != "git-mcp" {
+		t.Errorf("mcp.json after a turned-off disconnect: %+v", doc)
+	}
+	if _, ok := readKiroDoc(t, path).MCPServers["meko"]; ok {
+		t.Errorf("meko wasn't taken out")
+	}
+
+	// A meko entry with no url of its own (a stdio command, not Meko's) is noted as elsewhere, not
+	// treated as if there were nothing there at all.
+	write(t, path, `{"mcpServers": {"meko": {"command": "other-mcp"}}}`)
+	r, err = m.Disconnect(context.Background(), "kiro")
+	if err != nil || r.Changed || len(r.Notes) != 1 {
+		t.Fatalf("disconnect a stdio meko entry: %+v %v", r, err)
+	}
+	if _, ok := readKiroDoc(t, path).MCPServers["meko"]; !ok {
+		t.Errorf("a stdio meko entry that isn't Meko's was taken out")
+	}
 }
 
 // Cursor: found as the editor's command inside the macOS app (not on PATH) or as cursor-agent, and
@@ -723,6 +749,19 @@ func TestCursor(t *testing.T) {
 	}
 	if r, err = m.Disconnect(context.Background(), "cursor"); err != nil || !r.Changed || r.Agent.State != StateNone {
 		t.Errorf("disconnect cursor: %+v %v", r, err)
+	}
+
+	// Turned off is still Meko's own to take out, and the file's other server stays.
+	write(t, path, `{"mcpServers": {"git": {"command": "git-mcp"}, "meko": `+
+		`{"url": "`+localURL+`", "headers": {"Authorization": "Bearer `+token+`"}, "disabled": true}}}`)
+	if r, err = m.Disconnect(context.Background(), "cursor"); err != nil || !r.Changed || r.Agent.State != StateNone {
+		t.Errorf("disconnect a turned-off cursor: %+v %v", r, err)
+	}
+	if doc := readKiroDoc(t, path); doc.MCPServers["git"].Command != "git-mcp" {
+		t.Errorf("mcp.json after a turned-off disconnect: %+v", doc)
+	}
+	if _, ok := readKiroDoc(t, path).MCPServers["meko"]; ok {
+		t.Errorf("meko wasn't taken out")
 	}
 
 	Applications = ""
@@ -787,8 +826,35 @@ http_headers = { Authorization = "Bearer ` + token + `" }
 		t.Errorf("config.toml after disconnect:\n%s\nwant:\n%s", got, w)
 	}
 	var cfg codexServers
-	if _, err := toml.Decode(read(t, path), &cfg); err != nil || codexHas(cfg) {
+	if _, err = toml.Decode(read(t, path), &cfg); err != nil || codexHas(cfg) {
 		t.Errorf("%v %+v", err, cfg)
+	}
+
+	// Turned off (enabled = false) is still Meko's own to take out, and the file's other table stays.
+	write(t, path, "[mcp_servers.meko]\nurl = \""+localURL+"\"\nenabled = false\n\n"+
+		"[mcp_servers.git]\ncommand = \"git-mcp\"\n")
+	r, err = m.Disconnect(context.Background(), "codex")
+	if err != nil || !r.Changed || r.Agent.State != StateNone {
+		t.Fatalf("disconnect a turned-off codex: %+v %v", r, err)
+	}
+	var off codexServers
+	if _, err = toml.Decode(read(t, path), &off); err != nil || codexHas(off) {
+		t.Errorf("meko wasn't taken out: %v %+v", err, off)
+	}
+	if _, ok := off.MCPServers["git"]; !ok {
+		t.Errorf("git wasn't kept: %+v", off)
+	}
+
+	// A meko table with no url of its own (a stdio command, not Meko's) is noted as elsewhere, not
+	// treated as if there were nothing there at all.
+	write(t, path, "[mcp_servers.meko]\ncommand = \"other-mcp\"\n")
+	r, err = m.Disconnect(context.Background(), "codex")
+	if err != nil || r.Changed || len(r.Notes) != 1 {
+		t.Fatalf("disconnect a stdio meko table: %+v %v", r, err)
+	}
+	var stdio codexServers
+	if _, err := toml.Decode(read(t, path), &stdio); err != nil || !codexHas(stdio) {
+		t.Errorf("a stdio meko table that isn't Meko's was taken out: %v %+v", err, stdio)
 	}
 
 	// meko set some other way than its own table can't be replaced or removed, and the file isn't touched.
@@ -842,6 +908,27 @@ func TestDisconnect(t *testing.T) {
 	if got := readLog(t, log); got != "" {
 		t.Errorf("claude ran:\n%s", got)
 	}
+	// Turned off (Claude Code's own settings can do this without removing it) is still Meko's own to
+	// take out.
+	write(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"meko": {"url": "`+localURL+
+		`", "headers": {"Authorization": "Bearer `+token+`"}, "disabled": true}}}`)
+	r, err = manager(local).Disconnect(context.Background(), "claude")
+	if err != nil || !r.Changed || len(r.Notes) != 0 {
+		t.Fatalf("disconnect a turned-off claude: %+v %v", r, err)
+	}
+	if got := readLog(t, log); got != "claude mcp remove --scope user meko\n" {
+		t.Errorf("claude ran:\n%s", got)
+	}
+	// A meko entry with no url of its own (a stdio command, not Meko's) is noted as elsewhere, not
+	// treated as if there were nothing there at all.
+	write(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"meko": {"command": "other-mcp"}}}`)
+	r, err = manager(local).Disconnect(context.Background(), "claude")
+	if err != nil || r.Changed || len(r.Notes) != 1 {
+		t.Fatalf("disconnect a stdio claude entry: %+v %v", r, err)
+	}
+	if got := readLog(t, log); got != "" {
+		t.Errorf("claude ran:\n%s", got)
+	}
 
 	path := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
 	text := "{\n  // my servers\n  \"mcp\": {\n    \"servers\": {\n      \"git\": {\"type\": \"local\"}, // kept\n" +
@@ -860,9 +947,116 @@ func TestDisconnect(t *testing.T) {
 		t.Errorf("opencode ran: %s", got)
 	}
 	write(t, path, `{"mcp": {"servers": {"meko": {"url": "`+otherURL+`"}}}}`)
-	if r, err := manager(local).Disconnect(context.Background(), "opencode"); err != nil || r.Changed ||
+	if r, err = manager(local).Disconnect(context.Background(), "opencode"); err != nil || r.Changed ||
 		read(t, path) != `{"mcp": {"servers": {"meko": {"url": "`+otherURL+`"}}}}` {
 		t.Errorf("disconnect an elsewhere opencode: %+v %v", r, err)
+	}
+
+	// A turned-off entry is still Meko's own to take out; a turned-off one elsewhere still stays, and
+	// disconnect checks each of OpenCode's two paths (mcp.servers.meko, the legacy mcp.meko) by its own
+	// url, not by whether entryOf found it active, so only the own one goes.
+	text = "{\n  \"mcp\": {\n    \"servers\": {\n      \"git\": {\"type\": \"local\"},\n" +
+		"      \"meko\": {\"type\": \"remote\", \"url\": \"" + localURL + "\", \"enabled\": false}\n    },\n" +
+		"    \"meko\": {\"type\": \"remote\", \"url\": \"" + otherURL + "\", \"enabled\": false}\n  }\n}\n"
+	write(t, path, text)
+	r, err = manager(local).Disconnect(context.Background(), "opencode")
+	if err != nil || !r.Changed || r.Agent.State != StateNone {
+		t.Fatalf("disconnect a turned-off opencode: %+v %v", r, err)
+	}
+	if got := read(t, path); !strings.Contains(got, `"git": {"type": "local"}`) ||
+		strings.Contains(got, localURL) || !strings.Contains(got, otherURL) {
+		t.Errorf("opencode.json after a turned-off disconnect: %s", got)
+	}
+
+	// A meko entry with no url of its own (a stdio/local one, not Meko's) is noted as elsewhere, not
+	// treated as if there were nothing there at all.
+	stdio := `{"mcp": {"servers": {"meko": {"type": "local", "command": "other-mcp"}}}}`
+	write(t, path, stdio)
+	r, err = manager(local).Disconnect(context.Background(), "opencode")
+	if err != nil || r.Changed || len(r.Notes) != 1 || read(t, path) != stdio {
+		t.Errorf("disconnect a stdio opencode entry: %+v %v", r, err)
+	}
+}
+
+// OpenCode's own entry can be in an earlier config file than a turned-off or elsewhere one in a
+// later file (config.json, then opencode.json, then opencode.jsonc): Disconnect must still find
+// and take out the own entry, never let a later file's unrelated entry make it look like there's
+// nothing of Meko's own to remove.
+func TestOpenCodeAcrossFiles(t *testing.T) {
+	home, _ := fakeAgents(t, false)
+	m := manager(local)
+	config := filepath.Join(home, ".config", "opencode", "config.json")
+	jsonc := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
+
+	// The earlier file has Meko's own, active entry; the later file has a turned-off one elsewhere.
+	write(t, config, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+localURL+`"}}}}`)
+	write(t, jsonc, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+otherURL+`", "enabled": false}}}}`)
+	r, err := m.Disconnect(context.Background(), "opencode")
+	if err != nil || !r.Changed || r.Agent.State != StateNone {
+		t.Fatalf("own entry in an earlier file than a turned-off elsewhere one: %+v %v", r, err)
+	}
+	if strings.Contains(read(t, config), "meko") {
+		t.Errorf("config.json still has meko: %s", read(t, config))
+	}
+	if !strings.Contains(read(t, jsonc), otherURL) {
+		t.Errorf("opencode.jsonc lost its elsewhere entry: %s", read(t, jsonc))
+	}
+
+	// The inverse: the earlier file has Meko's own entry turned off; the later file has an active
+	// one elsewhere. The turned-off own entry must still go.
+	write(t, config, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+localURL+`", "enabled": false}}}}`)
+	write(t, jsonc, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+otherURL+`"}}}}`)
+	r, err = m.Disconnect(context.Background(), "opencode")
+	if err != nil || !r.Changed {
+		t.Fatalf("turned-off own entry in an earlier file than an active elsewhere one: %+v %v", r, err)
+	}
+	if strings.Contains(read(t, config), "meko") {
+		t.Errorf("config.json still has meko: %s", read(t, config))
+	}
+	if !strings.Contains(read(t, jsonc), otherURL) {
+		t.Errorf("opencode.jsonc lost its elsewhere entry: %s", read(t, jsonc))
+	}
+
+	// Meko's own entry in both files: both go.
+	write(t, config, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+localURL+`"}}}}`)
+	write(t, jsonc, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+localURL+`", "enabled": false}}}}`)
+	r, err = m.Disconnect(context.Background(), "opencode")
+	if err != nil || !r.Changed {
+		t.Fatalf("meko's own entry in two files: %+v %v", r, err)
+	}
+	if strings.Contains(read(t, config), "meko") || strings.Contains(read(t, jsonc), "meko") {
+		t.Errorf("an own entry stayed: config %s, jsonc %s", read(t, config), read(t, jsonc))
+	}
+
+	// Two different entries elsewhere, neither Meko's own: nothing changes, both stay, and the note
+	// names the later file's URL (opencode.jsonc's), the one List's row would show too, not the
+	// earlier file's.
+	write(t, config, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+otherURL+`"}}}}`)
+	write(t, jsonc, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+cloudURL+`"}}}}`)
+	r, err = m.Disconnect(context.Background(), "opencode")
+	if err != nil || r.Changed || len(r.Notes) != 1 ||
+		r.Notes[0] != "OpenCode's meko server points at "+cloudURL+", not Meko: left as it is" {
+		t.Fatalf("two elsewhere entries: %+v %v", r, err)
+	}
+	if !strings.Contains(read(t, config), otherURL) || !strings.Contains(read(t, jsonc), cloudURL) {
+		t.Errorf("an elsewhere entry was touched: config %s, jsonc %s", read(t, config), read(t, jsonc))
+	}
+
+	// Two different entries elsewhere, both turned off: List's row shows none (nothing active
+	// anywhere), but Disconnect still notes the later file's entry instead of mistaking "nothing
+	// active" for "nothing here at all".
+	write(t, config, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+otherURL+`", "enabled": false}}}}`)
+	write(t, jsonc, `{"mcp": {"servers": {"meko": {"type": "remote", "url": "`+cloudURL+`", "enabled": false}}}}`)
+	if rows(t, m)["opencode"].State != StateNone {
+		t.Errorf("list with everything turned off: %+v", rows(t, m)["opencode"])
+	}
+	r, err = m.Disconnect(context.Background(), "opencode")
+	if err != nil || r.Changed || len(r.Notes) != 1 ||
+		r.Notes[0] != "OpenCode's meko server points at "+cloudURL+", not Meko: left as it is" {
+		t.Fatalf("two turned-off elsewhere entries: %+v %v", r, err)
+	}
+	if !strings.Contains(read(t, config), otherURL) || !strings.Contains(read(t, jsonc), cloudURL) {
+		t.Errorf("a turned-off elsewhere entry was touched: config %s, jsonc %s", read(t, config), read(t, jsonc))
 	}
 }
 

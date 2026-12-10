@@ -43,12 +43,17 @@ func (j mcpJSON) readFile() (path string, doc, servers map[string]json.RawMessag
 	return path, doc, servers, nil
 }
 
-func (j mcpJSON) read(Target) (*server, []string, error) {
+func (j mcpJSON) read(Target) (*server, *string, []string, error) {
 	_, _, servers, err := j.readFile()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return entryOf(servers[ServerName]), nil, nil
+	raw, ok := servers[ServerName]
+	if !ok {
+		return nil, nil, nil, nil
+	}
+	u := urlOf(raw)
+	return entryOf(raw), &u, nil, nil
 }
 
 // connect writes Meko into the file, as text. An old meko entry keeps its other fields (autoApprove,
