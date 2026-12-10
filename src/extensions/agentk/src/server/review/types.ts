@@ -5,7 +5,7 @@
  * `prompt.ts`, the diff and its withholding in `diff.ts`; `runner.ts` drives a review through its
  * session.
  */
-import type { FindingOutcome, ReviewStrategyId, ScoreVerdict, Severity } from '../../shared/codereview.js';
+import type { FindingOutcome, ReviewPlace, ReviewStrategyId, ScoreVerdict, Severity } from '../../shared/codereview.js';
 
 /**
  * Which model a step runs on. The model for each tier is the harness's (`HARNESS_CAPS`), or
@@ -76,6 +76,28 @@ export interface ScoreReport {
   verdict: ScoreVerdict;
   confidence: number;
   reason: string;
+}
+
+/** One problem in a round's write-up: its words, and the kept findings it covers, the main one first. */
+export interface WriteupProblem {
+  title: string;
+  happens: string;
+  fix: string;
+  unsure: string;
+  /** Finding keys (`<round>:<number>`). */
+  findings: string[];
+}
+
+/**
+ * A round's write-up, as `review_report` took it (already checked: `checkWriteup`). It is Kode's
+ * own step, not the cloud's: it says what the kept findings say, for a reader who hasn't seen the
+ * code, and which of them are one problem. It can't add, drop or re-rate a finding.
+ */
+export interface Writeup {
+  what: string;
+  where: ReviewPlace[];
+  problems: WriteupProblem[];
+  notes: string;
 }
 
 /** A finding proposed by one or more passes, awaiting scoring (the cloud's `Candidate`). */

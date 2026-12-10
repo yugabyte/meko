@@ -298,6 +298,12 @@ hole), **major** (wrong behavior users will hit), **minor** (clarity, style, sma
       role. Nothing waits for, or asks for, a GitHub reviewer of Kode's own. Prompts that put PR text in front of
       Claude call it untrusted, not instructions. Where a review goes in each mode is
       `reviewRoute()` in `heldreviews.ts`; don't route reviews anywhere else.
+- [ ] A code review round's write-up (`applyWriteup`, `checkWriteup` in `src/server/review/`)
+      decides only the words and which kept findings are one problem. It can't drop, add or re-rate
+      a finding: every kept one is in exactly one problem, a problem's severity is the worst of its
+      findings', and a folded one is the review's (`mergedInto`), never the user's dismissal. A
+      round goes on without a write-up that doesn't come, and the passes' mandates and the scorers'
+      prompts stay the cloud's, word for word.
 - [ ] CI-fix prompts go out once per PR head, never ahead of a queued review prompt, and stop after
       three failing heads in a row; a queued one is dropped when the head moves or CI stops failing.
       Merge-conflict prompts follow the same rules (between reviews and CI in the queue), act only on

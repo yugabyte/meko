@@ -273,6 +273,8 @@ export interface CodeReviewSummary {
   stage: 'code' | 'review';
   /** A first look (a workshop's, before its gotchas are in Meko): its findings stay with it, never sent to the task. */
   firstLook?: boolean;
+  /** In `scoring`, once the scores are settled: the round's write-up step runs (`ReviewWriteup`). */
+  writing?: boolean;
 }
 
 /**
@@ -340,7 +342,7 @@ export function reviewSegmentLabel(r: CodeReviewSummary): string {
     // pass or scorer under way: only how many have reported. Scoring's "step n of n" is the
     // review's own step (`reviewSteps`), which stays.
     case 'sweeping': what = `${r.passesDone} of ${r.passes} passes reported`; break;
-    case 'scoring': what = `step ${reviewSteps(r)} of ${reviewSteps(r)}, ${r.scoresDone} of ${r.candidates} scored`; break;
+    case 'scoring': what = `step ${reviewSteps(r)} of ${reviewSteps(r)}, ${r.writing ? 'writing up the findings' : `${r.scoresDone} of ${r.candidates} scored`}`; break;
     case 'describing': what = 'waiting for the PR description'; break;
     case 'triage': what = 'its findings wait on you'; break;
     case 'fixing': what = 'waiting for the fixes'; break;
@@ -480,6 +482,52 @@ export interface CodeReviewFinding {
   /** The user's note or dismissal, given while its round waited on them; absent or null when they gave none. */
   you?: FindingChoice | null;
   outcome: FindingOutcome | null;
+  /**
+   * The round's write-up of the problem this finding stands for, written for a reader who hasn't
+   * seen the code: what goes wrong in one line, the result and when it happens, the fix, and what
+   * the review couldn't check ('' for nothing). Absent without a write-up (a review from before
+   * there was one, or a round whose write-up step didn't report): the panel shows `comment`.
+   */
+  title?: string;
+  happens?: string;
+  fix?: string;
+  unsure?: string;
+  /**
+   * The key of the finding this one was folded into: the write-up found them one problem, so the
+   * review dropped this one (`kept: false`) and shows it under that finding (`foldedInto`).
+   */
+  mergedInto?: string;
+}
+
+/** Why a finding the round's write-up folded into another was dropped (`CodeReviewFinding.dropped`). */
+export const mergedIntoText = (key: string): string => `the same problem as ${key}`;
+
+/** The findings a round's write-up folded into `f`, in the order the passes raised them. */
+export function foldedInto(findings: CodeReviewFinding[], f: Pick<CodeReviewFinding, 'key'>): CodeReviewFinding[] {
+  return findings.filter((x) => x.mergedInto === f.key);
+}
+
+/** A place a round's write-up says to look at. */
+export interface ReviewPlace {
+  file: string;
+  line: number;
+  /** One sentence: what the place does in the change. */
+  does: string;
+  /** A file the change touches: the panel links it to the Changes panel. */
+  changed: boolean;
+}
+
+/**
+ * A round's write-up (the review's last step, when the round kept findings): what the change does
+ * and where to look, for a reader who hasn't seen the code, and anything else they must know. Its
+ * entry for each problem is on that problem's finding (`CodeReviewFinding.title`).
+ */
+export interface ReviewWriteup {
+  round: number;
+  what: string;
+  where: ReviewPlace[];
+  /** '' for nothing, the usual case. */
+  notes: string;
 }
 
 /** GET /api/sessions/:id/code-review: a task's (or a code-review session's) latest review in full. */
@@ -490,5 +538,7 @@ export interface CodeReviewDetail {
   datapacks: { name: string; id: string; gotchas: boolean }[];
   /** Each round's passes' notes (their summaries when not LGTM). */
   notes: { round: number; text: string }[];
+  /** Each round's write-up, for the rounds that have one. */
+  writeups: ReviewWriteup[];
   findings: CodeReviewFinding[];
 }

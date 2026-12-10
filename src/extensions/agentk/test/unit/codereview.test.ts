@@ -97,6 +97,8 @@ describe("the review's part of a task's tab", () => {
     [r({ state: 'scoring' }), '6/6'],
     [r({ strategy: 'sagittarius-3.0-xhigh', state: 'scoring' }), '6/6'],
     [r({ strategy: 'sirius-1.0', passes: 1, passesDone: 0 }), '1/1'],
+    // Its write-up, which runs in scoring though it has no scorers.
+    [r({ strategy: 'sirius-1.0', passes: 1, passesDone: 1, state: 'scoring', writing: true }), '1/1'],
     [r({ state: 'fixing' }), 'R1'],
     [r({ state: 'triage', counts: counts(2, 1, 4) }), '2·1·4'],
     [r({ state: 'describing' }), '…'],
@@ -124,6 +126,7 @@ describe("the review's part of a task's tab", () => {
   it.each([
     [r({}), 'Code review: Sagittarius 3.0, 2 of 5 passes reported'],
     [r({ state: 'scoring' }), 'Code review: Sagittarius 3.0, step 6 of 6, 3 of 9 scored'],
+    [r({ state: 'scoring', writing: true }), 'Code review: Sagittarius 3.0, step 6 of 6, writing up the findings'],
     [r({ state: 'describing' }), 'Code review: Sagittarius 3.0, waiting for the PR description'],
     [r({ state: 'triage' }), 'Code review: Sagittarius 3.0, its findings wait on you'],
     [r({ state: 'done', counts: counts(1, 0, 0), addressed: true }), 'Code review: Sagittarius 3.0, LGTM, 1 blocker addressed'],

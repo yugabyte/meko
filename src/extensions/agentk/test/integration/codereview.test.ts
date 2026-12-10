@@ -272,6 +272,9 @@ describe('code review before the PR (real session host + git, fake claude runnin
     await waitFor(() => env.core.sessions.get(s.id), (x) => x.stage === 'pr', 30000, 'the PR prompt after the review');
     expect(await prPrompt(s.claudeSessionId)).toContain('me_kode_review:LGTM;Sirius1.0');
     expect(readJsonl<{ step: string }>(join(env.fakeDir, 'review-calls.jsonl')).map((c) => c.step)).toEqual(['r1s1:all']);
+    // Nothing kept, so nothing to write up: no step is asked for.
+    const childId = all<{ id: string }>(env.core.db, 'SELECT id FROM sessions WHERE parent_id = ?', s.id)[0].id;
+    expect(prompts(env.core.sessions.row(childId).claude_session_id).filter((p) => p.includes('the write-up of'))).toEqual([]);
   });
 
   it('asks the task to fix a round\'s findings, reviews again with what it did, and adds both rounds up in the line', async () => {
@@ -835,6 +838,166 @@ describe('code review before the PR (real session host + git, fake claude runnin
       // The server waits for that poll as it stops, so its fetch never writes into a removed repo.
       await env.core.stop();
       expect(existsSync(fetchHead)).toBe(true);
+    });
+  });
+
+  describe("a round's write-up", () => {
+    const one = (line: number, severity: string, comment: string, gotchas: unknown[] = []) => ({ file: 'src/a.ts', line, severity, comment, gotchas });
+    const problem = (findings: string[], title: string) => ({ title, happens: 'The count is one short.', fix: 'Start at zero.', unsure: '', findings });
+    const writeup = (problems: unknown[]) => ({
+      change: { what: 'It adds f and two calls of it.', where: [{ file: 'src/a.ts', line: 1, does: 'The new function.' }, { file: 'README.md', line: 1, does: 'Not in the change.' }] }, problems, notes: '',
+    });
+    const waiting = (id: string) => waitFor(() => env.core.sessions.get(id), (x) => x.codeReview?.state === 'triage', 30000, 'the findings to wait on you');
+    /** The prompts with `what` in them that the task's review sessions got: a Retry of a cancelled review runs in a new one. */
+    const sent = (id: string, what: string) => all<{ id: string }>(env.core.db, 'SELECT id FROM sessions WHERE parent_id = ? ORDER BY created_at', id)
+      .flatMap((c) => prompts(env.core.sessions.row(c.id).claude_session_id)).filter((p) => p.includes(what));
+    const asks = (id: string) => sent(id, 'the write-up of');
+    const calls = () => readJsonl<{ step: string; text: string }>(join(env.fakeDir, 'review-calls.jsonl'));
+
+    it('follows the scores: one finding for each problem in the panel, the counts, the fix prompt, the next round and the outcomes', async () => {
+      const s = await task({ review: { rounds: 1, check: true } });
+      // Candidates 1:1 and 1:2 are the diff pass's, 1:3 the guide's, 1:4 (outside the change) the history's.
+      fake('review-reports.json', {
+        ...LEDGERS,
+        diff: { summary: 'No blocking issues.', findings: [one(2, 'minor', 'Off by one.'), one(5, 'minor', 'Nit.')] },
+        guide: { summary: 'LGTM', findings: [one(4, 'major', 'The same, at the caller.', [{ id: 'MG-3', quote: 'Never do this.' }])] },
+        history: { summary: 'LGTM', findings: [{ file: 'README.md', line: 1, severity: 'minor', comment: 'Not this change.', gotchas: [] }] },
+      });
+      fake('review-writeups.json', { r1w: writeup([problem(['1:3', '1:1'], 'Calls of f are one short'), problem(['1:2'], 'A nit')]) });
+      await env.core.sessions.action(s.id, 'open-pr');
+      const held = await waiting(s.id);
+      // Asked for once, on the large tier, after the four scores; three findings were kept, two of them one problem.
+      expect(asks(s.id)).toHaveLength(1);
+      expect(asks(s.id)[0]).toMatch(/the write-up of the 3 findings it kept\.\s+1\. write-up: subagent `kode-review-large`/);
+      expect(calls().map((c) => c.step).slice(5)).toEqual(['r1c1', 'r1c2', 'r1c3', 'r1c4', 'r1w']);
+      expect(calls().at(-1)!.text).toContain('Kode has the write-up (2 problems).');
+      expect(held.codeReview).toMatchObject({ counts: { blocker: 0, major: 1, minor: 1 } });
+      expect(held.codeReview!.writing).toBeUndefined();
+
+      const detail = env.core.reviews.detail(s.id);
+      expect(detail.writeups).toEqual([{
+        round: 1, what: 'It adds f and two calls of it.', notes: '',
+        where: [{ file: 'src/a.ts', line: 1, does: 'The new function.', changed: true }, { file: 'README.md', line: 1, does: 'Not in the change.', changed: false }],
+      }]);
+      const at = (key: string) => detail.findings.find((f) => f.key === key)!;
+      expect(at('1:3')).toMatchObject({ kept: true, severity: 'major', title: 'Calls of f are one short', happens: 'The count is one short.', fix: 'Start at zero.', gotchas: ['MG-3'], comment: 'The same, at the caller.' });
+      expect(at('1:1')).toMatchObject({ kept: false, dropped: 'the same problem as 1:3', mergedInto: '1:3', comment: 'Off by one.' });
+      expect(at('1:2')).toMatchObject({ kept: true, title: 'A nit' });
+      expect(at('1:4')).toMatchObject({ kept: false, dropped: 'file is not changed by this change' });
+      expect(at('1:4').mergedInto).toBeUndefined();
+      // A folded finding takes no note of its own: its problem's finding does.
+      expect(() => env.core.reviews.setFinding(s.id, '1:1', { note: 'x' })).toThrow(/no finding 1:1/);
+      env.core.reviews.setFinding(s.id, '1:3', { note: 'Keep f(0) working.' });
+
+      // A Retry scores the round again from the steps it has: the write-up is reused, not asked for again.
+      await env.core.sessions.action(s.id, 'review-cancel');
+      await env.core.sessions.action(s.id, 'review-retry');
+      expect((await waiting(s.id)).codeReview).toMatchObject({ counts: { blocker: 0, major: 1, minor: 1 } });
+      expect(calls().filter((c) => c.step === 'r1w')).toHaveLength(1);
+      env.core.reviews.setFinding(s.id, '1:3', { note: 'Keep f(0) working.' });
+
+      fake('review-reports.json', LEDGERS);
+      await env.core.sessions.action(s.id, 'review-send');
+      const fix = await waitFor(() => prompts(s.claudeSessionId).at(-1)!, (p) => p.includes('round 1'), 30000, 'the fix prompt');
+      // The worst first. The fake's record of a prompt has its line breaks as spaces.
+      expect(fix.replace(/\s+/g, ' ')).toContain([
+        '- [1:3] `src/a.ts:4` (also :2) **major** (Meko gotcha MG-3): Calls of f are one short. The count is one short. Fix: Start at zero.',
+        "- The user's note: Keep f(0) working.",
+        "- From the review's passes:",
+        '- `src/a.ts:4` (guide): The same, at the caller.',
+        '- `src/a.ts:2` (diff): Off by one.',
+        '- [1:2] `src/a.ts:5` **minor**: A nit. The count is one short. Fix: Start at zero.',
+      ].join(' '));
+      // Round 2 keeps nothing, so it has no write-up; its passes were told each place round 1 raised, the folded one too.
+      const done = await waitFor(() => env.core.sessions.get(s.id), (x) => x.stage === 'pr', 30000, 'the PR prompt after round 2');
+      expect(done.codeReview).toMatchObject({ round: 2, state: 'done', counts: { blocker: 0, major: 1, minor: 1 } });
+      expect(await prPrompt(s.claudeSessionId)).toContain('me_kode_review:1 major,1 minor addressed;Sagittarius3.0');
+      const round2 = readFileSync(join(env.core.paths.run, 'reviews', done.codeReview!.id, 'r2', 'base.md'), 'utf8');
+      expect(round2).toContain("- **src/a.ts:2** (minor)\n  > Off by one.\n  - the user's note to the author:\n    > Keep f(0) working.");
+      expect(round2).toContain('- **src/a.ts:4** (major)\n  > The same, at the caller.');
+      expect(asks(s.id)).toHaveLength(1);
+      expect(env.core.reviews.detail(s.id).writeups.map((w) => w.round)).toEqual([1]);
+
+      // The task answers for each problem, by its finding's key.
+      const outcome = (key: string) => env.core.reviews.onTool(env.core.sessions.row(s.id), 'review_outcome', { outcomes: [{ key, status: 'fixed', note: 'Done.' }] });
+      expect(outcome('1:1')).toMatchObject({ error: true });
+      outcome('1:3');
+      expect(env.core.sessions.get(s.id).codeReview!.addressed).toBe(false);
+      outcome('1:2');
+      expect(env.core.sessions.get(s.id).codeReview!.addressed).toBe(true);
+    });
+
+    it('is asked for once more when it does not come, for a strategy without scorers too', async () => {
+      const s = await task({ review: { strategy: 'sirius-1.0', check: true } });
+      fake('review-reports.json', { all: { summary: 'LGTM', findings: [one(2, 'blocker', 'Off by one.')] } });
+      fake('review-writeups.json', { r1w: writeup([problem(['1:1'], 'Calls of f are one short')]) });
+      fake('review-skip-once', ['r1w']);
+      await env.core.sessions.action(s.id, 'open-pr');
+      await waiting(s.id);
+      expect(asks(s.id)).toHaveLength(2);
+      expect(calls().map((c) => c.step)).toEqual(['r1s1:all', 'r1w']);
+      expect(env.core.reviews.detail(s.id).findings).toMatchObject([{ key: '1:1', kept: true, title: 'Calls of f are one short' }]);
+    });
+
+    it('never holds a round up: without one after the second ask, the findings go as the passes wrote them, and the log says so', async () => {
+      const s = await task({ review: { strategy: 'sirius-1.0', check: true } });
+      fake('review-reports.json', { all: { summary: 'LGTM', findings: [one(2, 'blocker', 'Off by one.')] } });
+      // One that leaves the kept finding out is refused each time, as one that never comes.
+      fake('review-writeups.json', { r1w: writeup([problem(['1:9'], 'Something else')]) });
+      await env.core.sessions.action(s.id, 'open-pr');
+      const held = await waiting(s.id);
+      expect(asks(s.id)).toHaveLength(2);
+      const refused = calls().filter((c) => c.step === 'r1w').map((c) => (JSON.parse(c.text) as { text: string; isError: boolean }));
+      expect(refused).toEqual(Array(2).fill({ text: 'The write-up doesn\'t fit: report.problems[0].findings: "1:9" isn\'t one of the findings (1:1). Fix it and call review_report again.', isError: true }));
+      expect(held.codeReview!.counts).toEqual({ blocker: 1, major: 0, minor: 0 });
+      const detail = env.core.reviews.detail(s.id);
+      expect(detail.writeups).toEqual([]);
+      expect(detail.findings[0]).toMatchObject({ kept: true, comment: 'Off by one.' });
+      expect(detail.findings[0].title).toBeUndefined();
+      expect(all<{ text: string }>(env.core.db, `SELECT text FROM session_events WHERE session_id = ? AND text LIKE '%write-up%'`, s.id).map((e) => e.text))
+        .toEqual(["The code review's write-up didn't come: round 1's findings show as the passes wrote them"]);
+    });
+
+    it('is sent again by a Retry without that counting as asking again, from scoring though the strategy has no scores', async () => {
+      const s = await task({ review: { strategy: 'sirius-1.0', check: true } });
+      fake('review-reports.json', { all: { summary: 'The lock is never released.', findings: [one(2, 'blocker', 'Off by one.')] } });
+      await env.core.sessions.action(s.id, 'open-pr');
+      await waiting(s.id);
+      expect(asks(s.id)).toHaveLength(2);
+      // Now it would come, but not the first time it's asked for.
+      fake('review-writeups.json', { r1w: writeup([problem(['1:1'], 'Calls of f are one short')]) });
+      fake('review-skip-once', ['r1w']);
+      await env.core.sessions.action(s.id, 'review-cancel');
+      await env.core.sessions.action(s.id, 'review-retry');
+      await waiting(s.id);
+      // The Retry's own send, then the one ask again.
+      expect(asks(s.id)).toHaveLength(4);
+      const detail = env.core.reviews.detail(s.id);
+      expect(detail.findings).toMatchObject([{ key: '1:1', kept: true, title: 'Calls of f are one short' }]);
+      // The sweep wasn't run again: its pass's note is there once.
+      expect(detail.notes).toEqual([{ round: 1, text: 'The lock is never released.' }]);
+    });
+
+    it('goes when a Retry asks for a score again: the scorer gets its one ask again, then the write-up is asked for afresh', async () => {
+      const s = await task({ review: { check: true } });
+      fake('review-reports.json', { ...LEDGERS, diff: { summary: 'LGTM', findings: [one(2, 'blocker', 'Off by one.'), one(5, 'minor', 'Nit.')] } });
+      // The second scorer never reports, and neither does the write-up: both findings wait, as the passes wrote them.
+      fake('review-skip', ['r1c2']);
+      await env.core.sessions.action(s.id, 'open-pr');
+      await waiting(s.id);
+      const scoreAsks = () => sent(s.id, 'score 2 findings');
+      expect([scoreAsks().length, asks(s.id).length]).toEqual([2, 2]);
+      expect(env.core.reviews.detail(s.id).findings.map((f) => f.verdict)).toEqual(['confirmed', null]);
+
+      // On the Retry the scorer fails once more, then reports; the write-up comes too.
+      fake('review-skip', []);
+      fake('review-skip-once', ['r1c2']);
+      fake('review-writeups.json', { r1w: writeup([problem(['1:1'], 'Calls of f are one short'), problem(['1:2'], 'A nit')]) });
+      await env.core.sessions.action(s.id, 'review-cancel');
+      await env.core.sessions.action(s.id, 'review-retry');
+      await waiting(s.id);
+      expect([scoreAsks().length, asks(s.id).length]).toEqual([4, 3]);
+      expect(env.core.reviews.detail(s.id).findings).toMatchObject([{ verdict: 'confirmed', title: 'Calls of f are one short' }, { verdict: 'confirmed', title: 'A nit' }]);
     });
   });
 

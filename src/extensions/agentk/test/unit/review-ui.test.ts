@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DESCRIBE_INTERRUPTED, REVIEW_LEFT_CODE, type CodeReviewDetail, type CodeReviewFinding, type CodeReviewSummary } from '../../src/shared/codereview';
 import type { Session } from '../../src/shared/types';
 import { FindingRow } from '../../src/web/components/ReviewFindings.js';
-import { canRunReview, findingGroups, findingsAutoOpen, findingsCountsText, findingsReviewing, reviewBadge, stageChipText, withOverride } from '../../src/web/util.js';
+import { canRunReview, findingGroups, findingsAutoOpen, findingsCountsText, findingsReviewing, latestWriteup, placeNames, reviewBadge, reviewNotes, stageChipText, withOverride } from '../../src/web/util.js';
 
 describe('stageChipText', () => {
   const review = (state: CodeReviewSummary['state'], detail: string | null, onDemand = false) => ({ state, detail, onDemand }) as CodeReviewSummary;
@@ -56,7 +56,7 @@ describe('findingGroups', () => {
 
   it('is one unnamed group for a one-round, one-sweep review', () => {
     expect(findingGroups([f('a', 1, 1), f('b', 1, 1)])).toEqual([
-      { key: '1:1', label: 'Findings', findings: [f('a', 1, 1), f('b', 1, 1)], dismissed: [] },
+      { key: '1:1', label: 'Findings', findings: [f('a', 1, 1), f('b', 1, 1)], dismissed: [], dropped: [] },
     ]);
   });
 
@@ -69,15 +69,49 @@ describe('findingGroups', () => {
     ]);
   });
 
-  it("puts each group's dropped findings, and the ones the user dismissed, under dismissed, apart from its kept ones and the running round's pending ones, in the order they came", () => {
+  it("keeps each group's kept findings and the running round's pending ones apart from the ones the user dismissed and the ones the review dropped, in the order they came", () => {
     const groups = findingGroups([
       f('a', 1, 1, false), f('b', 1, 1), f('c', 1, 1, false), f('d', 1, 1), f('e', 2, 1, false), f('h', 2, 1, true, false, true), f('i', 2, 1),
+      // Dismissed and sent: the review's record of it.
+      { ...f('j', 2, 1, false), dropped: 'dismissed by you' },
       f('f', 3, 1, false, true), f('g', 3, 1, false, true),
     ]);
-    expect(groups.map((g) => [g.label, g.findings.map((x) => x.key), g.dismissed.map((x) => x.key)])).toEqual([
-      ['Round 1', ['b', 'd'], ['a', 'c']],
-      ['Round 2', ['i'], ['e', 'h']],
-      ['Round 3', ['f', 'g'], []],
+    expect(groups.map((g) => [g.label, g.findings.map((x) => x.key), g.dismissed.map((x) => x.key), g.dropped.map((x) => x.key)])).toEqual([
+      ['Round 1', ['b', 'd'], [], ['a', 'c']],
+      ['Round 2', ['i'], ['h', 'j'], ['e']],
+      ['Round 3', ['f', 'g'], [], []],
+    ]);
+  });
+
+  it('puts the worst first, and leaves out a finding the write-up folded into another, which shows under that one', () => {
+    const sev = (key: string, severity: CodeReviewFinding['severity'], over: Partial<CodeReviewFinding> = {}) => ({ ...f(key, 1, 1), severity, ...over });
+    // The only finding of sweep 2 was folded: no group, and no sweep to name.
+    const groups = findingGroups([sev('a', 'minor'), sev('b', 'blocker'), sev('c', 'minor'), sev('d', 'major'), { ...sev('e', 'major', { mergedInto: 'b' }), kept: false, sweep: 2 }]);
+    expect(groups.map((g) => [g.label, g.findings.map((x) => x.key), g.dropped])).toEqual([['Findings', ['b', 'd', 'a', 'c'], []]]);
+  });
+});
+
+describe("the panel's notes and places", () => {
+  const writeup = (round: number, notes: string) => ({ round, what: `Round ${round}.`, where: [], notes });
+
+  it("shows a round's write-up notes in place of its passes' summaries, which it keeps aside, and leads with the last write-up, marked when a later round has none", () => {
+    const detail = {
+      review: { round: 3 },
+      notes: [{ round: 1, text: 'No blocking issues.' }, { round: 2, text: 'The migration has no down step.' }, { round: 3, text: ' ' }, { round: 3, text: 'Meko was down.' }],
+      writeups: [writeup(1, ''), writeup(3, 'Round 1 left the lock in place.')],
+    };
+    expect(reviewNotes(detail)).toEqual({
+      shown: [{ round: 2, text: 'The migration has no down step.' }, { round: 3, text: 'Round 1 left the lock in place.' }],
+      passes: [{ round: 1, text: 'No blocking issues.' }, { round: 3, text: 'Meko was down.' }],
+    });
+    expect(latestWriteup(detail)).toMatchObject({ what: 'Round 3.', earlier: false });
+    expect(latestWriteup({ ...detail, review: { round: 4 } })).toMatchObject({ what: 'Round 3.', earlier: true });
+    expect(latestWriteup({ review: { round: 1 }, writeups: [] })).toBeNull();
+  });
+
+  it('names a file by as little of its path as tells it from the others', () => {
+    expect([...placeNames(['src/server/a/list.ts', 'src/web/a/list.ts', 'src/web/b/list.ts', 'src/web/util.ts', 'README.md', 'src/web/util.ts'])]).toEqual([
+      ['src/server/a/list.ts', 'server/a/list.ts'], ['src/web/a/list.ts', 'web/a/list.ts'], ['src/web/b/list.ts', 'b/list.ts'], ['src/web/util.ts', 'util.ts'], ['README.md', 'README.md'],
     ]);
   });
 });
@@ -176,12 +210,36 @@ describe('reviewBadge', () => {
   });
 });
 
-describe("a finding's file:line", () => {
+describe("a finding's row", () => {
   const finding = {
     key: '1:0', round: 1, sweep: 1, file: 'src/a.ts', line: 42, severity: 'major', comment: 'Off by one.', passes: ['bugs'],
     gotchas: [], credits: [], verdict: null, confidence: null, reason: null, kept: true, dropped: null, outcome: null,
   } as unknown as CodeReviewFinding;
   const render = (onOpen?: () => void) => renderToStaticMarkup(createElement(FindingRow, { f: finding, onOpen, draft: null, onDraft: () => {} }));
+
+  it('leads a written-up finding with its title, places, what happens and the fix, and keeps how the review got there closed', () => {
+    const main = { ...finding, title: 'The loop skips the first item', happens: 'The count is one short.', fix: 'Start at zero.', unsure: 'What the caller passes.', verdict: 'confirmed', confidence: 75, reason: 'The loop starts at one.' } as CodeReviewFinding;
+    const folded = [{ ...finding, key: '1:1', line: 50, kept: false, mergedInto: '1:0', comment: 'The same, at the caller.', passes: ['dependents'] } as CodeReviewFinding];
+    const html = renderToStaticMarkup(createElement(FindingRow, { f: main, folded, name: () => 'a.ts', onOpen: () => {}, draft: null, onDraft: () => {} }));
+    const closed = html.indexOf('<details');
+    for (const first of ['<span class="rv-title">The loop skips the first item</span>', 'title="Show src/a.ts:42 in Changes">a.ts:42</button>', '>:50</button>', 'The count is one short.', '<b>Fix:</b> Start at zero.', 'Not checked: What the caller passes.']) {
+      expect(html.indexOf(first)).toBeGreaterThan(-1);
+      expect(html.indexOf(first)).toBeLessThan(closed);
+    }
+    for (const later of ['Off by one.', 'The same, at the caller.', 'Raised by dependents', 'confirmed (75)', 'The loop starts at one.']) expect(html.indexOf(later)).toBeGreaterThan(closed);
+    // Kept is the usual case: only another status is named.
+    expect(html).not.toContain('rv-kept');
+  });
+
+  it("shows a finding the review dropped with why, and one without a write-up with its pass's comment", () => {
+    const dropped = renderToStaticMarkup(createElement(FindingRow, { f: { ...finding, kept: false, dropped: 'refuted', verdict: 'refuted', confidence: 10, reason: 'The guard is at a.ts:9.' } as CodeReviewFinding, draft: null, onDraft: () => {} }));
+    expect(dropped).toContain('<span class="rv-kept">dropped: refuted</span>');
+    expect(dropped).toContain('The guard is at a.ts:9.');
+    expect(dropped).not.toContain('<details');
+    const plain = render();
+    expect(plain.indexOf('Off by one.')).toBeLessThan(plain.indexOf('<details'));
+    expect(plain.indexOf('Raised by bugs')).toBeGreaterThan(plain.indexOf('<details'));
+  });
 
   it('is a button that shows the line in Changes when the panel can open them, and plain text otherwise', () => {
     expect(render(() => {})).toContain('<button class="link-btn mono rv-where" title="Show this line in Changes">src/a.ts:42</button>');
