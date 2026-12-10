@@ -400,9 +400,10 @@ func TestPromoteAndArtifacts(t *testing.T) {
 // Two end users in one datapack: filters keep each one's memories and conversations to itself.
 func TestSearchFilters(t *testing.T) {
 	e := testenv.Start(t, testenv.Options{})
+	tiers := map[string]string{"alice": "1", "bob": "2"}
 	for _, u := range []string{"alice", "bob"} {
 		ok(t, e, "memory_add", map[string]any{"text": u + " wants the release train on tuesdays",
-			"conversation_id": "c", "metadata": `{"end_user_id":"` + u + `","tier":` + map[string]string{"alice": "1", "bob": "2"}[u] + `}`})
+			"conversation_id": "c", "metadata": `{"end_user_id":"` + u + `","tier":` + tiers[u] + `}`})
 		conv := str(ok(t, e, "conversation_create", map[string]any{"session_id": u, "title": u + "'s chat",
 			"metadata": `{"end_user_id":"` + u + `"}`}).JSON["id"])
 		ok(t, e, "conversation_add_message", map[string]any{"conversation_id": conv,
@@ -419,7 +420,7 @@ func TestSearchFilters(t *testing.T) {
 		if tool == "context_search" {
 			list = obj(list)["memory"]
 		}
-		var users []string
+		users := make([]string, 0, len(arr(list)))
 		for _, m := range arr(list) {
 			users = append(users, str(obj(obj(m)["metadata"])["end_user_id"]))
 		}

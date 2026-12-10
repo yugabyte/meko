@@ -305,7 +305,7 @@ func TestChunkSearchFiltered(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %v", f, err)
 		}
-		var texts []string
+		texts := make([]string, 0, len(hits))
 		for _, h := range hits {
 			texts = append(texts, h.Text)
 		}
@@ -326,13 +326,15 @@ func TestChunkSearchFiltered(t *testing.T) {
 	if got := search(Filter{"user_id": "someone else"}); len(got) != 0 {
 		t.Errorf("another user: %v", got)
 	}
-	if got := search(Filter{"OR": []any{map[string]any{"end_user_id": "alice"}, map[string]any{"agent_id": "other"}}}); len(got) != 2 {
+	alicesOrOthers := Filter{"OR": []any{map[string]any{"end_user_id": "alice"}, map[string]any{"agent_id": "other"}}}
+	if got := search(alicesOrOthers); len(got) != 2 {
 		t.Errorf("OR: %v", got)
 	}
 	if got := search(nil); len(got) != 2 || got[0][:3] != "bob" {
 		t.Errorf("no filter: %v", got)
 	}
-	if _, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "", Filter{"n": map[string]any{"near": 1}}, "me"); !errors.Is(err, ErrBadFilter) {
+	bad := Filter{"n": map[string]any{"near": 1}}
+	if _, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "", bad, "me"); !errors.Is(err, ErrBadFilter) {
 		t.Errorf("a bad filter: %v", err)
 	}
 }
