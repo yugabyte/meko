@@ -1,0 +1,23 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Organization",
+      "rows": 800000,
+      "data_kb": 140625,
+      "index_kb": 35156
+    },
+    {
+      "table": "dbo.Contact",
+      "rows": 400000,
+      "data_kb": 70312,
+      "index_kb": 17578
+    },
+    {
+      "table": "dbo.Activity",
+      "rows": 266666,
+      "data_kb": 46874,
+      "index_kb": 11718
+    }
+  ]
+}

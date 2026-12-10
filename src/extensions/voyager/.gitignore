@@ -1,0 +1,7 @@
+bin/
+web/node_modules/
+# The built UI (make web); the root .gitignore's dist/ covers it too.
+cmd/voyager/web/dist/
+# Made by demo/setup/up.sh: a Node 22 for the UI and Meko builds, and the setup logs.
+.tools/
+demo/setup/logs/

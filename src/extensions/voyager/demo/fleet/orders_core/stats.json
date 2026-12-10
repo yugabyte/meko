@@ -1,0 +1,29 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "sales.Customer",
+      "rows": 4000000,
+      "data_kb": 703125,
+      "index_kb": 175781
+    },
+    {
+      "table": "sales.Order",
+      "rows": 2000000,
+      "data_kb": 351562,
+      "index_kb": 87890
+    },
+    {
+      "table": "sales.OrderLine",
+      "rows": 1333333,
+      "data_kb": 234374,
+      "index_kb": 58593
+    },
+    {
+      "table": "sales.CustomerStaging",
+      "rows": 0,
+      "data_kb": 0,
+      "index_kb": 0
+    }
+  ]
+}

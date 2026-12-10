@@ -7,7 +7,7 @@
 #
 # Not through a pipe: without pipefail a failed diff would read as no changes.
 # Reads changed paths, one per line, and prints `agentk=true|false`,
-# `meko=true|false` and `present=true|false`, ready for $GITHUB_OUTPUT. --all
+# `meko=true|false`, `present=true|false` and `voyager=true|false`, ready for $GITHUB_OUTPUT. --all
 # prints all true (pushes to main check everything). A path no rule claims runs
 # them all, so a new root file can't skip a component; root Markdown, .claude/ and
 # assets/ run none. Nor does Markdown only people read: a component's README, CONTRIBUTING,
@@ -35,17 +35,19 @@ doc() {
 agentk=false
 meko=false
 present=false
+voyager=false
 
 if [ "${1:-}" = "--all" ] && [ $# -eq 1 ]; then
   agentk=true
   meko=true
   present=true
+  voyager=true
 elif [ $# -eq 0 ]; then
   while IFS= read -r path || [ -n "$path" ]; do
     case $path in
       '') ;;
       # The CI workflow and this script decide what runs: check every component.
-      .github/workflows/ci.yml | scripts/ci-scope.sh) agentk=true meko=true present=true ;;
+      .github/workflows/ci.yml | scripts/ci-scope.sh) agentk=true meko=true present=true voyager=true ;;
       # Where Meko's data folder is: Meko's paths.Resolve, and Kode's and Present's mekoHome, are tested against it.
       src/meko/internal/paths/testdata/resolve-cases.json) agentk=true meko=true present=true ;;
       # Markdown a test reads: Meko's docs and test fixtures. These match before a component's docs.
@@ -56,12 +58,13 @@ elif [ $# -eq 0 ]; then
       src/extensions/present/*) doc "$path" || present=true ;;
       src/extensions/agentk/*) doc "$path" || agentk=true ;;
       scripts/* | .github/*) agentk=true ;;
+      src/extensions/voyager/*) doc "$path" || voyager=true ;;
       src/meko/*) doc "$path" || meko=true ;;
       # Agents' skills, and the README badges in assets/ that others embed: no component tests or ships them.
       .claude/* | assets/*) ;;
-      */*) agentk=true meko=true present=true ;;
+      */*) agentk=true meko=true present=true voyager=true ;;
       *.md) ;;
-      *) agentk=true meko=true present=true ;;
+      *) agentk=true meko=true present=true voyager=true ;;
     esac
   done
 else
@@ -69,4 +72,4 @@ else
   exit 2
 fi
 
-printf 'agentk=%s\nmeko=%s\npresent=%s\n' "$agentk" "$meko" "$present"
+printf 'agentk=%s\nmeko=%s\npresent=%s\nvoyager=%s\n' "$agentk" "$meko" "$present" "$voyager"

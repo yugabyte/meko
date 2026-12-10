@@ -1,0 +1,13 @@
+sqlserver:feature:identity	feature	dbo.Author,dbo.Book,dbo.Sale
+sqlserver:fn:getdate	fn	dbo.Author,dbo.Book,dbo.Sale,dbo.usp_UpsertBook
+sqlserver:proc:pattern=merge	pattern	dbo.usp_UpsertBook
+sqlserver:proc:pattern=simple	pattern	dbo.usp_GetBooksByAuthor
+sqlserver:type:bigint	type	dbo.Sale
+sqlserver:type:bit	type	dbo.Book,dbo.usp_UpsertBook
+sqlserver:type:date	type	dbo.Book
+sqlserver:type:datetime	type	dbo.Author,dbo.Book,dbo.Sale
+sqlserver:type:decimal	type	dbo.Book,dbo.Sale,dbo.usp_UpsertBook
+sqlserver:type:int	type	dbo.Author,dbo.Book,dbo.Sale,dbo.usp_GetBooksByAuthor,dbo.usp_UpsertBook
+sqlserver:type:nvarchar	type	dbo.Author,dbo.Book,dbo.usp_UpsertBook
+sqlserver:type:varchar	type	dbo.Book,dbo.usp_UpsertBook
+sqlserver:view:pattern=simple	pattern	dbo.vBookSales

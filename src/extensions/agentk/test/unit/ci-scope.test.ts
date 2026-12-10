@@ -18,7 +18,8 @@ const run = (...paths: string[]) => {
   expect(r.status, r.stderr).toBe(0);
   return r.stdout;
 };
-const out = (agentk: boolean, meko: boolean, present = false) => `agentk=${agentk}\nmeko=${meko}\npresent=${present}\n`;
+const out = (agentk: boolean, meko: boolean, present = false, voyager = false) =>
+  `agentk=${agentk}\nmeko=${meko}\npresent=${present}\nvoyager=${voyager}\n`;
 
 describe('ci-scope.sh', () => {
   it.each([
@@ -31,26 +32,29 @@ describe('ci-scope.sh', () => {
     ['src/extensions/present/src/server/cli.ts', false, false, true],
     ['src/extensions/present/AGENTS.md', false, false, false],
     ['src/extensions/present/test/fixtures/a.md', false, false, true],
+    ['src/extensions/voyager/internal/mf/env.go', false, false, false, true],
+    ['src/extensions/voyager/docs/architecture.md', false, false, false, false],
+    ['src/extensions/voyager/demo/RUN.md', false, false, false, true],
     ['src/extensions/agentk/README.md', false, false, false],
     ['src/extensions/agentk/docs/design/releases.md', false, false, false],
     ['src/extensions/agentk/src/web/REVIEW.md', false, false, false],
     ['src/extensions/agentk/test/fixtures/a.md', true, false, false],
     ['src/extensions/agentk/src/workshops/agentk-101/repo/README.md', true, false, false],
-    ['src/meko/internal/paths/testdata/resolve-cases.json', true, true, true],
-    ['.github/workflows/ci.yml', true, true, true],
-    ['scripts/ci-scope.sh', true, true, true],
+    ['src/meko/internal/paths/testdata/resolve-cases.json', true, true, true, false],
+    ['.github/workflows/ci.yml', true, true, true, true],
+    ['scripts/ci-scope.sh', true, true, true, true],
     ['AGENTS.md', false, false, false],
     ['.claude/skills/commit/SKILL.md', false, false, false],
     ['assets/badges/meko-context.svg', false, false, false],
-    ['.gitignore', true, true, true],
+    ['.gitignore', true, true, true, true],
     // Old locations, now no component's: a path no rule claims runs them all.
-    ['backend/go.mod', true, true, true],
-    ['extensions/agentk/src/a.ts', true, true, true],
-    ['docs/new.md', true, true, true],
-    ['docs/README.md', true, true, true],
+    ['backend/go.mod', true, true, true, true],
+    ['extensions/agentk/src/a.ts', true, true, true, true],
+    ['docs/new.md', true, true, true, true],
+    ['docs/README.md', true, true, true, true],
     ['scripts/README.md', true, false, false],
-  ])('%s runs agentk=%s meko=%s present=%s', (path, agentk, meko, present) => {
-    expect(run(path)).toBe(out(agentk, meko, present));
+  ])('%s runs agentk=%s meko=%s present=%s voyager=%s', (path, agentk, meko, present, voyager = false) => {
+    expect(run(path)).toBe(out(agentk, meko, present, voyager));
   });
 
   it('runs each component any path needs', () => {
@@ -66,7 +70,7 @@ describe('ci-scope.sh', () => {
   });
 
   it('runs everything with --all', () => {
-    expect(scope('', '--all').stdout).toBe(out(true, true, true));
+    expect(scope('', '--all').stdout).toBe(out(true, true, true, true));
   });
 
   it('exits 2 on bad usage', () => {

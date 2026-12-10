@@ -23,6 +23,7 @@ jobs:
       agentk: ${{ steps.scope.outputs.agentk }}
       meko: ${{ steps.scope.outputs.meko }}
       present: ${{ steps.scope.outputs.present }}
+      voyager: ${{ steps.scope.outputs.voyager }}
     steps:
       # A PR runs on GitHub's merge commit, whose first parent is the base branch: two commits
       # are enough to diff it.
@@ -184,13 +185,50 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # Voyager (src/extensions/voyager): one Go binary, pure
+  # Go (SQLite through modernc), with its UI built by Vite and embedded. Its tests need no
+  # database, Meko or Meko Cloud: they run against fakes and the sample schemas.
+  voyager:
+    name: Voyager (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.voyager == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/extensions/voyager
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/extensions/voyager/go.mod
+          cache-dependency-path: src/extensions/voyager/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/extensions/voyager/web/package-lock.json
+
+      # The UI first (tsc, then vite into cmd/voyager/web/dist), so the binary embeds it.
+      - run: make web
+      - run: make build
+      - run: ./bin/me_voyager version
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: make test
+
   # Merging into main requires this check and `PR title` by name: renaming it means updating the
   # branch rules. It passes when every job in needs passed or was skipped, so a new component's
   # job goes into needs (src/extensions/agentk/test/unit/ci-scope.test.ts checks).
   gate:
     name: CI gate
     if: always()
-    needs: [changes, agentk, meko, present]
+    needs: [changes, agentk, meko, present, voyager]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

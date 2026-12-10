@@ -1,0 +1,23 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Carrier",
+      "rows": 600000,
+      "data_kb": 105468,
+      "index_kb": 26367
+    },
+    {
+      "table": "dbo.Shipment",
+      "rows": 300000,
+      "data_kb": 52734,
+      "index_kb": 13183
+    },
+    {
+      "table": "dbo.CarrierStaging",
+      "rows": 0,
+      "data_kb": 0,
+      "index_kb": 0
+    }
+  ]
+}

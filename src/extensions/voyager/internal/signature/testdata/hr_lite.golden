@@ -1,0 +1,13 @@
+sqlserver:feature:identity	feature	dbo.Department,dbo.Employee,dbo.Position,dbo.TimeOff
+sqlserver:fn:getdate	fn	dbo.Department,dbo.Employee,dbo.TimeOff
+sqlserver:proc:pattern=simple	pattern	dbo.usp_GetEmployeesByDepartment
+sqlserver:type:bigint	type	dbo.TimeOff
+sqlserver:type:bit	type	dbo.Employee,dbo.TimeOff
+sqlserver:type:date	type	dbo.Employee,dbo.EmployeePosition,dbo.TimeOff
+sqlserver:type:datetime	type	dbo.Department,dbo.Employee,dbo.TimeOff
+sqlserver:type:decimal	type	dbo.Employee,dbo.Position,dbo.TimeOff
+sqlserver:type:int	type	dbo.Department,dbo.Employee,dbo.EmployeePosition,dbo.Position,dbo.TimeOff,dbo.usp_GetEmployeesByDepartment
+sqlserver:type:nvarchar	type	dbo.Department,dbo.Employee,dbo.Position,dbo.TimeOff
+sqlserver:type:smallint	type	dbo.Position
+sqlserver:type:varchar	type	dbo.Department,dbo.Employee
+sqlserver:view:pattern=simple	pattern	dbo.vActiveEmployees

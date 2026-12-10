@@ -102,6 +102,22 @@ var Known = map[string]Catalog{
 		// A presentation is live: an automatic update waits for the next check.
 		BusyArgs: []string{"_busy"},
 	},
+	// Voyager (src/extensions/voyager): migrates fleets of SQL
+	// Server databases to Postgres in Meko Cloud and learns through datapacks. Not Managed: it has
+	// no releases yet, so Meko uses the me_voyager it finds on PATH (a build from source) and never
+	// updates it. No Summary until it has releases: meko install's picker would offer an install
+	// that can't be done.
+	"voyager": {
+		Title: "Voyager",
+		Description: "Migrates fleets of SQL Server databases to Postgres in Meko Cloud, and gets cheaper with " +
+			"every migration: what it learns lives in your datapacks.",
+		Command:       "me_voyager",
+		Verb:          "voyager",
+		TagPrefixes:   []string{"voyager-v"},
+		RemoveArgs:    []string{"uninstall", "--non-interactive"},
+		UninstallArgs: []string{"uninstall", "--purge", "--non-interactive"},
+		WebUI:         true,
+	},
 }
 
 // KnownNames lists the extensions meko extension install knows, in order.
