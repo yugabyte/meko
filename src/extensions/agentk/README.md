@@ -96,5 +96,6 @@ Meko Cloud first (`[web] signin = "cloud"` in Meko's `config.toml`).
 ## Docs
 
 - [Features](docs/features.md) and [install details](docs/install.md)
+- [Code review guide](docs/code-review-guide.md): set up and run Kode's code review, for people and their agents
 - [Design](docs/design.md): how Kode works, one file per area
 - [Contributing](../../../CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for Kode's commands and map
