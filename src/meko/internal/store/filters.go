@@ -21,6 +21,12 @@ type Filter map[string]any
 // logicalOps maps mem0's spellings of the logical operators to one.
 var logicalOps = map[string]string{"AND": "AND", "OR": "OR", "NOT": "NOT", "$and": "AND", "$or": "OR", "$not": "NOT"}
 
+// CheckFilter says why f isn't a filter the store can run, or nil when it is.
+func CheckFilter(f Filter) error {
+	_, _, err := filterSQL(f, func(string) (string, []any) { return "x", nil })
+	return err
+}
+
 // filterSQL compiles f into a SQL condition (with ? placeholders) over a row whose payload keys map
 // to SQL expressions through col. Values are always bound as parameters, never spliced in.
 func filterSQL(f Filter, col func(key string) (expr string, args []any)) (string, []any, error) {
@@ -104,6 +110,9 @@ func condition(expr string, exprArgs []any, v any) (string, []any, error) {
 			return "", nil, fmt.Errorf("an operator object needs exactly one operator")
 		}
 		for op, arg := range v {
+			if op != "in" && op != "nin" && op != "eq" && !scalar(arg) {
+				return "", nil, fmt.Errorf("%s needs a string, number, boolean or null", op)
+			}
 			switch op {
 			case "eq":
 				return condition(expr, exprArgs, arg)
@@ -140,6 +149,11 @@ func repeat(exprArgs []any, arg any) []any {
 }
 
 func inList(expr string, exprArgs, list []any, negate bool) (string, []any, error) {
+	for _, v := range list {
+		if !scalar(v) {
+			return "", nil, fmt.Errorf("a list holds strings, numbers, booleans or nulls")
+		}
+	}
 	if len(list) == 0 {
 		if negate {
 			return "1", nil, nil
@@ -152,4 +166,13 @@ func inList(expr string, exprArgs, list []any, negate bool) (string, []any, erro
 		return "(" + expr + " IS NULL OR " + expr + " NOT IN (" + q + "))", args, nil
 	}
 	return expr + " IN (" + q + ")", append(append([]any{}, exprArgs...), list...), nil
+}
+
+// scalar says whether v is a value SQL can compare: a string, number, boolean or null.
+func scalar(v any) bool {
+	switch v.(type) {
+	case []any, map[string]any:
+		return false
+	}
+	return true
 }

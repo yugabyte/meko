@@ -160,11 +160,21 @@ of what mem0 asks for on a datapack's collection: mem0's candidates are then exa
 returns, and Meko's score, not upstream's ranking, picks the top `limit` from all of them (240
 nearest memories and 240 keyword hits for the default limit of 10).
 
+A search's own `filters` ([api.md](api.md#search-filters)) never go through mem0's filter
+handling: mem0 3.3 flattens an `AND`'s conditions into one object and lays them over its own, so a
+condition on `user_id` would replace the caller's scope and two on one key would keep only the
+last. The context engine passes the filter as a one-item list under `meko_filters`, which mem0
+leaves alone, and the store provider sends it to the store as an `AND` beside mem0's ids. The
+entity collection's search gets only the ids, so entity boosts only rescore the filtered
+candidates.
+
 ## Conversations (`internal/memory`)
 
 - `CreateConversation`, `AddMessage`, `GetConversation`, `ListConversations`,
   `UpdateConversation`, `DeleteConversation`, `SetConversationSearchOptOut`,
-  `SearchConversations`: what the conversation tools and `context_search` call.
+  `SearchConversations` (`SearchConversationsWhere` with a filter on the conversations' metadata
+  and columns, run on 10× the chunk candidates): what the conversation tools and `context_search`
+  call.
 - A turn is searchable when its input or output has 40 characters or more, its conversation has a
   datapack, the datapack hasn't opted out, and the caller didn't ask to skip it; the reply's
   `conversation_search_skipped` names which of the last three kept a substantive turn out (a short

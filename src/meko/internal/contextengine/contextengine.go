@@ -341,6 +341,8 @@ type SearchRequest struct {
 	ConversationID string `json:"conversation_id,omitempty"`
 	Query          string `json:"query"`
 	Limit          int    `json:"limit,omitempty"`
+	// Filters, if set, is a mem0 filter on the memories' metadata, applied with the ids above.
+	Filters map[string]any `json:"filters,omitempty"`
 }
 
 // Memory is a memory in prod Meko's reply shape.

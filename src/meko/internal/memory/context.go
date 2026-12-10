@@ -26,6 +26,9 @@ type ContextSearch struct {
 	KnowledgeBase  bool
 	// MinRawSimilarity, if set, drops memories whose cosine is below it.
 	MinRawSimilarity float64
+	// Filters, if set, keeps the memories and conversations whose metadata matches; the knowledge
+	// base, shared by the whole datapack, isn't filtered.
+	Filters store.Filter
 }
 
 // ContextResults is each source's results. A nil source wasn't searched: it wasn't asked for, or
@@ -61,7 +64,8 @@ func (s *Service) ContextSearch(ctx context.Context, r ContextSearch) (ContextRe
 		go func() {
 			defer wg.Done()
 			start := time.Now()
-			res, err := s.SearchMemories(ctx, Search{DatapackID: r.DatapackID, Query: r.Query, Limit: r.Limit})
+			res, err := s.SearchMemories(ctx, Search{DatapackID: r.DatapackID, Query: r.Query, Limit: r.Limit,
+				Filters: r.Filters})
 			if err != nil {
 				res = s.failedSource("memory", err)
 			} else if r.MinRawSimilarity > 0 {
@@ -97,7 +101,7 @@ func (s *Service) ContextSearch(ctx context.Context, r ContextSearch) (ContextRe
 		go func() {
 			defer wg.Done()
 			start := time.Now()
-			res, err := s.SearchConversations(ctx, r.DatapackID, r.ConversationID, r.Query)
+			res, err := s.SearchConversationsWhere(ctx, r.DatapackID, r.ConversationID, r.Query, r.Filters)
 			if err != nil {
 				if s.failedSource("conversation", err) == nil {
 					return

@@ -255,3 +255,100 @@ func TestLatestMessages(t *testing.T) {
 		t.Errorf("the two before them: %s", got)
 	}
 }
+
+// A filter keeps the chunks of the conversations whose metadata, columns or local user match, and
+// runs on more candidates than it returns, so a match past the first k still comes back.
+func TestChunkSearchFiltered(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	convs := []Conversation{
+		{ID: "c1", DatapackID: "a", AgentID: "ag", Title: "t", Metadata: map[string]any{"end_user_id": "alice", "n": 1}},
+		{ID: "c2", DatapackID: "a", AgentID: "ag", Title: "t", Metadata: map[string]any{"end_user_id": "bob", "n": 2}},
+		{ID: "c3", DatapackID: "a", AgentID: "other", Title: "t"},
+	}
+	for _, c := range convs {
+		if _, _, err := s.CreateConversation(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Bob's chunks are all nearer the query than Alice's one.
+	for i := range 5 {
+		if _, _, err := s.AddMessage(ctx, "a", Message{ID: fmt.Sprintf("b%d", i), ConversationID: "c2"},
+			[]string{fmt.Sprintf("bob %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []struct{ conv, id, text string }{{"c1", "a1", "alice"}, {"c3", "o1", "other"}} {
+		if _, _, err := s.AddMessage(ctx, "a", Message{ID: m.id, ConversationID: m.conv}, []string{m.text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := s.PendingChunks(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]int64, 0, len(pending))
+	vs := make([][]float32, 0, len(pending))
+	for _, c := range pending {
+		v := unit(1, 0.01, 0)
+		if c.Text == "alice" || c.Text == "other" {
+			v = unit(1, 0.5, 0)
+		}
+		ids, vs = append(ids, c.Rowid), append(vs, v)
+	}
+	if err = s.PutChunkVectors(ctx, ids, vs); err != nil {
+		t.Fatal(err)
+	}
+	search := func(f Filter) []string {
+		t.Helper()
+		hits, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "", f, "me")
+		if err != nil {
+			t.Fatalf("%v: %v", f, err)
+		}
+		var texts []string
+		for _, h := range hits {
+			texts = append(texts, h.Text)
+		}
+		return texts
+	}
+	if got := search(Filter{"end_user_id": "alice"}); len(got) != 1 || got[0] != "alice" {
+		t.Errorf("alice's: %v", got)
+	}
+	if got := search(Filter{"n": map[string]any{"gte": 2}}); len(got) != 2 || got[0][:3] != "bob" {
+		t.Errorf("n >= 2: %v", got)
+	}
+	if got := search(Filter{"agent_id": "other"}); len(got) != 1 || got[0] != "other" {
+		t.Errorf("by agent: %v", got)
+	}
+	if got := search(Filter{"user_id": "me", "end_user_id": "alice"}); len(got) != 1 {
+		t.Errorf("the local user: %v", got)
+	}
+	if got := search(Filter{"user_id": "someone else"}); len(got) != 0 {
+		t.Errorf("another user: %v", got)
+	}
+	if got := search(Filter{"OR": []any{map[string]any{"end_user_id": "alice"}, map[string]any{"agent_id": "other"}}}); len(got) != 2 {
+		t.Errorf("OR: %v", got)
+	}
+	if got := search(nil); len(got) != 2 || got[0][:3] != "bob" {
+		t.Errorf("no filter: %v", got)
+	}
+	if _, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "", Filter{"n": map[string]any{"near": 1}}, "me"); !errors.Is(err, ErrBadFilter) {
+		t.Errorf("a bad filter: %v", err)
+	}
+}
+
+func TestCheckFilter(t *testing.T) {
+	for _, f := range []Filter{nil, {"k": "v"}, {"k": []any{"a", 1.0}}, {"n": map[string]any{"gt": 1.0}},
+		{"AND": []any{map[string]any{"k": "v"}}, "NOT": []any{map[string]any{"k": nil}}}} {
+		if err := CheckFilter(f); err != nil {
+			t.Errorf("%v: %v", f, err)
+		}
+	}
+	for _, f := range []Filter{{"n": map[string]any{"near": 1.0}}, {"n": map[string]any{"gt": 1.0, "lt": 2.0}},
+		{"AND": "x"}, {"AND": []any{"x"}}, {"OR": []any{}, "$or": []any{}}, {"n": map[string]any{"gt": []any{1.0}}},
+		{"k": []any{map[string]any{}}}, {"n": map[string]any{"in": "x"}}} {
+		if err := CheckFilter(f); err == nil {
+			t.Errorf("%v was accepted", f)
+		}
+	}
+}
