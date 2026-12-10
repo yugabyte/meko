@@ -23,7 +23,7 @@
 #                 subjects that name meko, alone or in a list (feat(agentk,meko): ...), and
 #                 Present those that name present. Kode takes every subject but those that
 #                 name only meko, present (or presenter, Present's component before it was
-#                 present) or voyager (the Voyager Migration Factory's): agentk, repo, lists naming agentk or repo, and old subjects with no
+#                 present) or voyager (Voyager's): agentk, repo, lists naming agentk or repo, and old subjects with no
 #                 component or with the free-form one subjects had before 2026-10-20. So a
 #                 subject naming agentk and meko releases both
 #

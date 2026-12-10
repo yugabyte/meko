@@ -17,7 +17,7 @@ set -eu
 TYPES='feat|fix|perf|deps|ci|test|docs|nit|chore'
 RELEASE='feat|fix|perf|deps'
 # The components a title names: agentk (src/extensions/agentk), meko (Meko, in src/meko),
-# present (src/extensions/present), voyager (src/extensions/voyager-migration-factory) and repo
+# present (src/extensions/present), voyager (src/extensions/voyager) and repo
 # (the shared root), with an optional area after a
 # slash. A change that ships in more than one names each, comma-separated (feat(agentk,meko): ...),
 # and releases every product it names (scripts/release/product.sh). Each but repo is a component of

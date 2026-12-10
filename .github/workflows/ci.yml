@@ -185,11 +185,11 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The Voyager Migration Factory (src/extensions/voyager-migration-factory): one Go binary, pure
+  # Voyager (src/extensions/voyager): one Go binary, pure
   # Go (SQLite through modernc), with its UI built by Vite and embedded. Its tests need no
   # database, Meko or Meko Cloud: they run against fakes and the sample schemas.
   voyager:
-    name: Voyager Migration Factory (${{ matrix.os }})
+    name: Voyager (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.voyager == 'true'
     strategy:
@@ -200,20 +200,20 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: src/extensions/voyager-migration-factory
+        working-directory: src/extensions/voyager
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: src/extensions/voyager-migration-factory/go.mod
-          cache-dependency-path: src/extensions/voyager-migration-factory/go.sum
+          go-version-file: src/extensions/voyager/go.mod
+          cache-dependency-path: src/extensions/voyager/go.sum
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: src/extensions/voyager-migration-factory/web/package-lock.json
+          cache-dependency-path: src/extensions/voyager/web/package-lock.json
 
       # The UI first (tsc, then vite into cmd/voyager/web/dist), so the binary embeds it.
       - run: make web

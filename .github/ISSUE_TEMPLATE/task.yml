@@ -16,7 +16,7 @@ body:
         - Meko
         - Kode
         - Present
-        - Voyager Migration Factory
+        - Voyager
         - The repo (CI, scripts, docs)
   - type: textarea
     id: context

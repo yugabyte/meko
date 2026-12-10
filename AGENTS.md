@@ -5,12 +5,11 @@ Guide for coding agents (Claude Code, OpenCode, Kiro, Codex, Cursor, and others)
 This repo is becoming **meko**: Meko, with extensions that plug into it. All of its source is
 under `src/`. Meko itself is in `src/meko`; read [src/meko/AGENTS.md](src/meko/AGENTS.md) before
 changing it. Today the repo holds three extensions: **Kode**, in `src/extensions/agentk`,
-**Present**, in `src/extensions/present`, and the **Voyager Migration Factory**, a preview
-in `src/extensions/voyager-migration-factory`. Before changing anything in one, read its
-AGENTS.md ([Kode's](src/extensions/agentk/AGENTS.md), [Present's](src/extensions/present/AGENTS.md),
-[the factory's](src/extensions/voyager-migration-factory/AGENTS.md)):
-it has the map, the invariants, the commands (run from the extension's folder) and which docs to
-keep current.
+**Present**, in `src/extensions/present`, and **Voyager**, a preview, in
+`src/extensions/voyager`. Before changing anything in one, read its AGENTS.md
+([Kode's](src/extensions/agentk/AGENTS.md), [Present's](src/extensions/present/AGENTS.md),
+[Voyager's](src/extensions/voyager/AGENTS.md)): it has the map, the invariants, the commands (run from the
+extension's folder) and which docs to keep current.
 
 ## Layout
 
@@ -19,12 +18,12 @@ keep current.
 | `src/meko/` | Meko: the `meko` CLI and server, a Go module of its own (`github.com/yugabyte/meko/src/meko`) with its `Makefile`, docs and CI job (`meko` in `.github/workflows/ci.yml`), its Node context engine in `src/meko/context_engine`, and its web UI in `src/meko/web_ui`. |
 | `src/extensions/agentk/` | Kode: its code, tests, scripts, packaging and docs, with its own `package.json`. |
 | `src/extensions/present/` | Present: interactive, branching presentations built from datapacks. Its server, its pages (served by Meko at `/ext/present/`), tests and docs, with its own `package.json`. Releases on its own train, whose tarballs Meko installs and updates. |
-| `src/extensions/voyager-migration-factory/` | The Voyager Migration Factory (`me_voyager`, run as `meko voyager`), a preview: migrates SQL Server databases to Postgres in Meko Cloud and learns through datapacks. A Go module of its own with an embedded React UI and a demo (`demo/`). No releases yet: Meko runs a build from source on PATH. |
+| `src/extensions/voyager/` | Voyager (`me_voyager`, run as `meko voyager`), a preview: migrates SQL Server databases to Postgres in Meko Cloud and learns through datapacks. A Go module of its own with an embedded React UI and a demo (`demo/`). No releases yet: Meko runs a build from source on PATH. |
 | `assets/badges/` | The "meko context" badge, light and dark, that other projects' READMEs load from `main` by URL (the root README's Badges section), so the two files stay at this path, outside `src/`, and keep their names. Each is the first path of Meko's logo (`src/meko/assets/meko-logo.svg`) (the letters "meko", without "By yugabyteDB"), 13.5 px tall, then "context" outlined to paths from Inter Medium 12 px, on one baseline at y = 19.75, 10 px padding and a 6 px gap; 112×30, corners 3.5 px. Light: `#F1F3F5` fill, `#DCE0E5` border, `#121017` wordmark, `#4B5563` text. Dark: `#1C1B20`, `#34323A`, white, `#A1A1AA`. Remake them this way if the logo changes. |
 | `scripts/check-title.sh` | The commit subject and PR title rules for the whole repo. |
 | `scripts/ci-scope.sh` | Which components' CI jobs a PR runs, from the paths it changes (Markdown only people read runs none). |
 | `scripts/release/` | The release scripts the three products share, with `--product agentk\|meko\|present`: the next version, the release notes (and whether to release), and pruning old releases; and `fetch-node.sh`, which downloads, checks and unpacks the Node a release bundles, with retries. |
-| `.github/` | CI (`ci.yml`: a job per component, in `src/extensions/agentk`, `src/extensions/present`, `src/extensions/voyager-migration-factory` or `src/meko`, run only when a PR changes it, and the `CI gate` over them), the PR title check, the three release trains (`agentk-release.yml` for Kode, tags `kode-v…`, `agentk-v…` before Meko called it Kode; `meko-release.yml` for Meko, tags `meko-v…`, the repo's latest release; `present-release.yml` for Present, tags `present-v…`; each signs its `SHA256SUMS` with the key in the `release` environment, which only `main` can use, and Meko refuses a release whose signature doesn't verify: `src/meko/docs/install.md`), Dependabot, and the issue forms (`ISSUE_TEMPLATE/`: bug, feature and task; blank issues are off, and `config.yml` links "Report a vulnerability" to `SECURITY.md`). |
+| `.github/` | CI (`ci.yml`: a job per component, in `src/extensions/agentk`, `src/extensions/present`, `src/extensions/voyager` or `src/meko`, run only when a PR changes it, and the `CI gate` over them), the PR title check, the three release trains (`agentk-release.yml` for Kode, tags `kode-v…`, `agentk-v…` before Meko called it Kode; `meko-release.yml` for Meko, tags `meko-v…`, the repo's latest release; `present-release.yml` for Present, tags `present-v…`; each signs its `SHA256SUMS` with the key in the `release` environment, which only `main` can use, and Meko refuses a release whose signature doesn't verify: `src/meko/docs/install.md`), Dependabot, and the issue forms (`ISSUE_TEMPLATE/`: bug, feature and task; blank issues are off, and `config.yml` links "Report a vulnerability" to `SECURITY.md`). |
 | `.claude/skills/commit/` | The commit skill: how to write commits, PR titles and PR descriptions here. |
 | `.claude/skills/issue/` | The issue skill: how to write, file and edit GitHub issues here, with the forms' sections, types and labels. |
 | `.claude/skills/side-install/` | The side-install skill: run Kode from a checkout beside the installed one (`npm run dev` on a fresh home, with the right `claude`, the user's Meko and the tour), and take it down with the demo repo and datapacks the tour made. |
@@ -36,7 +35,7 @@ keep current.
 - **Commits and PR titles** are `<type>(<component>[/<area>])[!]: <summary>` with one of nine
   types and one of the repo's components: `agentk` (`src/extensions/agentk`), `meko` (Meko, in
   `src/meko`), `present` (`src/extensions/present`), `voyager`
-  (`src/extensions/voyager-migration-factory`) or `repo` (the shared root), e.g.
+  (`src/extensions/voyager`) or `repo` (the shared root), e.g.
   `fix(agentk/web): …`. A change that ships in more than one names each, comma-separated, and
   releases each product it names: `feat(agentk,meko): …`. They're
   checked by `sh scripts/check-title.sh "<title>"` and the `PR title` workflow. Follow the commit

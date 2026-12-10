@@ -1,7 +1,7 @@
 # The issue skill (.claude/skills/issue/SKILL.md) writes agents' feature requests with these
 # headings: change both together.
 name: Feature request
-description: Something Meko, Kode, Present or the Voyager Migration Factory should do, or do differently.
+description: Something Meko, Kode, Present or Voyager should do, or do differently.
 type: Feature
 labels: [enhancement]
 body:
@@ -18,7 +18,7 @@ body:
         - Meko
         - Kode
         - Present
-        - Voyager Migration Factory
+        - Voyager
         - Not sure
     validations:
       required: true

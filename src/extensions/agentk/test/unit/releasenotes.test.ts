@@ -45,7 +45,7 @@ describe('releaseNotes', () => {
     'feat(meko,present/web): ship Present and its Meko side',
     // `presenter` was Present's component before it was `present`.
     'fix(presenter/web): a Present fix',
-    // The Voyager Migration Factory's release nothing of Kode's.
+    // Voyager's subjects release nothing of Kode's.
     'feat(voyager/install): check for Claude Code',
     'fix(meko,voyager): a catalog fix',
   ])('leaves out %j', (message) => {

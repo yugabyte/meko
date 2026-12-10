@@ -67,7 +67,7 @@ describe('release-notes.sh', () => {
     commit('fix(meko): a Meko fix');
     commit('feat(meko,present): a Meko and Present change');
     commit('fix(presenter/web): a Present fix under its old component');
-    commit('feat(voyager/install): a Voyager Migration Factory change');
+    commit('feat(voyager/install): a Voyager change');
     const r = run('release-notes.sh', ['--product', 'agentk']);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('- agentk/web: stop clipping the rail');

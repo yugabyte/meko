@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="774" viewBox="0 -4 1480 774" role="img" aria-label="People use the factory through a browser, the meko voyager CLI, or a Claude session that spawns meko voyager mcp. All three reach the me_voyager serve daemon's HTTP API over a unix socket. The daemon stores its state in a SQLite file in the extension's home and calls Meko Local's MCP endpoint over HTTP, for datapacks and for the migration targets: Meko passes the daemon's amp calls on to the Meko Cloud it is linked to, which makes one Postgres cluster per fleet. The daemon then runs SQL on those clusters directly, over TLS.">
+<style>
+  svg { --bg: #f5f7f7; --panel: #ffffff; --fg: #17201f; --muted: #5a6866; --line: #c9d2d0; --zone: #ecf0ef; --accent: #1f5fcf; --new: #e4f6e6;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  @media (prefers-color-scheme: dark) {
+    svg { --bg: #0f1514; --panel: #18201f; --fg: #e6eceb; --muted: #97a5a2; --line: #37433f; --zone: #141b1a; --accent: #82b1ff; --new: #17301f; }
+  }
+  .bg { fill: var(--bg); }
+  .zone { fill: var(--zone); stroke: var(--line); stroke-width: 1; }
+  .box { fill: var(--panel); stroke: var(--fg); stroke-width: 1.2; }
+  .box-n { fill: var(--new); stroke: var(--fg); stroke-width: 1.2; }
+  .t { fill: var(--fg); font-size: 12.5px; font-weight: 600; }
+  .s { fill: var(--muted); font-size: 11px; }
+  .m { fill: var(--fg); font-size: 10.8px; font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .z { fill: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .l { fill: var(--muted); font-size: 10.8px; }
+  .la { fill: var(--accent); font-size: 11px; font-weight: 600; }
+  .ar { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+  .ar-d { stroke: var(--fg); stroke-width: 1.2; fill: none; stroke-dasharray: 5 4; }
+  .ar-a { stroke: var(--accent); stroke-width: 2.2; fill: none; }
+  .hd { fill: var(--fg); }
+  .hd-a { fill: var(--accent); }
+  .rule { stroke: var(--line); stroke-width: 1; }
+</style>
+<rect class="bg" x="0" y="-4" width="1480" height="774"/>
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="hd"/></marker>
+        <marker id="aha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="hd-a"/></marker>
+      </defs>
+
+      <!-- zones -->
+      <text class="z" x="20" y="54">Who uses it</text>
+      <rect class="zone" x="380" y="30" width="820" height="130" rx="8"/>
+      <text class="z" x="396" y="54">Meko Local · meko serve (daemon) · linked to Meko Cloud</text>
+      <rect class="zone" x="380" y="230" width="520" height="340" rx="8"/>
+      <text class="z" x="396" y="254">me_voyager serve · the factory daemon</text>
+      <rect class="zone" x="380" y="620" width="520" height="130" rx="8"/>
+      <text class="z" x="396" y="644">Extension home on disk · &lt;meko home&gt;/extensions/voyager/</text>
+      <text class="z" x="1020" y="330">Outside systems</text>
+      <rect class="zone" x="1240" y="30" width="220" height="440" rx="8"/>
+      <text class="z" x="1256" y="54">Meko Cloud</text>
+
+      <!-- users -->
+      <rect class="box" x="20" y="75" width="190" height="60" rx="6"/>
+      <text class="t" x="115" y="100" text-anchor="middle">Person · browser</text>
+      <text class="s" x="115" y="118" text-anchor="middle">factory UI (React)</text>
+
+      <rect class="box" x="20" y="240" width="190" height="45" rx="6"/>
+      <text class="t" x="115" y="267" text-anchor="middle">Person · terminal</text>
+
+      <rect class="box-n" x="20" y="315" width="190" height="60" rx="6"/>
+      <text class="m" x="115" y="340" text-anchor="middle" style="font-weight:500;font-size:12px">meko voyager &lt;command&gt;</text>
+      <text class="s" x="115" y="358" text-anchor="middle">the CLI · board, review, promote</text>
+
+      <rect class="box" x="20" y="415" width="190" height="45" rx="6"/>
+      <text class="t" x="115" y="442" text-anchor="middle">Claude Code session</text>
+
+      <rect class="box-n" x="20" y="484" width="190" height="74" rx="6"/>
+      <text class="m" x="115" y="506" text-anchor="middle" style="font-weight:500;font-size:12px">meko voyager mcp</text>
+      <text class="s" x="115" y="525" text-anchor="middle">the same CLI, one subcommand:</text>
+      <text class="s" x="115" y="541" text-anchor="middle">an MCP server on stdio · 8 tools</text>
+
+      <!-- Meko -->
+      <rect class="box" x="400" y="70" width="200" height="70" rx="6"/>
+      <text class="t" x="500" y="99" text-anchor="middle">Web listener</text>
+      <text class="m" x="500" y="118" text-anchor="middle">proxies /ext/&lt;name&gt;/</text>
+
+      <rect class="box" x="700" y="70" width="200" height="70" rx="6"/>
+      <text class="t" x="800" y="93" text-anchor="middle">/mcp endpoint</text>
+      <text class="s" x="800" y="110" text-anchor="middle">the same tools any agent gets,</text>
+      <text class="s" x="800" y="127" text-anchor="middle">Meko Cloud's amp_* among them</text>
+
+      <rect class="box" x="980" y="70" width="200" height="70" rx="6"/>
+      <text class="t" x="1080" y="93" text-anchor="middle">Datapacks</text>
+      <text class="s" x="1080" y="110" text-anchor="middle">memories · artifacts · turns</text>
+      <text class="s" x="1080" y="127" text-anchor="middle">Meko's own store, not shared</text>
+
+      <!-- daemon parts -->
+      <rect class="box-n" x="400" y="270" width="160" height="280" rx="6"/>
+      <text class="t" x="480" y="300" text-anchor="middle">HTTP API</text>
+      <text class="s" x="480" y="322" text-anchor="middle">serves the embedded</text>
+      <text class="s" x="480" y="337" text-anchor="middle">React UI and pushes</text>
+      <text class="s" x="480" y="352" text-anchor="middle">live updates to it</text>
+      <line class="rule" x1="416" y1="380" x2="544" y2="380"/>
+      <text class="s" x="480" y="408" text-anchor="middle">listens on a unix socket</text>
+      <text class="m" x="480" y="428" text-anchor="middle">run/server.sock</text>
+      <text class="s" x="480" y="456" text-anchor="middle">Meko's proxy, the CLI</text>
+      <text class="s" x="480" y="471" text-anchor="middle">and the MCP server all</text>
+      <text class="s" x="480" y="486" text-anchor="middle">connect here</text>
+
+      <rect class="box-n" x="590" y="270" width="290" height="55" rx="6"/>
+      <text class="t" x="735" y="293" text-anchor="middle">Meko client</text>
+      <text class="m" x="735" y="311" text-anchor="middle">internal/meko</text>
+
+      <rect class="box-n" x="590" y="345" width="290" height="90" rx="6"/>
+      <text class="t" x="735" y="370" text-anchor="middle">Orchestrator + stage workers</text>
+      <text class="s" x="735" y="392" text-anchor="middle">schedules migrations and runs each stage:</text>
+      <text class="s" x="735" y="409" text-anchor="middle">assess, plan, translate, apply, migrate, verify</text>
+
+      <rect class="box-n" x="590" y="460" width="290" height="80" rx="6"/>
+      <text class="t" x="735" y="487" text-anchor="middle">Agent tasks + headless answerer</text>
+      <text class="s" x="735" y="507" text-anchor="middle">anything that needs a model becomes a task;</text>
+      <text class="s" x="735" y="523" text-anchor="middle">the answerer polls every 3 s</text>
+
+      <!-- disk -->
+      <rect class="box-n" x="400" y="658" width="300" height="78" rx="6"/>
+      <text class="m" x="550" y="678" text-anchor="middle" style="font-weight:500;font-size:12px">factory.db · the factory's own SQLite</text>
+      <text class="s" x="550" y="696" text-anchor="middle">queue · stage runs · objects · reviews</text>
+      <text class="s" x="550" y="711" text-anchor="middle">agent tasks · search log · events</text>
+      <text class="s" x="550" y="726" text-anchor="middle" style="fill:var(--fg);font-weight:600">rules index: exact signature → rule</text>
+
+      <rect class="box-n" x="720" y="658" width="160" height="78" rx="6"/>
+      <text class="m" x="800" y="680" text-anchor="middle">secret (0600)</text>
+      <text class="s" x="800" y="697" text-anchor="middle">derives cluster passwords</text>
+      <text class="m" x="800" y="716" text-anchor="middle">sources/ out/ logs/</text>
+
+      <!-- outside -->
+      <rect class="box" x="1020" y="345" width="180" height="46" rx="6"/>
+      <text class="t" x="1110" y="365" text-anchor="middle">SQL Server sources</text>
+      <text class="s" x="1110" y="381" text-anchor="middle">the fleet's databases</text>
+
+      <!-- Meko Cloud: where migrations go -->
+      <rect class="box" x="1255" y="70" width="190" height="70" rx="6"/>
+      <text class="t" x="1350" y="93" text-anchor="middle">MCP server + API</text>
+      <text class="s" x="1350" y="110" text-anchor="middle">datapacks · Postgres</text>
+      <text class="s" x="1350" y="127" text-anchor="middle">clusters · core budget</text>
+
+      <rect class="box" x="1255" y="386" width="190" height="70" rx="6"/>
+      <text class="t" x="1350" y="409" text-anchor="middle">Postgres clusters</text>
+      <text class="s" x="1350" y="426" text-anchor="middle">one per fleet,</text>
+      <text class="s" x="1350" y="443" text-anchor="middle">and its test branch</text>
+
+      <rect class="box" x="1020" y="477" width="180" height="46" rx="6"/>
+      <text class="m" x="1110" y="497" text-anchor="middle" style="font-weight:500;font-size:12px">claude -p</text>
+      <text class="s" x="1110" y="513" text-anchor="middle">headless, no tools, no MCP</text>
+
+      <!-- arrows: users -->
+      <line class="ar" x1="210" y1="105" x2="398" y2="105" marker-end="url(#ah)"/>
+      <text class="l" x="304" y="97" text-anchor="middle">opens Meko's web UI</text>
+      <text class="l" x="304" y="121" text-anchor="middle">/ext/voyager/</text>
+
+      <line class="ar" x1="500" y1="140" x2="500" y2="268" marker-end="url(#ah)"/>
+      <text class="l" x="510" y="192">reverse proxy</text>
+      <text class="l" x="510" y="207">to the unix socket</text>
+
+      <line class="ar" x1="115" y1="285" x2="115" y2="313" marker-end="url(#ah)"/>
+      <text class="l" x="125" y="303">runs a command</text>
+
+      <line class="ar" x1="210" y1="345" x2="398" y2="345" marker-end="url(#ah)"/>
+      <text class="l" x="304" y="337" text-anchor="middle">REST call (HTTP + JSON)</text>
+      <text class="l" x="304" y="361" text-anchor="middle">over the unix socket</text>
+
+      <line class="ar" x1="115" y1="460" x2="115" y2="482" marker-end="url(#ah)"/>
+      <text class="l" x="125" y="476">spawns it · MCP over stdio</text>
+
+      <line class="ar" x1="210" y1="520" x2="398" y2="520" marker-end="url(#ah)"/>
+      <text class="l" x="304" y="512" text-anchor="middle">REST call (HTTP + JSON)</text>
+      <text class="l" x="304" y="536" text-anchor="middle">over the unix socket</text>
+
+      <!-- arrows: Meko -->
+      <line class="ar-d" x1="657" y1="160" x2="657" y2="228" marker-end="url(#ah)"/>
+      <text class="l" x="667" y="185" style="font-weight:600">extension lifecycle</text>
+      <text class="l" x="667" y="200">Meko runs me_voyager</text>
+      <text class="l" x="667" y="215">start | stop | status</text>
+
+      <line class="ar-a" x1="812" y1="270" x2="812" y2="143" marker-end="url(#aha)"/>
+      <text class="la" x="824" y="185">MCP tools/call</text>
+      <text class="l" x="824" y="200">JSON-RPC over HTTP, loopback</text>
+      <text class="l" x="824" y="215">Bearer: Meko's client token</text>
+
+      <line class="ar-a" x1="900" y1="105" x2="977" y2="105" marker-end="url(#aha)"/>
+
+      <!-- arrows: outside + disk -->
+      <line class="ar" x1="880" y1="368" x2="1018" y2="368" marker-end="url(#ah)"/>
+      <text class="l" x="950" y="360" text-anchor="middle">read-only login</text>
+      <line class="ar" x1="880" y1="424" x2="1253" y2="424" marker-end="url(#ah)"/>
+      <text class="l" x="1066" y="416" text-anchor="middle">SQL over TLS, straight to the cluster</text>
+      <text class="l" x="1066" y="440" text-anchor="middle">its endpoint admits only this computer's address</text>
+
+      <!-- arrows: Meko Cloud -->
+      <path class="ar-a" d="M 860 70 L 860 16 L 1350 16 L 1350 68" marker-end="url(#aha)"/>
+      <text class="la" x="1105" y="11" text-anchor="middle">passes amp_* calls on, with Meko's own cloud key (the factory holds none)</text>
+      <line class="ar" x1="1350" y1="140" x2="1350" y2="384" marker-end="url(#ah)"/>
+      <text class="l" x="1343" y="250" text-anchor="end">makes and removes</text>
+      <text class="l" x="1343" y="265" text-anchor="end">clusters, branches</text>
+      <text class="l" x="1343" y="280" text-anchor="end">and endpoints</text>
+      <line class="ar" x1="880" y1="500" x2="1018" y2="500" marker-end="url(#ah)"/>
+      <text class="l" x="950" y="492" text-anchor="middle">runs per task</text>
+
+      <line class="ar" x1="640" y1="570" x2="640" y2="618" marker-start="url(#ah)" marker-end="url(#ah)"/>
+      <text class="l" x="650" y="598">only the daemon opens it; Meko never does</text>
+    </svg>
