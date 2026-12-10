@@ -149,7 +149,7 @@ func TestExtensionCommands(t *testing.T) {
 		t.Errorf("meko help extension: exit %d, %q", code, help)
 	}
 	code, out, _ = run("extension", "delete", "-h")
-	want(t, "extension delete -h", code, 0, out, "Usage: meko extension delete kode|present [flags]")
+	want(t, "extension delete -h", code, 0, out, "Usage: meko extension delete kode|present|voyager [flags]")
 	want(t, "extension delete -h", code, 0, out, "--purge")
 	want(t, "extension delete -h", code, 0, out, "More: "+docsURL+"#extension-delete")
 	_, help, _ = run("help", "extension", "delete")

@@ -12,13 +12,13 @@ working, its Meko features skipping or retrying.
 curl -fsSL https://mekodata.ai/install.sh | sh
 ```
 
-A first install at a terminal ends by asking whether to add Kode (or none), and runs `meko
-extension install kode` when it's picked; `meko extension install kode` or `meko extension
-install present` adds one at any time.
+A first install at a terminal ends by asking whether to add Kode or Voyager (or none), and runs
+`meko extension install` with the one picked; `meko extension install kode`, `present` or
+`voyager` adds one at any time.
 
 `mekodata.ai/install.sh` is a 302 redirect, set on the website, to
 `https://github.com/yugabyte/meko/releases/latest/download/install.sh`. Meko's releases are the
-repo's "latest" (Kode's and Present's are published `--latest=false`), so that is the newest
+repo's "latest" (Kode's, Present's and Voyager's are published `--latest=false`), so that is the newest
 Meko release's `install.sh` (`src/meko/scripts/install.sh`), and a release needs no change on the
 website. It's a 302, not a 301, so no cache keeps it for good. The link is `mekodata.ai`:
 `www.mekodata.ai` redirects elsewhere.
@@ -154,10 +154,10 @@ safe.
 - It installs Meko alone. On a first install from the installer (`MEKO_INSTALL_FIRST=1`) at a
   terminal, it ends, after the links, with "Choose your agentic experience": a picker of the
   known extensions not installed yet that have a `Summary` (`extensions.Known`, Kode first), each
-  by the `meko` command that runs it (`kode`) with its `Summary`; Present has none, so it isn't
-  offered there (`meko extension install present` adds it). After them, the experiences still to
-  come (`migrate`, `scribe`), dim and ending " · coming soon"; then "skip for now". With none to
-  offer (Kode already added), there's no picker. ↑ and ↓ (or k and
+  by the `meko` command that runs it (`kode`, `voyager`) with its `Summary`; Present has none, so
+  it isn't offered there (`meko extension install present` adds it). After them, the experience
+  still to come (`scribe`), dim and ending " · coming soon"; then "skip for now". With none to
+  offer (Kode and Voyager already added), there's no picker. ↑ and ↓ (or k and
   j) move the mark, skipping the ones to come, and Enter picks; the rows have no numbers
   (`pickRows`, on `/dev/tty`). A row wider than the terminal is cut with "…" to fit (its
   description first, then " · coming soon" with it, and last its label, at the width read for each
@@ -314,6 +314,10 @@ Plan, then `make test`, then the three builds (each packaged and smoke-tested), 
 `release-notes.sh --product meko`, provenance attestation, and pruning. Meko picks each product's
 releases by its own tag prefixes and tarball names, so a Kode or Present release is never taken
 for Meko's, nor the other way round.
+
+Voyager's train (`voyager-release.yml`) is Present's, with tags `voyager-v0.YYYYMMDD.N`, releasing
+on subjects naming `voyager`, and `voyager-<version>-<os>-<arch>.tar.gz` (holding
+`bin/me_voyager`, one Go binary with its UI) built once per platform from one Linux job.
 
 ### Signed releases
 
@@ -559,11 +563,12 @@ Colors, links and dots are written only when the output is a terminal, `NO_COLOR
   `--with-extensions` the extensions are uninstalled, their data removed, and the folder too if
   that empties it.
 
-- The catalog (`extensions.Known`) has Kode and Present, both `Managed`: Meko installs and
-  updates them from their own releases, and neither ships an installer. Their programs are
-  `me_kode` and `me_present`, so a process list and the services say they're Meko's extensions (a
-  release's Node is `node/bin/me_kode` or `node/bin/me_present` too); the extensions, their folders
-  and tarballs are `kode` and `present` (tags `kode-v*`, `agentk-v*` and `v*`; `present-v*`).
+- The catalog (`extensions.Known`) has Kode, Present and Voyager, all `Managed`: Meko installs and
+  updates them from their own releases, and none ships an installer. Their programs are
+  `me_kode`, `me_present` and `me_voyager`, so a process list and the services say they're Meko's
+  extensions (a release's Node is `node/bin/me_kode` or `node/bin/me_present` too; Voyager is one
+  Go binary); the extensions, their folders and tarballs are `kode`, `present` and `voyager` (tags
+  `kode-v*`, `agentk-v*` and `v*`; `present-v*`; `voyager-v*`).
 - Kode was `agentk` in Meko before (`Catalog.OldNames`). Loading `extensions.json` moves an
   `agentk` entry to `kode`, with its command and Update automatically, but only `Registry.Rename`,
   which serve runs once its release is past probation, writes it back under the new name: a Meko
@@ -575,10 +580,10 @@ Colors, links and dots are written only when the output is a terminal, `NO_COLOR
   (`RenamedError`): no command takes the old name, but `meko _launch` (an older release's launcher
   names it) and the routes an older release's page calls (`/api/v1/extensions/agentk/…`, and a row
   under `agentk` with `renamed_to` in the list, which Meko's own web UI leaves out).
-- Neither program is a command on PATH: people run them through Meko, `meko kode <command>` and
-  `meko present <command>` (`Catalog.Verb`, `internal/cli/extcmd.go`), which runs the registered
-  program with what follows, `MEKO_HOME` set, on the terminal, and exits as it does. One command
-  works for every extension and data folder (a leading `--data-dir` picks another), and nothing in
+- No program is a command on PATH: people run them through Meko, `meko kode <command>`,
+  `meko present <command>` and `meko voyager <command>` (`Catalog.Verb`,
+  `internal/cli/extcmd.go`), which runs the registered program with what follows, `MEKO_HOME`
+  set, on the terminal, and exits as it does. One command works for every extension and data folder (a leading `--data-dir` picks another), and nothing in
   `~/.local/bin` can run another data folder's release by mistake.
 - An older Present release still prints "Presenter" in its own output, and an older Kode release
   "AgentK": Meko's status row drops that old title from its headline as it does the new one
@@ -624,7 +629,8 @@ Colors, links and dots are written only when the output is a terminal, `NO_COLOR
   from before `--meko-url` is refused with a message, rather than failing on the flag. Then it
   registers the extension's `app/current/bin/<program>`. Uninstalls are
   `me_kode uninstall --purge --delete-worktrees --non-interactive` and
-  `me_present uninstall --purge --non-interactive`, which remove the extension's folder,
+  `me_present uninstall --purge --non-interactive` and `me_voyager uninstall --purge
+  --non-interactive`, which remove the extension's folder,
   releases and all (`meko destroy --with-extensions` then removes any `~/.local/bin` link an older
   Meko made):
   Present's decks stay in their Meko datapacks.

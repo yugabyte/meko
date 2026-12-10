@@ -9,9 +9,10 @@
 // RestartArgs, CheckArgs, BusyArgs, RemoveArgs and UninstallArgs; and its launcher, which hands the commands in
 // Probation to meko _launch. Every command Meko runs of an extension gets MEKO_HOME set to Meko's
 // data folder, so the extension knows where its own folder in it is (Dir). Kode's program is
-// me_kode; Present's me_present. Their names start with me_, so a process list and the services
-// say they're Meko's. Neither is a command on PATH: people run them through Meko, as meko kode and
-// meko present (Catalog.Verb), which runs the registered program.
+// me_kode; Present's me_present; Voyager's me_voyager. Their names start with me_, so a process
+// list and the services say they're Meko's. None is a command on PATH: people run them through
+// Meko, as meko kode, meko present and meko voyager (Catalog.Verb), which runs the registered
+// program.
 package extensions
 
 import (
@@ -37,7 +38,7 @@ import (
 	"github.com/yugabyte/meko/src/meko/internal/update"
 )
 
-// Known are the extensions meko extension install can install, by name. Both are Managed: Meko
+// Known are the extensions meko extension install can install, by name. All are Managed: Meko
 // installs and updates their releases. A build from source on PATH is used as it is, and never
 // updated.
 var Known = map[string]Catalog{
@@ -103,20 +104,25 @@ var Known = map[string]Catalog{
 		BusyArgs: []string{"_busy"},
 	},
 	// Voyager (src/extensions/voyager): migrates fleets of SQL
-	// Server databases to Postgres in Meko Cloud and learns through datapacks. Not Managed: it has
-	// no releases yet, so Meko uses the me_voyager it finds on PATH (a build from source) and never
-	// updates it. No Summary until it has releases: meko install's picker would offer an install
-	// that can't be done.
+	// Server databases to Postgres in Meko Cloud and learns through datapacks. Its releases
+	// (voyager-release.yml) are one Go binary per platform, which hands serve to meko _launch.
 	"voyager": {
 		Title: "Voyager",
 		Description: "Migrates fleets of SQL Server databases to Postgres in Meko Cloud, and gets cheaper with " +
 			"every migration: what it learns lives in your datapacks.",
+		Summary:       "SQL Server → Postgres migrations, learns from each run",
 		Command:       "me_voyager",
 		Verb:          "voyager",
 		TagPrefixes:   []string{"voyager-v"},
+		Managed:       true,
 		RemoveArgs:    []string{"uninstall", "--non-interactive"},
 		UninstallArgs: []string{"uninstall", "--purge", "--non-interactive"},
 		WebUI:         true,
+		// No RestartArgs: it has no service to retry a start, so an update stops it, switches and
+		// starts it up to update.MaxFailedStarts+1 times, which rolls back a version that keeps
+		// failing. Migrations resume from their saved stage.
+		CheckArgs: [][]string{{"selftest"}},
+		Probation: []string{"serve"},
 	},
 }
 

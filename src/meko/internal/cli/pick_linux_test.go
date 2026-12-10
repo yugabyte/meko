@@ -124,8 +124,9 @@ func TestPickKeyNeedsATerminal(t *testing.T) {
 // A first install's picker asks on the terminal which experience to add, by the meko command that
 // runs it, with no numbers: the mark skips the coming-soon rows, skip for now and Ctrl+C add none,
 // and one whose install fails is a ✗ row, with Meko left as it is. On an 80-column terminal a long
-// detail is cut to fit its line. Present, which has no Summary, isn't offered; nor is Kode once
-// added, which leaves nothing to pick, so the picker isn't shown.
+// detail is cut to fit its line. Voyager, by its command voyager, comes after Kode. Present, which
+// has no Summary, isn't offered; nor are Kode and Voyager once added, which leaves nothing to pick,
+// so the picker isn't shown.
 func TestPickExtensionOnATerminal(t *testing.T) {
 	dir, _ := setup(t)
 	noRealExtensions(t)
@@ -135,7 +136,7 @@ func TestPickExtensionOnATerminal(t *testing.T) {
 	}
 	all := []string{"  ? Choose your agentic experience\n",
 		"  ❯ kode           agentic development — reviews, PRs, refactors\033[K\n",
-		"    migrate        database migrations with a safety net · coming soon\033[K\n",
+		"    voyager        SQL Server → Postgres migrations, learns from each run\033[K\n",
 		"    scribe         briefs, decks, docs and posts from your context · coming soon\033[K\n",
 		"    skip for now   explore the base platform — add an experience anytime\033[K\n"}
 	// pick runs the picker on a pseudo-terminal cols wide, types each of typed after a pause, and
@@ -169,9 +170,9 @@ func TestPickExtensionOnATerminal(t *testing.T) {
 		typed []string
 		shows []string
 	}{
-		{"down skips the soon rows to skip for now", 120, []string{"\x1b[B", "\r"},
-			append(all, "  ❯ skip for now   explore the base platform")},
-		{"j moves down too", 120, []string{"j", "\r"}, []string{"  ❯ skip for now"}},
+		{"down skips the soon row to skip for now", 120, []string{"\x1b[B", "\x1b[B", "\r"},
+			append(all, "  ❯ voyager        SQL Server", "  ❯ skip for now   explore the base platform")},
+		{"j moves down too", 120, []string{"j", "j", "\r"}, []string{"  ❯ skip for now"}},
 		{"up wraps to skip for now", 120, []string{"k", "\r"}, []string{"  ❯ skip for now"}},
 		{"a number does nothing", 120, []string{"2", "\x03"}, nil},
 		{"Ctrl+C adds none", 120, []string{"\x03"}, nil},
@@ -205,11 +206,12 @@ func TestPickExtensionOnATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg.Entries["kode"] = extensions.Entry{Command: "/bin/true"}
+	reg.Entries["voyager"] = extensions.Entry{Command: "/bin/true"}
 	if err = reg.Save(); err != nil {
 		t.Fatal(err)
 	}
 	if name, out := pick(t, 120); name != "" || out != "" {
-		t.Errorf("with Kode added: added %q, showed:\n%s", name, out)
+		t.Errorf("with Kode and Voyager added: added %q, showed:\n%s", name, out)
 	}
 }
 

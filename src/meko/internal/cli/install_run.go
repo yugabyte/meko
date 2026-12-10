@@ -302,7 +302,6 @@ const addLater = "Add an extension at any time: meko extension install kode"
 // upcoming are the experiences a first install's picker lists as coming soon. They aren't
 // extensions yet (nothing in extensions.Known), so they can't be picked or installed.
 var upcoming = []pickRow{
-	{label: "migrate", detail: "database migrations with a safety net", soon: true},
 	{label: "scribe", detail: "briefs, decks, docs and posts from your context", soon: true},
 }
 

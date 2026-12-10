@@ -6,9 +6,10 @@ simplest first within a slot budget. What the factory learns (tested translation
 lives in Meko datapacks, so each migration makes the next one cheaper: a construct that needed a
 person's review once is translated with no prompt the next time it shows up.
 
-**This is a preview.** It has no releases yet and no stability promise. It runs beside Meko
-Local. To try it end to end, follow the demo: [demo/README.md](demo/README.md). Meko needn't be linked to Meko Cloud to start: databases are assessed, planned
-and translated without it, and wait at test until it is.
+**This is a preview,** with no stability promise. It runs beside Meko Local. Install it with
+`meko extension install voyager`, or pick `voyager` at the end of a first Meko install. To try it end to end, follow the demo: [demo/README.md](demo/README.md). Meko needn't be
+linked to Meko Cloud to start: databases are assessed, planned and translated without it, and
+wait at test until it is.
 
 ## Where migrations go
 
@@ -81,25 +82,37 @@ make test     # go vet and go test
 `go build ./cmd/voyager` alone works too: without the built UI the binary serves a placeholder
 page.
 
-## Run it
-
-Meko's `install` command and its `/ext/` proxy accept only extensions in Meko's catalog
-(`src/meko/internal/extensions/extensions.go`), which has this one. It has no releases yet, so Meko
-uses the `me_voyager` it finds on `PATH`: a build from this folder (`make` writes `bin/me_voyager`). `demo/setup/up.sh` builds Meko from
-this checkout and the extension, and starts both. With that Meko and this `bin/` on `PATH`
-(`source demo/env.sh`):
+## Install it
 
 ```sh
 meko extension install voyager
 ```
 
-Meko then starts and stops it with `meko start` and `meko stop`, and serves its UI at
-`/ext/voyager/`. People run it as `meko voyager <command>`: `meko voyager help`
+Or pick `voyager` in "Choose your agentic experience", the last question of a first `meko install`.
+Meko downloads the newest release for this computer (Linux x64 and arm64, macOS on Apple
+silicon), checks it against its release key, puts it in
+`<Meko's data folder>/extensions/voyager/app/`, and runs its `install`. Meko then
+starts and stops it with `meko start` and `meko stop`, updates it (a version that fails to serve
+three times is rolled back), and serves its UI at `/ext/voyager/`. People run it as `meko voyager <command>`: `meko voyager help`
 lists the commands, and `meko voyager ui` prints where to open it. Its install checks for the
 Claude Code CLI, offering Anthropic's installer when it's missing, starts it and prints that link.
 
 It also needs a SQL Server to read from, the `claude` CLI if agent tasks are to be answered
 headless, and, from the test stage on, Meko linked to Meko Cloud.
+
+### From source
+
+Meko uses a `me_voyager` it finds on `PATH` instead of a release: a build from this folder (`make`
+writes `bin/me_voyager`). `demo/setup/up.sh` builds Meko from this checkout and the extension, and
+starts both; with that Meko and this `bin/` on `PATH` (`source demo/env.sh`),
+`meko extension install voyager` installs the build. A build from source isn't updated.
+
+### Releases
+
+`.github/workflows/voyager-release.yml` releases it on its own train, tagged
+`voyager-v0.<date>.<n>`, when a push to main brings `voyager` feat, fix, perf or deps commits. `scripts/package-release.sh` cross-compiles one tarball per platform (the binary,
+with the UI embedded) and `scripts/smoke-release.sh` checks one: it unpacks, says its version,
+and serves the UI on its socket.
 
 ### Without Meko or Meko Cloud
 
