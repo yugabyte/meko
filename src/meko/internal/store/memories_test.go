@@ -207,6 +207,53 @@ func TestSearchVectors(t *testing.T) {
 	}
 }
 
+// A filter that can't run inside the vec0 scan runs first, so a match comes back however many
+// nearer rows the filter drops: more than any candidate count a scan would take for one result.
+func TestSearchVectorsFiltersFirst(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	for i := range 50 {
+		insert(t, s, Memories, "a", fmt.Sprintf("bob%d", i), unit(1, 0.01, 0),
+			map[string]any{"data": "b", "user_id": "u", "end_user_id": "bob"})
+	}
+	insert(t, s, Memories, "a", "alice-near", unit(1, 0.5, 0), map[string]any{"data": "a1", "user_id": "u",
+		"end_user_id": "alice"})
+	insert(t, s, Memories, "a", "alice-far", unit(0, 1, 0), map[string]any{"data": "a2", "user_id": "u",
+		"end_user_id": "alice"})
+	insert(t, s, Memories, "a", "alice-other-user", unit(1, 0, 0), map[string]any{"data": "a3", "user_id": "v",
+		"end_user_id": "alice"})
+	insert(t, s, Memories, "b", "alice-other-dp", unit(1, 0, 0), map[string]any{"data": "a4", "user_id": "u",
+		"end_user_id": "alice"})
+
+	q := unit(1, 0, 0)
+	alice := Filter{"user_id": "u", "end_user_id": "alice"}
+	res, err := s.SearchVectors(ctx, Memories, "a", q, 1, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(res); got != "alice-near" {
+		t.Errorf("top 1 of alice's: %s", got)
+	}
+	want := float64(unit(1, 0.5, 0)[0]) // the cosine of two unit vectors is their dot product
+	if got := *res[0].Score; math.Abs(got-want) > 0.001 {
+		t.Errorf("similarity %f, want the exact %f", got, want)
+	}
+	if res, _ = s.SearchVectors(ctx, Memories, "a", q, 10, alice); ids(res) != "alice-near,alice-far" {
+		t.Errorf("all of alice's, nearest first, in this datapack and for this user only: %s", ids(res))
+	}
+	and := Filter{"user_id": "u", "AND": []any{map[string]any{"end_user_id": "alice"}}}
+	if res, _ = s.SearchVectors(ctx, Memories, "a", q, 1, and); ids(res) != "alice-near" {
+		t.Errorf("the filter nested in AND, as the context engine sends it: %s", ids(res))
+	}
+	if res, _ = s.SearchVectors(ctx, Memories, "a", q, 10, Filter{"end_user_id": "carol"}); len(res) != 0 {
+		t.Errorf("no matches: %s", ids(res))
+	}
+	bad := Filter{"end_user_id": map[string]any{"near": "alice"}}
+	if _, err = s.SearchVectors(ctx, Memories, "a", q, 1, bad); !errors.Is(err, ErrBadFilter) {
+		t.Errorf("a bad filter: %v", err)
+	}
+}
+
 func TestKeywordSearch(t *testing.T) {
 	ctx := context.Background()
 	s := openMem(t)

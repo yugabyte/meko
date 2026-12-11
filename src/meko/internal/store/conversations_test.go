@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -257,7 +258,7 @@ func TestLatestMessages(t *testing.T) {
 }
 
 // A filter keeps the chunks of the conversations whose metadata, columns or local user match, and
-// runs on more candidates than it returns, so a match past the first k still comes back.
+// runs before the vector ranking, so a match comes back however many nearer chunks it drops.
 func TestChunkSearchFiltered(t *testing.T) {
 	ctx := context.Background()
 	s := openMem(t)
@@ -271,8 +272,9 @@ func TestChunkSearchFiltered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Bob's chunks are all nearer the query than Alice's one.
-	for i := range 5 {
+	// Bob's chunks are all nearer the query than Alice's one, more of them than any candidate count a
+	// scan would take for one result.
+	for i := range 50 {
 		if _, _, err := s.AddMessage(ctx, "a", Message{ID: fmt.Sprintf("b%d", i), ConversationID: "c2"},
 			[]string{fmt.Sprintf("bob %d", i)}); err != nil {
 			t.Fatal(err)
@@ -301,9 +303,9 @@ func TestChunkSearchFiltered(t *testing.T) {
 	}
 	search := func(f Filter) []string {
 		t.Helper()
-		hits, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "", f, "me")
-		if err != nil {
-			t.Fatalf("%v: %v", f, err)
+		hits, serr := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "", f, "me")
+		if serr != nil {
+			t.Fatalf("%v: %v", f, serr)
 		}
 		texts := make([]string, 0, len(hits))
 		for _, h := range hits {
@@ -313,6 +315,19 @@ func TestChunkSearchFiltered(t *testing.T) {
 	}
 	if got := search(Filter{"end_user_id": "alice"}); len(got) != 1 || got[0] != "alice" {
 		t.Errorf("alice's: %v", got)
+	}
+	hits, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 1, "", Filter{"end_user_id": "alice"}, "me")
+	if err != nil || len(hits) != 1 || hits[0].ConversationID != "c1" || hits[0].MessageID == "" {
+		t.Errorf("alice's, top 1: %+v, %v", hits, err)
+	} else if want := 1 - float64(unit(1, 0.5, 0)[0]); math.Abs(hits[0].Distance-want) > 0.001 {
+		t.Errorf("distance %f, want the exact %f", hits[0].Distance, want)
+	}
+	excluded, err := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 2, "c1", Filter{"end_user_id": "alice"}, "me")
+	if err != nil || len(excluded) != 0 {
+		t.Errorf("the excluded conversation: %+v, %v", excluded, err)
+	}
+	if got, _ := s.SearchChunksWhere(ctx, "b", unit(1, 0, 0), 2, "", Filter{"end_user_id": "alice"}, "me"); len(got) != 0 {
+		t.Errorf("another datapack: %+v", got)
 	}
 	if got := search(Filter{"n": map[string]any{"gte": 2}}); len(got) != 2 || got[0][:3] != "bob" {
 		t.Errorf("n >= 2: %v", got)

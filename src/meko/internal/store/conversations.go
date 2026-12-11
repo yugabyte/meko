@@ -441,8 +441,9 @@ func (s *Store) SearchChunks(ctx context.Context, datapack string, query []float
 
 // SearchChunksWhere is SearchChunks over only the conversations that match f, a mem0 filter whose
 // keys are a conversation's agent_id, session_id, run_id, title, created_at and updated_at, user_id
-// (user, the install's local user, as on memories), and otherwise its metadata's. f runs on the
-// scan's nearest candidates, overFetch per wanted chunk.
+// (user, the install's local user, as on memories), and otherwise its metadata's. f runs first,
+// inside the vec0 KNN scan, as the rowids of the matching conversations' chunks, so a match is
+// found however far it sits from the datapack's nearest chunks.
 func (s *Store) SearchChunksWhere(ctx context.Context, datapack string, query []float32, k int, exclude string,
 	f Filter, user string) ([]ChunkHit, error) {
 	cond, condArgs, err := filterSQL(f, func(key string) (string, []any) {
@@ -471,17 +472,22 @@ func (s *Store) SearchChunksWhere(ctx context.Context, datapack string, query []
 		return nil, err
 	}
 	k = min(max(k, 1), maxKNN)
-	cand := k
+	knnWhere := "embedding MATCH ? AND k = ? AND datapack_id = ? AND conversation_id != ?"
+	args := []any{blob, k, datapack, exclude}
 	if len(f) > 0 {
-		cand = min(k*overFetch, maxKNN)
+		// vec0 can test only its own columns, so the filter picks the chunks the scan may rank.
+		// Filtering the scan's nearest chunks instead would miss a match that sits further out.
+		knnWhere += " AND rowid IN (SELECT x.rowid FROM conversations c " +
+			"JOIN messages m ON m.conversation_rowid = c.rowid JOIN message_chunks x ON x.message_rowid = m.rowid " +
+			"WHERE c.datapack_id = ? AND " + cond + ")"
+		args = append(append(args, datapack), condArgs...)
 	}
-	args := append([]any{blob, cand, datapack, exclude}, condArgs...)
 	// G202: fixed names, and filterSQL binds every value.
 	rows, err := s.r.QueryContext(ctx, "WITH knn AS (SELECT rowid, distance FROM message_chunks_vec "+ //nolint:gosec
-		"WHERE embedding MATCH ? AND k = ? AND datapack_id = ? AND conversation_id != ?) "+
+		"WHERE "+knnWhere+") "+
 		"SELECT c.id, m.id, x.text, knn.distance FROM knn JOIN message_chunks x ON x.rowid = knn.rowid "+
 		"JOIN messages m ON m.rowid = x.message_rowid JOIN conversations c ON c.rowid = m.conversation_rowid "+
-		"WHERE "+cond+" ORDER BY knn.distance LIMIT ?", append(args, k)...)
+		"ORDER BY knn.distance", args...)
 	if err != nil {
 		return nil, err
 	}

@@ -128,7 +128,7 @@ In `0002_memory.sql` (memories, entities, history) and `0003_conversations.sql`,
 | Route on `store.sock` | mem0 call | Notes |
 |---|---|---|
 | `POST /v1/collections/:c/insert` | `insert` | `:c` is `<datapack>` or `<datapack>_entities`. Payload keys map to columns (`data`, `textLemmatized`, `hash`, ids, `meko_conversation_id`, `role`, `actor_id`, times); a caller's `metadata.created_at` wins over mem0's own (backdating, as Cloud allows). An id in another datapack is refused. |
-| `POST .../search` | `search` | KNN in the datapack's partition. Equality on user, agent or conversation runs inside the scan; other filters run on 10× candidates. Scores are cosine similarity (1 − distance). |
+| `POST .../search` | `search` | KNN in the datapack's partition. The filter runs first, inside the scan: equality on user, agent or conversation as vec0 metadata columns, and the rest as `rowid IN` the rows that match it, since vec0 can test only its own columns and filtering its nearest rows would miss a match further out. At 100k memories, a filter matching 80% of them made a search 80 ms where per-row `vec_distance_cosine` took 452 ms. Scores are cosine similarity (1 − distance). |
 | `POST .../keyword-search` | `keywordSearch` | Memories only; scores are `-bm25()`. |
 | `GET`, `PUT`, `DELETE .../vectors/:id`, `POST .../list` | `get`, `update`, `delete`, `list` | Scoped to the datapack; `get` of a missing id is `null`. |
 | `DELETE /v1/collections/:c` | `deleteCol` | Refused. |
@@ -173,8 +173,8 @@ candidates.
 - `CreateConversation`, `AddMessage`, `GetConversation`, `ListConversations`,
   `UpdateConversation`, `DeleteConversation`, `SetConversationSearchOptOut`,
   `SearchConversations` (`SearchConversationsWhere` with a filter on the conversations' metadata
-  and columns, run on 10× the chunk candidates): what the conversation tools and `context_search`
-  call.
+  and columns, run first, as `rowid IN` the matching conversations' chunks inside the vec0 scan):
+  what the conversation tools and `context_search` call.
 - A turn is searchable when its input or output has 40 characters or more, its conversation has a
   datapack, the datapack hasn't opted out, and the caller didn't ask to skip it; the reply's
   `conversation_search_skipped` names which of the last three kept a substantive turn out (a short

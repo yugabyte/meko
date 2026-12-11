@@ -362,9 +362,8 @@ conversation (`conversation_create`'s) with the end user, and search with
 - A conversation is kept or dropped whole, by its own metadata; its turns carry none.
 - A filter that isn't mem0's grammar (an unknown operator, an operator object with two, a list of
   objects) is refused with `invalid_filters`, as is a string that isn't a JSON object.
-- It runs after the vector scan, on 10× the candidates, as any filter but on the user, agent or
-  conversation does: a filter that matches only a few rows of a large datapack can return fewer
-  results than `limit`.
+- It runs before the vector ranking: only the memories and conversation turns that match it are
+  ranked, so a match comes back however many nearer rows of other end users the datapack holds.
 
 ## Responsiveness
 
