@@ -43,7 +43,6 @@ const (
 	defaultListLimit = 100   // mem0's own stores list 100 when no limit is given
 	maxListLimit     = 10000 // mem0 lists up to 10000 entities when it links them
 	maxKNN           = 4096  // sqlite-vec's largest k
-	overFetch        = 10    // KNN candidates per wanted result when a filter runs after the scan
 )
 
 // jsTime is how times go back to the context engine: what JavaScript's Date.toISOString writes.
@@ -504,9 +503,10 @@ func (s *Store) ListVectors(ctx context.Context, k Kind, datapack string, f Filt
 }
 
 // SearchVectors is the datapack's topK rows nearest to query that match f, nearest first, scored
-// by cosine similarity (1 - cosine distance), as mem0's VectorStore.search expects. Equality on
-// user_id, agent_id or conversation_id runs inside the vec0 scan; any other filter runs on the
-// scan's nearest candidates, overFetch per wanted result.
+// by cosine similarity (1 - cosine distance), as mem0's VectorStore.search expects. f runs first,
+// inside the vec0 KNN scan, so only rows that match it are ranked and a match is found however far
+// it sits from the datapack's nearest rows: equalities on user_id, agent_id or conversation_id as
+// vec0 metadata columns, and the rest as the rowids of the rows that match it.
 func (s *Store) SearchVectors(ctx context.Context, k Kind, datapack string, query []float32, topK int,
 	f Filter) ([]Record, error) {
 	release, err := s.searchSlot(ctx)
@@ -526,26 +526,28 @@ func (s *Store) SearchVectors(ctx context.Context, k Kind, datapack string, quer
 	t := tables[k]
 	knnWhere := "embedding MATCH ? AND k = ? AND datapack_id = ?"
 	pushed, rest := splitPushdown(f)
-	cand := topK
-	if len(rest) > 0 {
-		cand = min(topK*overFetch, maxKNN)
-	}
-	knnArgs := []any{blob, cand, datapack}
+	knnArgs := []any{blob, topK, datapack}
 	for _, c := range pushdown {
 		if v, ok := pushed[c]; ok {
 			knnWhere += " AND " + c + " = ?"
 			knnArgs = append(knnArgs, v)
 		}
 	}
-	cond, args, err := filterSQL(rest, t.colExpr)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrBadFilter, err)
+	if len(rest) > 0 {
+		// vec0 can test only its own columns, so the rest of the filter picks the rowids the scan may
+		// rank. Filtering the scan's nearest rows instead would miss a match that sits further out.
+		cond, args, ferr := filterSQL(rest, t.colExpr)
+		if ferr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrBadFilter, ferr)
+		}
+		knnWhere += " AND rowid IN (SELECT t.rowid FROM " + t.name + " t WHERE t.datapack_id = ? AND " + cond + ")"
+		knnArgs = append(append(knnArgs, datapack), args...)
 	}
 	// G202: fixed names, and filterSQL binds every value.
 	q := "WITH knn AS (SELECT rowid, distance FROM " + t.vec + " WHERE " + knnWhere + ") " + //nolint:gosec
 		"SELECT " + t.selectList() + ", knn.distance FROM knn JOIN " + t.name + " t ON t.rowid = knn.rowid " +
-		"WHERE " + cond + " ORDER BY knn.distance LIMIT ?"
-	rows, err := s.r.QueryContext(ctx, q, append(append(knnArgs, args...), topK)...)
+		"ORDER BY knn.distance"
+	rows, err := s.r.QueryContext(ctx, q, knnArgs...)
 	if err != nil {
 		return nil, err
 	}

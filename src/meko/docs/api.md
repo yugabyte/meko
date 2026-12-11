@@ -291,7 +291,7 @@ instead and sends each call there, unless it names a datapack this Meko has
 |---|---|---|
 | `context_search` | `{results: {knowledge_base, memory, conversation: {hits, thread}}, token_savings}` | See below. |
 | `memory_add` | `{"results": [{id, memory, event: "ADD", actor_id, role}]}` | Verbatim. `messages_missing`. |
-| `memory_search` | `{"results": [{id, memory, hash, score, raw_similarity_score, created_at, updated_at, user_id, agent_id, run_id, role, metadata}]}` | Every agent's memories. Cosine below 0.2 dropped. `run_id` narrows to a conversation. |
+| `memory_search` | `{"results": [{id, memory, hash, score, raw_similarity_score, created_at, updated_at, user_id, agent_id, run_id, role, metadata}]}` | Every agent's memories. Cosine below 0.2 dropped. `run_id` narrows to a conversation, `filters` to the memories whose metadata matches ([filters](#search-filters)). |
 | `memory_get_all` | `{criteria, memories: [{id, data, agent_id, conversation_id, user_id, created_at, is_mine}], top_k, total, page, page_size, total_pages}` | The 20 newest; `total` counts them all. There's no `page` argument, as in Cloud. `promoted: true` lists promoted memories instead: `{criteria, promoted_memories: [{id, conversation_id, agent_id, data, created_at, promoted_to_kb_at}], total, page, page_size, total_pages}`. |
 | `memory_get_by_id` | The memory, without a score. | |
 | `memory_update`, `memory_delete_by_id` | `{"message": "Memory updated successfully!"}` / `"... deleted ..."` | The writer's agent only. A promoted id gets `memory_is_promoted` (with `memory_id`, `promoted_row_id`, `operation`). |
@@ -337,10 +337,33 @@ The knowledge-file tools ([knowledge.md](knowledge.md)):
   query; empty when it found nothing. A source that fails otherwise is logged and empty, as in
   Cloud.
 - No score floor on `auto`; with `force_source: "memory"`, memory_search's 0.2 cosine floor.
+- `filters` narrows memories and conversations ([filters](#search-filters)); the knowledge base,
+  shared by the whole datapack, isn't filtered.
 - `token_savings` is Cloud's estimate: 1000 tokens per knowledge-base result, 200 per memory and
   1000 for any conversation hit, against a baseline of the knowledge-base results' tokens when there
   are any, else the whole knowledge base's (1000 a chunk), else 10000. Each source is there only
   when it returned something.
+
+### Search filters
+
+`memory_search` and `context_search` take `filters`, Meko's own (Meko Cloud's tools don't
+advertise it): a JSON object, as a string like `metadata`, or the object itself, in mem0's grammar
+([context-engine.md](context-engine.md#what-the-store-api-does-with-mem0s-calls)). It's for an app
+that keeps many end users in one datapack: tag each memory (`memory_add`'s `metadata`) and
+conversation (`conversation_create`'s) with the end user, and search with
+`{"end_user_id": "u1"}`, rather than asking for more results and dropping the others' rows.
+
+- Keys are the metadata's. A memory's columns (`agent_id`, `role`, `actor_id`, `created_at`, ...)
+  and a conversation's (`agent_id`, `session_id`, `run_id`, `title`, `created_at`, `updated_at`)
+  are keys too. `user_id` is Meko's local user, never an end user, so tag end users with a key of
+  their own.
+- A filter only narrows: it runs beside Meko's own scope (the local user, `run_id`), so a
+  condition on `user_id` can't reach another user's memories.
+- A conversation is kept or dropped whole, by its own metadata; its turns carry none.
+- A filter that isn't mem0's grammar (an unknown operator, an operator object with two, a list of
+  objects) is refused with `invalid_filters`, as is a string that isn't a JSON object.
+- It runs before the vector ranking: only the memories and conversation turns that match it are
+  ranked, so a match comes back however many nearer rows of other end users the datapack holds.
 
 ## Responsiveness
 

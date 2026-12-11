@@ -223,7 +223,27 @@ var (
 		desc: "The datapack (UUID). Blank uses the default datapack."}
 	pMemoryID = param{name: "memory_id", typ: "string", required: true,
 		desc: "The memory's UUID, from the id field of memory_search or memory_get_all."}
+	pFilters = param{name: "filters", typ: "string", nullable: true,
+		desc: "Only results whose metadata matches: a JSON object, as a string. {\"end_user_id\": \"u1\"} " +
+			"matches a key's value; a list matches any of its values; an object holds one operator (eq, ne, gt, " +
+			"gte, lt, lte, in, nin, contains, icontains); AND, OR and NOT take lists of filters. Keys are the " +
+			"metadata given to memory_add and conversation_create. The knowledge base isn't filtered."}
 )
+
+// filters is the call's filters argument, checked against mem0's filter grammar.
+func filters(a args) (store.Filter, error) {
+	f, ok, err := a.jsonObject("filters")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fail("invalid_filters", "filters must be a JSON object, as a string.")
+	}
+	if err := store.CheckFilter(f); err != nil {
+		return nil, fail("invalid_filters", "filters: "+err.Error()+".")
+	}
+	return f, nil
+}
 
 // ReadOnly says whether a tool only reads (a search, a get), from its own definition. An unknown
 // tool reads as not read-only.

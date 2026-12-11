@@ -396,3 +396,70 @@ func TestPromoteAndArtifacts(t *testing.T) {
 	wantError(t, e, "artifact_put", map[string]any{"filename": "big.bin", "content_base64": big,
 		"content_type": "application/octet-stream", "conversation_id": "c"}, "artifact_too_large")
 }
+
+// Two end users in one datapack: filters keep each one's memories and conversations to itself.
+func TestSearchFilters(t *testing.T) {
+	e := testenv.Start(t, testenv.Options{})
+	tiers := map[string]string{"alice": "1", "bob": "2"}
+	for _, u := range []string{"alice", "bob"} {
+		ok(t, e, "memory_add", map[string]any{"text": u + " wants the release train on tuesdays",
+			"conversation_id": "c", "metadata": `{"end_user_id":"` + u + `","tier":` + tiers[u] + `}`})
+		conv := str(ok(t, e, "conversation_create", map[string]any{"session_id": u, "title": u + "'s chat",
+			"metadata": `{"end_user_id":"` + u + `"}`}).JSON["id"])
+		ok(t, e, "conversation_add_message", map[string]any{"conversation_id": conv,
+			"input": "when does the release train leave each week for " + u + "?", "output": "on tuesdays, " + u})
+	}
+	memories := func(tool string, f any) []string {
+		t.Helper()
+		a := map[string]any{"query": "release train tuesdays", "conversation_id": "c", "filters": f}
+		if tool == "context_search" {
+			a["force_source"] = "memory"
+		}
+		r := ok(t, e, tool, a)
+		list := r.JSON["results"]
+		if tool == "context_search" {
+			list = obj(list)["memory"]
+		}
+		users := make([]string, 0, len(arr(list)))
+		for _, m := range arr(list) {
+			users = append(users, str(obj(obj(m)["metadata"])["end_user_id"]))
+		}
+		return users
+	}
+	for _, tool := range []string{"memory_search", "context_search"} {
+		if got := memories(tool, `{"end_user_id":"alice"}`); len(got) != 1 || got[0] != "alice" {
+			t.Errorf("%s, alice's (a string): %v", tool, got)
+		}
+		if got := memories(tool, map[string]any{"tier": map[string]any{"gte": 2}}); len(got) != 1 || got[0] != "bob" {
+			t.Errorf("%s, tier >= 2 (an object): %v", tool, got)
+		}
+		if got := memories(tool, nil); len(got) != 2 {
+			t.Errorf("%s, no filter: %v", tool, got)
+		}
+		// A condition on user_id only narrows Meko's own scope to the local user.
+		if got := memories(tool, `{"AND":[{"end_user_id":"alice"},{"user_id":"bob"}]}`); len(got) != 0 {
+			t.Errorf("%s, user_id can't widen the scope: %v", tool, got)
+		}
+		wantError(t, e, tool, map[string]any{"query": "x", "conversation_id": "c", "filters": "{nope"}, "invalid_filters")
+		wantError(t, e, tool, map[string]any{"query": "x", "conversation_id": "c",
+			"filters": `{"tier":{"near":1}}`}, "invalid_filters")
+	}
+	// Conversations are filtered on their own metadata, once the sweep has embedded the turns.
+	var hits []any
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		r := ok(t, e, "context_search", map[string]any{"query": "when does the release train leave each week?",
+			"conversation_id": "other", "force_source": "conversation", "filters": `{"end_user_id":"bob"}`})
+		hits = arr(obj(obj(r.JSON["results"])["conversation"])["hits"])
+		if len(hits) > 0 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if len(hits) == 0 {
+		t.Fatal("no conversation hits for bob")
+	}
+	for _, h := range hits {
+		if !strings.Contains(str(obj(h)["content"]), "bob") {
+			t.Errorf("a hit outside bob's conversation: %v", h)
+		}
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -434,6 +436,28 @@ type ChunkHit struct {
 // ("" excludes none), nearest first.
 func (s *Store) SearchChunks(ctx context.Context, datapack string, query []float32, k int, exclude string) (
 	[]ChunkHit, error) {
+	return s.SearchChunksWhere(ctx, datapack, query, k, exclude, nil, "")
+}
+
+// SearchChunksWhere is SearchChunks over only the conversations that match f, a mem0 filter whose
+// keys are a conversation's agent_id, session_id, run_id, title, created_at and updated_at, user_id
+// (user, the install's local user, as on memories), and otherwise its metadata's. f runs first,
+// inside the vec0 KNN scan, as the rowids of the matching conversations' chunks, so a match is
+// found however far it sits from the datapack's nearest chunks.
+func (s *Store) SearchChunksWhere(ctx context.Context, datapack string, query []float32, k int, exclude string,
+	f Filter, user string) ([]ChunkHit, error) {
+	cond, condArgs, err := filterSQL(f, func(key string) (string, []any) {
+		switch key {
+		case "agent_id", "session_id", "run_id", "title", "created_at", "updated_at":
+			return "c." + key, nil
+		case "user_id":
+			return "?", []any{user}
+		}
+		return "json_extract(c.metadata, ?)", []any{`$."` + strings.ReplaceAll(key, `"`, `""`) + `"`}
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadFilter, err)
+	}
 	release, err := s.searchSlot(ctx)
 	if err != nil {
 		return nil, err
@@ -447,11 +471,23 @@ func (s *Store) SearchChunks(ctx context.Context, datapack string, query []float
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.r.QueryContext(ctx, "WITH knn AS (SELECT rowid, distance FROM message_chunks_vec "+
-		"WHERE embedding MATCH ? AND k = ? AND datapack_id = ? AND conversation_id != ?) "+
+	k = min(max(k, 1), maxKNN)
+	knnWhere := "embedding MATCH ? AND k = ? AND datapack_id = ? AND conversation_id != ?"
+	args := []any{blob, k, datapack, exclude}
+	if len(f) > 0 {
+		// vec0 can test only its own columns, so the filter picks the chunks the scan may rank.
+		// Filtering the scan's nearest chunks instead would miss a match that sits further out.
+		knnWhere += " AND rowid IN (SELECT x.rowid FROM conversations c " +
+			"JOIN messages m ON m.conversation_rowid = c.rowid JOIN message_chunks x ON x.message_rowid = m.rowid " +
+			"WHERE c.datapack_id = ? AND " + cond + ")"
+		args = append(append(args, datapack), condArgs...)
+	}
+	// G202: fixed names, and filterSQL binds every value.
+	rows, err := s.r.QueryContext(ctx, "WITH knn AS (SELECT rowid, distance FROM message_chunks_vec "+ //nolint:gosec
+		"WHERE "+knnWhere+") "+
 		"SELECT c.id, m.id, x.text, knn.distance FROM knn JOIN message_chunks x ON x.rowid = knn.rowid "+
 		"JOIN messages m ON m.rowid = x.message_rowid JOIN conversations c ON c.rowid = m.conversation_rowid "+
-		"ORDER BY knn.distance", blob, min(max(k, 1), maxKNN), datapack, exclude)
+		"ORDER BY knn.distance", args...)
 	if err != nil {
 		return nil, err
 	}

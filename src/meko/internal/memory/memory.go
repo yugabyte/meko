@@ -187,6 +187,7 @@ type Search struct {
 	ConversationID string // optional: only memories from this conversation
 	Query          string
 	Limit          int
+	Filters        store.Filter // optional: only memories whose metadata matches
 }
 
 // SearchMemories is the best memories for a query, best first, with prod's 0-1 score and the
@@ -197,7 +198,7 @@ func (s *Service) SearchMemories(ctx context.Context, r Search) ([]contextengine
 	}
 	res, err := s.eng.Search(ctx, contextengine.SearchRequest{
 		DatapackID: r.DatapackID, UserID: s.userID, AgentID: r.AgentID, ConversationID: r.ConversationID,
-		Query: r.Query, Limit: r.Limit,
+		Query: r.Query, Limit: r.Limit, Filters: r.Filters,
 	})
 	return res, s.contextEngineErr(err)
 }

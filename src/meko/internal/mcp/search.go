@@ -20,6 +20,7 @@ func searchTools() []*tool {
 			{name: "limit", typ: "integer", def: 10, desc: "The most results per source."},
 			{name: "force_source", typ: "string", def: "auto",
 				desc: "auto searches every source; conversation, memory or knowledge_base searches only that one."},
+			pFilters,
 		},
 		run: contextSearch,
 	}}
@@ -45,7 +46,11 @@ func contextSearch(ctx context.Context, c *call, a args) (any, error) {
 	if source == "" {
 		source = "auto"
 	}
-	r := memory.ContextSearch{ConversationID: conv, Query: query, Limit: max(limit, 1)}
+	f, err := filters(a)
+	if err != nil {
+		return nil, err
+	}
+	r := memory.ContextSearch{ConversationID: conv, Query: query, Limit: max(limit, 1), Filters: f}
 	switch source {
 	case "auto":
 		r.Memory, r.Conversation, r.KnowledgeBase = true, true, true

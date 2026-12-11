@@ -362,6 +362,14 @@ type ConversationResults struct {
 // most recent searchable turns, oldest first.
 func (s *Service) SearchConversations(ctx context.Context, datapack, exclude, query string) (
 	ConversationResults, error) {
+	return s.SearchConversationsWhere(ctx, datapack, exclude, query, nil)
+}
+
+// SearchConversationsWhere is SearchConversations over only the conversations that match f (a mem0
+// filter on their metadata, agent_id, session_id, run_id and title), every conversation when f is
+// empty.
+func (s *Service) SearchConversationsWhere(ctx context.Context, datapack, exclude, query string, f store.Filter) (
+	ConversationResults, error) {
 	if strings.TrimSpace(query) == "" {
 		return ConversationResults{}, fmt.Errorf("%w: query must not be empty", ErrBadRequest)
 	}
@@ -372,7 +380,8 @@ func (s *Service) SearchConversations(ctx context.Context, datapack, exclude, qu
 	if err != nil {
 		return ConversationResults{}, s.contextEngineErr(err)
 	}
-	cands, err := s.st.SearchChunks(ctx, datapack, vecs[0], searchCandidates, normalizeID(exclude))
+	cands, err := s.st.SearchChunksWhere(ctx, datapack, vecs[0], searchCandidates, normalizeID(exclude),
+		f, s.userID)
 	if err != nil {
 		return ConversationResults{}, err
 	}
