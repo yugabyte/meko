@@ -755,7 +755,11 @@ A release install's app folder:
   client lists the repo's newest 100 releases through GitHub's API with `GITHUB_TOKEN` or `gh auth
   token`, or with no token on a public repo, within GitHub's 60 API calls an hour for a caller
   with none (looked for in Homebrew's folders and `~/.local/bin` too, since a service starts with a
-  short PATH), and picks the newest stable `meko-v*` release with this platform's tarball and
+  short PATH). It takes the token again at each check, so `gh auth login` reaches a running
+  server without a restart. A token GitHub refuses (a 401: expired, or gh's keyring token after
+  its sign-in lapsed) is dropped and the call made again without one, since GitHub refuses a bad
+  token even on a public repo; if that fails too, the error says to sign in again. It picks the
+  newest stable `meko-v*` release with this platform's tarball and
   `SHA256SUMS` that isn't in `bad-versions`. What it found goes to `<data>/update.json`, which
   `meko status` shows.
 - **Applying** happens on its own only under the service (`MEKO_SERVICE`) with `[update] auto`

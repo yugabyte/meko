@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -57,8 +58,11 @@ func (r Release) Asset(name string) (Asset, bool) {
 type Client struct {
 	Repo  string
 	Token string // GitHub token; empty works only for a public repo
-	API   string // https://api.github.com; tests point it elsewhere
-	HTTP  *http.Client
+	// TokenSource, when set, gives Token again at each Releases, so signing in again (gh auth
+	// login) reaches a long-running server's checks without a restart. NewClient sets it.
+	TokenSource func() string
+	API         string // https://api.github.com; tests point it elsewhere
+	HTTP        *http.Client
 	// AllowUnsigned stages a release whose SHA256SUMS isn't signed by one of Keys (no
 	// SHA256SUMS.sig, or only lines by other keys), telling Notice, instead of refusing it:
 	// [update] require_signature = false. A signature that doesn't verify is refused either way.
@@ -69,6 +73,8 @@ type Client struct {
 	// Notice is told, once Stage has staged it, of a release staged without a signature check; nil
 	// drops it.
 	Notice func(string)
+
+	mu sync.Mutex // guards Token, which Releases and a refused token change
 }
 
 // NewClient is a client for repo, signed in with GITHUB_TOKEN or else gh's token, if either is
@@ -77,7 +83,7 @@ func NewClient(repo string) *Client {
 	if repo == "" {
 		repo = DefaultRepo
 	}
-	return &Client{Repo: repo, Token: githubToken(), API: "https://api.github.com",
+	return &Client{Repo: repo, Token: githubToken(), TokenSource: githubToken, API: "https://api.github.com",
 		HTTP: &http.Client{Timeout: 10 * time.Minute}}
 }
 
@@ -109,29 +115,63 @@ func githubToken() string {
 	return strings.TrimSpace(string(out))
 }
 
+func (c *Client) token() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Token
+}
+
+// dropToken forgets a token GitHub refused, unless another call has changed it meanwhile.
+func (c *Client) dropToken(refused string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Token == refused {
+		c.Token = ""
+	}
+}
+
+// get fetches url. A token GitHub refuses (a 401: expired, revoked, or gh's keyring token after its
+// sign-in lapsed) is dropped and the call made once more without one, which a public repo answers:
+// GitHub refuses a bad token even where no token is needed.
 func (c *Client) get(ctx context.Context, url, accept string) (*http.Response, error) {
+	tok := c.token()
+	resp, err := c.do(ctx, url, accept, tok)
+	if err != nil {
+		return nil, err
+	}
+	refused := tok != "" && resp.StatusCode == http.StatusUnauthorized
+	if refused {
+		_ = resp.Body.Close()
+		c.dropToken(tok)
+		if resp, err = c.do(ctx, url, accept, ""); err != nil {
+			return nil, err
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		hint := ""
+		switch {
+		case refused:
+			hint = ". GitHub refused the token from GITHUB_TOKEN or gh: sign in again with gh auth login, or fix GITHUB_TOKEN"
+		case tok == "":
+			hint = tokenlessHint(resp)
+		}
+		return nil, fmt.Errorf("GitHub returned %s for %s%s", resp.Status, url, hint)
+	}
+	return resp, nil
+}
+
+func (c *Client) do(ctx context.Context, url, accept, tok string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "meko-updater")
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := c.HTTP.Do(req) //nolint:gosec // G704: GitHub's API and its asset URLs
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		_ = resp.Body.Close()
-		hint := ""
-		if c.Token == "" {
-			hint = tokenlessHint(resp)
-		}
-		return nil, fmt.Errorf("GitHub returned %s for %s%s", resp.Status, url, hint)
-	}
-	return resp, nil
+	return c.HTTP.Do(req) //nolint:gosec // G704: GitHub's API and its asset URLs
 }
 
 // tokenlessHint says what GitHub refusing a call with no token means: its limit of 60 API calls an
@@ -155,8 +195,14 @@ func tokenlessHint(resp *http.Response) string {
 	return ""
 }
 
-// Releases lists the repo's newest 100 releases.
+// Releases lists the repo's newest 100 releases, first taking the token again from TokenSource.
 func (c *Client) Releases(ctx context.Context) ([]Release, error) {
+	if c.TokenSource != nil {
+		tok := c.TokenSource()
+		c.mu.Lock()
+		c.Token = tok
+		c.mu.Unlock()
+	}
 	resp, err := c.get(ctx, fmt.Sprintf("%s/repos/%s/releases?per_page=100", c.API, c.Repo), "application/vnd.github+json")
 	if err != nil {
 		return nil, err
@@ -175,7 +221,7 @@ const maxDownload = 1 << 30
 // Download saves an asset to dest.
 func (c *Client) Download(ctx context.Context, a Asset, dest string) error {
 	url, accept := a.BrowserURL, "application/octet-stream"
-	if c.Token != "" && a.URL != "" {
+	if c.token() != "" && a.URL != "" {
 		url = a.URL // GitHub redirects to the file; the token isn't sent on to another host
 	}
 	resp, err := c.get(ctx, url, accept)
