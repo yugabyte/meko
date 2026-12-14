@@ -1945,6 +1945,41 @@ textarea.input {
   background: var(--term);
   color: var(--term-ink);
 }
+/* With the project home's tab (SessionTabs' `home`, the desktop): one line, the tabs scrolling on
+   the left, the home's tab at the right end, outside the scroll, so it never scrolls out of view. */
+.tabs-line {
+  display: flex;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sunk);
+  flex: none;
+}
+.tabs-line > .tabs {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+.tab.home {
+  flex: none;
+  position: relative;
+  justify-content: center;
+  min-width: 44px;
+  margin: 6px 10px 0 4px;
+}
+/* A hairline between the scrolling tabs and the home's tab. */
+.tab.home::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 7px;
+  bottom: 7px;
+  border-left: 1px solid var(--rule);
+}
+/* On the home, its tab meets the page under it, not a terminal. */
+.tab.home.sel {
+  background: var(--bg);
+  color: var(--accent);
+}
 .tab.new {
   color: var(--accent);
   font-size: 18px;
@@ -4071,11 +4106,6 @@ div[id^='dak-mermaid-'] .label {
   border-bottom: 1px solid var(--rule);
   flex-wrap: wrap;
 }
-/* Share sits at the right of the project's header (it shares the whole project). */
-.home-share {
-  margin-left: auto;
-  align-self: center;
-}
 .home-share-banner {
   border-bottom: 1px solid var(--rule);
 }
@@ -4116,7 +4146,7 @@ div[id^='dak-mermaid-'] .label {
 }
 .dp {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
   gap: 10px;
   align-items: center;
   padding: 6px 0;
@@ -6737,7 +6767,7 @@ div[id^='dak-mermaid-'] .label {
     padding: 12px 12px 32px;
   }
   .dp {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
   }
   .dp-name {
     grid-column: 1 / -1;

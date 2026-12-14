@@ -11,7 +11,7 @@ import { installPrompting } from '../installapp';
 import { autoConnectToMeko } from '../mekoagents';
 import { navigate, useRoute } from '../router';
 import { notifyLeader } from '../notifyLeader';
-import { railHiddenSaved, railWidthSaved, saveRailHidden, saveRailWidth, sessionTabsShown, useRailSessions } from '../rail';
+import { railHiddenSaved, projectClickOpens, railWidthSaved, saveRailHidden, saveRailWidth, sessionTabsShown, useRailSessions } from '../rail';
 import { harnessLogosToggle } from '../toggle';
 import { pruneTerminals } from '../terminals';
 import { useTheme } from '../theme';
@@ -581,7 +581,8 @@ export function App() {
         theme={theme}
         onCycleTheme={cycleTheme}
         onSelect={(p) => {
-          goProject(p);
+          if (projectClickOpens(railSessions) === 'home') navigate({ view: 'home', projectId: p.id }, { replace: isDrawerEntry() });
+          else goProject(p);
           closeDrawer();
         }}
         onSelectSession={(s) => {
@@ -658,6 +659,22 @@ export function App() {
             onBack={() => goProject(currentProject)}
             onLearn={() => openLearn(currentProject)}
             onError={showToast}
+            tabs={
+              sessionTabsShown(railSessions, railHidden, mobile) && !mobile
+                ? {
+                    sessions: live,
+                    harnessLogos: logos,
+                    onOpenReview: (s) => {
+                      // While the review runs, its own screen (`reviewOpens`); else its findings beside the task.
+                      if (reviewOpens(s) === 'session' && s.codeReview?.sessionId) {
+                        navigate({ view: 'project', projectId: s.projectId, sessionId: s.codeReview.sessionId });
+                      } else openFindings(s);
+                    },
+                    onRename: (sessionId) => setModal({ kind: 'rename', sessionId }),
+                    onNewSession: () => setModal({ kind: 'new-session', projectId: currentProject.id }),
+                  }
+                : null
+            }
           />
         ) : currentProject ? (
           <ProjectView

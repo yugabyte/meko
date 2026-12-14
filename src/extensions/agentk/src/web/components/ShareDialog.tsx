@@ -29,6 +29,7 @@ export function ShareDialog({
   onClose,
 }: {
   projectId: string;
+  /** What the dialog shares, for its title: the project's name for its dedicated datapack, else the datapack's. */
   projectName: string;
   datapack: DatapackRef;
   /** The session the dialog was opened from: its PR's reviewers come first. */
