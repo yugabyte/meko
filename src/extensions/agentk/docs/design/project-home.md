@@ -59,13 +59,6 @@ calls go to the Meko on this computer, the line under the Meko stats in the proj
 usage section says how many are open (or that none are) and opens that page in a new tab. How
 Kode reads and marks them is in [Meko's Context Gaps](recall-and-learn.md#mekos-context-gaps).
 
-When the project on screen loses its last open session (Archive, Discard, Merge & Close, or a merge
-picked up from GitHub), a dialog offers **Close project** (as on the project home; the repo and
-datapacks stay), **New session** or **Keep it open**. It asks only on the project's session view,
-with no other dialog open, and in a visible page, so a background tab stays quiet; loading or
-switching to a project that has no sessions doesn't ask. It closes by itself when the project is
-closed or gets an open session elsewhere.
-
 The project's session view with no open sessions offers **New session** and, beside it in red,
 **Close project**, which closes it at once: with no sessions there's nothing to stop. It shows only
 while the project has no open sessions, code reviews included, so a render whose route names no

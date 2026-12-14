@@ -19,7 +19,6 @@ import {
   cx,
   harnessLogos,
   lastOpenSession,
-  lastSessionClosed,
   liveSessions,
   liveWithReviews,
   openSessions,
@@ -30,11 +29,9 @@ import {
   rememberOpenSession,
   reviewOpens,
   sessionToOpen,
-  type LiveCount,
 } from '../util';
 import { isSessionMenuKey } from '../keys';
 import { Banners } from './Banners';
-import { CloseProjectDialog } from './CloseProjectDialog';
 import { RestartTourDialog } from './RestartTourDialog';
 import { CommandPalette } from './CommandPalette';
 import { Busy } from './common';
@@ -72,8 +69,6 @@ type Modal =
   | { kind: 'work-item'; item?: WorkItem }
   /** Link a session to the item `itemId`, or the session `sessionId` to an item. */
   | { kind: 'link-work'; itemId?: string; sessionId?: string }
-  /** The project on screen lost its last open session: offer to close it. */
-  | { kind: 'close-project'; projectId: string }
   /** Start the Kode tour over (the command palette, while a tour is open): asks first. */
   | { kind: 'restart-tour' }
   | { kind: 'settings'; tab?: SettingsTab; agent?: HarnessId }
@@ -290,30 +285,7 @@ export function App() {
     if (currentProject && currentSession) rememberOpenSession(currentProject.id, currentSession);
   }, [currentProject, currentSession]);
 
-  // When the project on screen loses its last open session, offer to close it. Only on the
-  // project's view, with no other dialog open, and in a visible page (a background tab stays quiet).
-  // Not when that session failed to start: its banner offers Try again instead.
-  const liveRef = useRef<LiveCount>({ projectId: null, live: 0 });
-  const liveIdsRef = useRef<string[]>([]);
-  const currentId = currentProject?.id ?? null;
-  // A tour's project never asks to close: its levels end by archiving their sessions, and the tour goes on.
-  const tourProject = !!currentProject?.workshop;
-  const liveCount = live.length;
-  const liveIds = live.map((s) => s.id).join('\n');
-  const failedIds = (state?.failedStarts ?? []).map((f) => f.id).join('\n');
   const modalKind = modal.kind;
-  useEffect(() => {
-    const prev = liveRef.current;
-    const prevIds = liveIdsRef.current;
-    const next = { projectId: currentId, live: liveCount };
-    liveRef.current = next;
-    liveIdsRef.current = liveIds ? liveIds.split('\n') : [];
-    const failed = new Set(failedIds.split('\n'));
-    const failedStart = prevIds.some((id) => failed.has(id));
-    if (currentId && !tourProject && lastSessionClosed(prev, next) && route.view === 'project' && modalKind === 'none' && !failedStart && !document.hidden) {
-      setModal({ kind: 'close-project', projectId: currentId });
-    }
-  }, [currentId, tourProject, liveCount, liveIds, failedIds, route.view, modalKind]);
 
   // Normalize the route once state is known: pick a project/session when none is chosen
   // or the chosen one no longer exists.
@@ -528,12 +500,6 @@ export function App() {
   useEffect(() => {
     if (state && modalKind === 'new-session' && !newSessionProject) setModal({ kind: 'none' });
   }, [state, modalKind, newSessionProject]);
-  // The close offer closes once its project is gone or has an open session again (say, from another tab).
-  const closeProject = modal.kind === 'close-project' ? projects.find((p) => p.id === modal.projectId) : undefined;
-  const closeProjectStale = !closeProject || liveSessions(closeProject).length > 0;
-  useEffect(() => {
-    if (state && modalKind === 'close-project' && closeProjectStale) setModal({ kind: 'none' });
-  }, [state, modalKind, closeProjectStale]);
 
   // A click closes it, unless it selected some of its text (to copy it).
   const toastBox = toast && (
@@ -760,7 +726,7 @@ export function App() {
             projects,
             onPick: (projectId, draft) => setModal({ kind: 'new-session', projectId, initial: draft, pickProject: true }),
           } : undefined}
-          elsewhere={newSessionProject.id !== currentId}
+          elsewhere={newSessionProject.id !== currentProject?.id}
           ghLogin={state.ghLogin ?? null}
           harnesses={state.harnesses ?? []}
           fresh={modal.kind === 'new-session' && !!modal.fresh}
@@ -775,17 +741,6 @@ export function App() {
             setCreated({ session: s, seen: stateRef.current, misses: 0 });
             setModal({ kind: 'none' });
             navigate({ view: 'project', projectId: s.projectId, sessionId: s.id });
-          }}
-        />
-      )}
-      {closeProject && !closeProjectStale && (
-        <CloseProjectDialog
-          project={closeProject}
-          onClose={() => setModal({ kind: 'none' })}
-          onNewSession={() => setModal({ kind: 'new-session', projectId: closeProject.id })}
-          onClosed={() => {
-            setModal({ kind: 'none' });
-            navigate({ view: 'root' });
           }}
         />
       )}

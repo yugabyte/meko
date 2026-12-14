@@ -168,12 +168,6 @@ export function runningSessions(sessions: Session[]): Session[] {
   return sessions.filter((s) => s.desired !== 'archived' && RUNNING.has(s.status));
 }
 
-/** The project on screen and how many open sessions it has, as App last rendered it. */
-export interface LiveCount {
-  projectId: string | null;
-  live: number;
-}
-
 /**
  * The projects to show: the state's, plus a project just opened (as Open project returned it, with
  * no sessions yet) until a state push brings it, so the route, the rail and the New session dialog
@@ -191,11 +185,6 @@ export function withOpened(projects: ProjectWithSessions[], opened: Project | nu
 export function withCreated(projects: ProjectWithSessions[], created: Session | null): ProjectWithSessions[] {
   if (!created || projects.some((p) => p.sessions.some((s) => s.id === created.id))) return projects;
   return projects.map((p) => (p.id === created.projectId ? { ...p, sessions: [...p.sessions, created] } : p));
-}
-
-/** The project on screen just lost its last open session (not a switch to a project without any). */
-export function lastSessionClosed(prev: LiveCount, next: LiveCount): boolean {
-  return !!next.projectId && prev.projectId === next.projectId && prev.live > 0 && next.live === 0;
 }
 
 const LAST_OPEN_KEY = 'ak-last-session';

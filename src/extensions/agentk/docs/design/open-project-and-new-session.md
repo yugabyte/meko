@@ -212,8 +212,7 @@ and becomes a **failed start** (`AppState.failedStarts`, kept in memory until di
 20): a banner says what went wrong, with **Try again**, which opens the dialog filled in as before
 (without its images: they're removed with the failed start, and the dialog says to add them again),
 and **Dismiss** (`DELETE /api/failed-starts/:id`), and the project's notifications, when on, send
-one. Starting a session under the same name again replaces its failed start. When a failed start
-is the reason the project's last session went away, the Close project offer stays away. Claude
+one. Starting a session under the same name again replaces its failed start. Claude
 failing to start leaves the session as it always did: exited, with the error, and **Resume**.
 Archive and Discard wait up to a minute for a session that's still starting, then refuse (409) and
 ask you to try again once its startup steps are done; on a big repo the worktree can take longer
