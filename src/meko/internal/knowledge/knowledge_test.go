@@ -362,9 +362,11 @@ func TestChunksByType(t *testing.T) {
 		t.Errorf("scripts or styles leaked into the text:\n%s", joined)
 	}
 
-	// JSON and XML are chunked as they are; text loses its BOM and CRs.
+	// XML and JSON that isn't one object are chunked as they are; a JSON object by its fields (B1
+	// ablation, json.go); text loses its BOM and CRs.
 	for name, c := range map[string]struct{ data, want string }{
-		"a.json": {`{"k": "v"}`, `{"k": "v"}`},
+		"a.json": {`{"k": "v"}`, "Document: a\n\nk: v"},
+		"b.json": {`[{"k": "v"}]`, `[{"k": "v"}]`},
 		"a.xml":  {"<a>b</a>", "<a>b</a>"},
 		"a.txt":  {"\ufeffhi\r\nthere", "hi\nthere"},
 	} {

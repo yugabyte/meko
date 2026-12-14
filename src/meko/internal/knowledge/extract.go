@@ -118,8 +118,18 @@ func extract(ctx context.Context, filename string, data []byte) ([]string, error
 			title = strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
 		}
 		return sectionChunks(title, sections), nil
+	case ".json":
+		// B1 ablation: a JSON object is chunked by its fields (json.go); anything else falls through.
+		if title, sections, ok := jsonSections([]byte(text)); ok {
+			if title == "" {
+				title = strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+			}
+			if chunks := sectionChunks(title, sections); len(chunks) > 0 {
+				return chunks, nil
+			}
+		}
 	}
-	// Plain text, JSON and XML are chunked as they are, as Meko Cloud chunks them.
+	// Plain text, XML and JSON that isn't one object are chunked as they are, as Meko Cloud chunks them.
 	return splitText(text, ChunkSize, ChunkOverlap), nil
 }
 
