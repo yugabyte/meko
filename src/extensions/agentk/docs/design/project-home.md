@@ -15,7 +15,7 @@ in a session's ⋯ menu or sheet, and from the command palette. With the tabs, t
 the house selected.
 
 **Share** sits on each datapack's row. The dedicated datapack's shares the whole project and a shared
-one's shares that datapack (the Share dialog is titled with its name); each opens the Share dialog whenever there's a Meko; a Meko that doesn't share (one not
+one's shares that datapack (the Share dialog is titled with its name, and leaves out the project's PR reviewers, who need the dedicated datapack to open the project); each opens the Share dialog whenever there's a Meko; a Meko that doesn't share (one not
 linked to Meko Cloud) says so in the dialog, in its own words. With no Meko it says how to set
 one up first (**Set up Meko**, which says what's wrong with the Meko on this computer), and for a project without a
 dedicated datapack the Datapacks box offers **Add a dedicated datapack**. Meko itself refuses a share from someone who isn't the owner or a
