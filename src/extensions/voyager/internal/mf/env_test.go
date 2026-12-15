@@ -134,9 +134,9 @@ func TestProjectDatapacksAreFiledInMeko(t *testing.T) {
 		t.Fatal(err)
 	}
 	for pack, want := range map[string][2]string{
-		e.PolicyPack("acme"):     {"acme", FolderPolicy},
-		e.GapsPack("acme"):       {"acme", FolderGaps},
-		e.FleetPack("retail"):    {"acme", FolderFleets},
+		e.PolicyPack("acme"):     {"Voyager acme", FolderPolicy},
+		e.GapsPack("acme"):       {"Voyager acme", FolderGaps},
+		e.FleetPack("retail"):    {"Voyager acme", FolderFleets},
 		e.Cfg.TranslationsPack(): {SharedProject, "sqlserver"},
 	} {
 		p, err := e.Pack(ctx, pack)
@@ -157,7 +157,7 @@ func TestProjectDatapacksAreFiledInMeko(t *testing.T) {
 		t.Fatalf("the shared rules went with the project: %v", err)
 	}
 	for _, n := range f.ProjectNames() {
-		if n == "acme" {
+		if n == "Voyager acme" {
 			t.Fatal("the Meko project outlived the factory's")
 		}
 	}
@@ -204,7 +204,7 @@ func TestProjectAndFleetNeedNoLink(t *testing.T) {
 	if strings.Contains(strings.Join(local, " "), tp.ID) {
 		t.Fatal("the targets datapack was made on this computer")
 	}
-	if proj, folder := f.Placement(tp.ID); proj != "acme" || folder != FolderTargets {
+	if proj, folder := f.Placement(tp.ID); proj != "Voyager acme" || folder != FolderTargets {
 		t.Fatalf("the targets datapack is filed in %q/%q", proj, folder)
 	}
 	if again, made, err := e.EnsureTargets(ctx, "demo"); err != nil || made || again.ID != tp.ID {

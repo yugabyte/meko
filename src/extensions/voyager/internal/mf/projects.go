@@ -51,6 +51,13 @@ const (
 // SharedProject is the Meko project that holds the global translation rules.
 const SharedProject = "Voyager translations"
 
+// MekoProjectName is the Meko project a Voyager project's datapacks are filed in: "Voyager <name>",
+// as the shared one is, so a Meko project the user named <name> is never taken for it (or deleted
+// with it). No Voyager project may be called translations (CheckName).
+func (e *Env) MekoProjectName(project string) string {
+	return e.Cfg.PackPrefix + "Voyager " + project
+}
+
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{1,29}$`)
 
 // CheckName says what is wrong with a project or fleet name: both go into datapack names
@@ -391,8 +398,24 @@ func (e *Env) ensurePack(ctx context.Context, boot string, byName map[string]str
 	return made, nil
 }
 
+// ownedPacks lists the datapacks this account owns: one shared with it isn't the factory's to use
+// or delete, even with a name the factory would give.
+func (e *Env) ownedPacks(ctx context.Context, boot string) ([]meko.Datapack, error) {
+	all, err := e.Meko.DatapackList(ctx, boot)
+	if err != nil {
+		return nil, err
+	}
+	var out []meko.Datapack
+	for _, d := range all {
+		if d.Grant == "owner" {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
 func (e *Env) packIndex(ctx context.Context, boot string) (map[string]string, error) {
-	existing, err := e.Meko.DatapackList(ctx, boot)
+	existing, err := e.ownedPacks(ctx, boot)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +529,7 @@ func (e *Env) CreateProject(ctx context.Context, name, dialect string) (*Project
 		return nil, nil, err
 	}
 	p := &Project{Name: name, Dialect: dialect, Folders: map[string]string{}, CreatedBy: Name(Actor(ctx)), CreatedAt: time.Now().UTC()}
-	id, ids, ok, err := e.mekoProject(ctx, boot, e.Cfg.PackPrefix+name,
+	id, ids, ok, err := e.mekoProject(ctx, boot, e.MekoProjectName(name),
 		"Voyager project "+name+": its migration policy, its fleets' rules and trails, and its context requests.",
 		[]string{FolderPolicy, FolderFleets, FolderGaps})
 	if err != nil {
@@ -596,7 +619,7 @@ func (e *Env) EnsureFleet(ctx context.Context, project, fleet string) (Pack, boo
 // after the link the folder is found (and made, with a Meko project of the same name) in Meko
 // Cloud. "" leaves the datapack unfiled, which works the same.
 func (e *Env) projectFolder(ctx context.Context, boot string, p *Project, folder string) string {
-	_, ids, ok, err := e.mekoProject(ctx, boot, e.Cfg.PackPrefix+p.Name,
+	_, ids, ok, err := e.mekoProject(ctx, boot, e.MekoProjectName(p.Name),
 		"Voyager project "+p.Name+": its migration policy, its fleets' rules and trails, and its context requests.", []string{folder})
 	if err != nil || !ok {
 		if err != nil && e.Warn != nil {
@@ -656,7 +679,7 @@ func (e *Env) deletePacks(ctx context.Context, del func(name string) bool) ([]st
 	if err != nil {
 		return nil, err
 	}
-	existing, err := e.Meko.DatapackList(ctx, boot)
+	existing, err := e.ownedPacks(ctx, boot)
 	if err != nil {
 		return nil, err
 	}
@@ -691,10 +714,12 @@ func (e *Env) deleteMekoProject(ctx context.Context, id string) {
 	}
 }
 
-// deleteMekoProjectNamed deletes the Meko project called name on the side Meko's project tools act
-// on now, if there is one: a project made before Meko was linked gets a second Meko project, in
-// Meko Cloud, for the datapacks made after the link. skip is an id already deleted.
-func (e *Env) deleteMekoProjectNamed(ctx context.Context, name, skip string) {
+// deleteMekoProjectNamed deletes the Meko project of Voyager project project (MekoProjectName) on
+// the side Meko's project tools act on now, if there is one: a project made before Meko was linked
+// gets a second Meko project, in Meko Cloud, for the datapacks made after the link. skip is an id
+// already deleted. Only a project with Voyager's name is deleted, never one the user named.
+func (e *Env) deleteMekoProjectNamed(ctx context.Context, project, skip string) {
+	name := e.MekoProjectName(project)
 	boot, err := e.bootConv(ctx)
 	if err != nil {
 		return
@@ -730,7 +755,7 @@ func (e *Env) DeleteProjectPacks(ctx context.Context, project string) ([]string,
 		return deleted, err
 	}
 	e.deleteMekoProject(ctx, p.MekoProjectID)
-	e.deleteMekoProjectNamed(ctx, e.Cfg.PackPrefix+project, p.MekoProjectID)
+	e.deleteMekoProjectNamed(ctx, project, p.MekoProjectID)
 	if _, err := e.Store.DB.Exec(ctx, "delete from fleets where project=$1", project); err != nil {
 		return deleted, err
 	}
@@ -759,7 +784,7 @@ func (e *Env) DeletePacks(ctx context.Context) ([]string, error) {
 	}
 	for _, p := range ps {
 		e.deleteMekoProject(ctx, p.MekoProjectID)
-		e.deleteMekoProjectNamed(ctx, e.Cfg.PackPrefix+p.Name, p.MekoProjectID)
+		e.deleteMekoProjectNamed(ctx, p.Name, p.MekoProjectID)
 	}
 	e.mu.Lock()
 	e.packs = map[string]Pack{}

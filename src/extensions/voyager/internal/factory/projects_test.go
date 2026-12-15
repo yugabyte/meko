@@ -90,7 +90,7 @@ func TestProjectsKeepTheirOwn(t *testing.T) {
 		t.Fatalf("project copy lost its policy: %v", err)
 	}
 	for _, n := range fake.ProjectNames() {
-		if n == "retail" {
+		if n == "Voyager retail" {
 			t.Fatal("the Meko project outlived the factory's")
 		}
 	}

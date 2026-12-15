@@ -74,7 +74,9 @@ they run under and what the factory learns from them. Under a project are fleets
 a group of source databases that learn from each other. There is nothing below a fleet. A fleet's
 name is unique in the factory, so a migration's id stays `fleet/name`.
 
-A project is also a project in Meko, with the same name and four folders that hold its datapacks:
+A project is also a project in Meko, named "Voyager <project>", with four folders that hold its
+datapacks. The prefix keeps a Meko project the user named `<project>` from being taken for it, or
+deleted with it: the factory deletes only Meko projects it named.
 
 | Meko folder | Datapack | Holds | Made |
 |---|---|---|---|
@@ -104,7 +106,8 @@ show that project: a user sees "global" rules.
   `factory.db`, so the next submission, or an agent, can name it (`saved:NAME`) without the
   password. It never goes to Meko.
 - **Deleting a project** deletes its target clusters, its datapacks with everything in them, its
-  Meko project and its queue. Rules it promoted to global stay.
+  Meko project and its queue. Rules it promoted to global stay. Only datapacks this account owns
+  are used or deleted: one shared with it is never the factory's, whatever its name.
 - **Meko Cloud.** A project and its fleets need no link to Meko Cloud. Unlinked, their datapacks
   are on this computer, and a datapack made before the link stays there after it. Meko Cloud makes
   a cluster only in a datapack it holds, so a fleet's cluster has a datapack of its own, made
@@ -113,8 +116,9 @@ show that project: a user sees "global" rules.
   After the link the board recommends moving the earlier datapacks with Meko's Cloud Sync, when
   this Meko has it. Nothing waits on that.
 - **Two Meko projects.** A project made before the link has its Meko project on this computer.
-  Datapacks made after the link are filed in a Meko project of the same name in Meko Cloud, which
-  the factory makes then. Deleting the project deletes the one Meko's tools reach at that moment.
+  Datapacks made after the link are filed in a Meko project of the same name ("Voyager <project>")
+  in Meko Cloud, which the factory makes then. Deleting the project deletes the one Meko's tools
+  reach at that moment.
 
 ## UI and backend
 
