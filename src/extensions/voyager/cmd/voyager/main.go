@@ -16,9 +16,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -183,6 +185,10 @@ func readInstalled(cfg config.Config) installed {
 }
 
 func serve(cfg config.Config) error {
+	// A second server would run a second orchestrator on the same database.
+	if socketAnswers(cfg) {
+		return fmt.Errorf("another Voyager is serving %s", cfg.Socket())
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	log, lf, err := newLogger(cfg)
@@ -259,10 +265,29 @@ func pid(cfg config.Config) int {
 		return 0
 	}
 	p, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	if p <= 0 || syscall.Kill(p, 0) != nil {
+	if p <= 0 || syscall.Kill(p, 0) != nil || !isServer(p) {
 		return 0
 	}
 	return p
+}
+
+var serveArgs = regexp.MustCompile(`voyager serve(\s|$)`)
+
+// isServer is whether process p is a Voyager server: one that crashed or was killed leaves its pid
+// file, and the pid can belong to another process by now.
+func isServer(p int) bool {
+	out, err := exec.Command("ps", "-p", strconv.Itoa(p), "-o", "args=").Output()
+	return err == nil && serveArgs.Match(out)
+}
+
+// socketAnswers is whether a server answers on the socket (a file left by one that was killed doesn't).
+func socketAnswers(cfg config.Config) bool {
+	c, err := net.DialTimeout("unix", cfg.Socket(), time.Second)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
 }
 
 func summary(mark, msg string) {
@@ -307,7 +332,7 @@ func startQuiet(cfg config.Config, quiet bool) error {
 	}
 	_ = c.Process.Release()
 	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(cfg.Socket()); err == nil && pid(cfg) != 0 {
+		if socketAnswers(cfg) && pid(cfg) != 0 {
 			if quiet {
 				return nil
 			}
