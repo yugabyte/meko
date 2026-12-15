@@ -250,7 +250,11 @@ function ExtensionCard({ ext }: { ext: Extension }) {
           <p className="text-sm">
             {ext.name === "kode"
               ? "Meko installs Kode's newest release and, if it's running, restarts its server: sessions keep running, and open pages reconnect."
-              : `Meko installs ${ext.title}'s newest release and, if it's running, restarts it: open pages reconnect, and a live talk resumes where it was.`}{" "}
+              : ext.name === "present"
+                ? "Meko installs Present's newest release and, if it's running, restarts it: open pages reconnect, and a live talk resumes where it was."
+                : ext.name === "db-migrate"
+                  ? "Meko installs DB Migrate's newest release and, if it's running, restarts it: open pages reconnect, and migrations resume from their saved stage."
+                  : `Meko installs ${ext.title}'s newest release and, if it's running, restarts it: open pages reconnect.`}{" "}
             A release that fails to start is rolled back.
           </p>
         </Dialog>
