@@ -446,14 +446,16 @@ func (s *Store) SearchChunks(ctx context.Context, datapack string, query []float
 // found however far it sits from the datapack's nearest chunks.
 func (s *Store) SearchChunksWhere(ctx context.Context, datapack string, query []float32, k int, exclude string,
 	f Filter, user string) ([]ChunkHit, error) {
-	cond, condArgs, err := filterSQL(f, func(key string) (string, []any) {
+	cond, condArgs, err := filterSQL(f, func(key string) field {
 		switch key {
-		case "agent_id", "session_id", "run_id", "title", "created_at", "updated_at":
-			return "c." + key, nil
+		case "agent_id", "session_id", "run_id", "title":
+			return field{expr: "c." + key}
+		case "created_at", "updated_at":
+			return field{expr: "c." + key, time: true}
 		case "user_id":
-			return "?", []any{user}
+			return field{expr: "?", args: []any{user}}
 		}
-		return "json_extract(c.metadata, ?)", []any{`$."` + strings.ReplaceAll(key, `"`, `""`) + `"`}
+		return field{expr: "json_extract(c.metadata, ?)", args: []any{`$."` + strings.ReplaceAll(key, `"`, `""`) + `"`}}
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadFilter, err)
@@ -474,13 +476,20 @@ func (s *Store) SearchChunksWhere(ctx context.Context, datapack string, query []
 	k = min(max(k, 1), maxKNN)
 	knnWhere := "embedding MATCH ? AND k = ? AND datapack_id = ? AND conversation_id != ?"
 	args := []any{blob, k, datapack, exclude}
-	if len(f) > 0 {
+	if cond != "1" {
 		// vec0 can test only its own columns, so the filter picks the chunks the scan may rank.
-		// Filtering the scan's nearest chunks instead would miss a match that sits further out.
-		knnWhere += " AND rowid IN (SELECT x.rowid FROM conversations c " +
+		// Filtering the scan's nearest chunks instead would miss a match that sits further out. Only
+		// embedded chunks outside the excluded conversation are picked: the scan would drop the rest.
+		sub := "SELECT x.rowid FROM conversations c " +
 			"JOIN messages m ON m.conversation_rowid = c.rowid JOIN message_chunks x ON x.message_rowid = m.rowid " +
-			"WHERE c.datapack_id = ? AND " + cond + ")"
-		args = append(append(args, datapack), condArgs...)
+			"WHERE c.datapack_id = ? AND x.embedded = 1"
+		subArgs := []any{datapack}
+		if exclude != "" {
+			sub += " AND c.id != ?"
+			subArgs = append(subArgs, exclude)
+		}
+		knnWhere += " AND rowid IN (" + sub + " AND " + cond + ")"
+		args = append(append(args, subArgs...), condArgs...)
 	}
 	// G202: fixed names, and filterSQL binds every value.
 	rows, err := s.r.QueryContext(ctx, "WITH knn AS (SELECT rowid, distance FROM message_chunks_vec "+ //nolint:gosec

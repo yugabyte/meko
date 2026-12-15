@@ -370,6 +370,9 @@ func (s *Service) SearchConversations(ctx context.Context, datapack, exclude, qu
 // empty.
 func (s *Service) SearchConversationsWhere(ctx context.Context, datapack, exclude, query string, f store.Filter) (
 	ConversationResults, error) {
+	if err := checkFilter(f); err != nil {
+		return ConversationResults{}, err
+	}
 	if strings.TrimSpace(query) == "" {
 		return ConversationResults{}, fmt.Errorf("%w: query must not be empty", ErrBadRequest)
 	}

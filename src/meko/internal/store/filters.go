@@ -2,8 +2,11 @@ package store
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Filter is a mem0 filter: field conditions and AND/OR/NOT lists of sub-filters, the grammar
@@ -21,15 +24,28 @@ type Filter map[string]any
 // logicalOps maps mem0's spellings of the logical operators to one.
 var logicalOps = map[string]string{"AND": "AND", "OR": "OR", "NOT": "NOT", "$and": "AND", "$or": "OR", "$not": "NOT"}
 
-// CheckFilter says why f isn't a filter the store can run, or nil when it is.
+// field is the SQL a filter key tests: an expression, the arguments it takes first (a JSON path),
+// and whether it's a time column, which holds UTC times as timeLayout text.
+type field struct {
+	expr string
+	args []any
+	time bool
+}
+
+// timeKeys are the keys that name a time column on memories (created_at, updated_at and mem0's
+// spellings) and on conversations (created_at, updated_at).
+var timeKeys = map[string]bool{"created_at": true, "createdAt": true, "updated_at": true, "updatedAt": true}
+
+// CheckFilter says why f isn't a filter the store can run, or nil when it is: the same checks every
+// search makes, so a caller can refuse a filter before any search starts.
 func CheckFilter(f Filter) error {
-	_, _, err := filterSQL(f, func(string) (string, []any) { return "x", nil })
+	_, _, err := filterSQL(f, func(key string) field { return field{expr: "x", time: timeKeys[key]} })
 	return err
 }
 
 // filterSQL compiles f into a SQL condition (with ? placeholders) over a row whose payload keys map
-// to SQL expressions through col. Values are always bound as parameters, never spliced in.
-func filterSQL(f Filter, col func(key string) (expr string, args []any)) (string, []any, error) {
+// to fields through col. Values are always bound as parameters, never spliced in.
+func filterSQL(f Filter, col func(key string) field) (string, []any, error) {
 	if len(f) == 0 {
 		return "1", nil, nil
 	}
@@ -79,8 +95,7 @@ func filterSQL(f Filter, col func(key string) (expr string, args []any)) (string
 			}
 			continue
 		}
-		expr, exprArgs := col(k)
-		q, a, err := condition(expr, exprArgs, v)
+		q, a, err := condition(col(k), v)
 		if err != nil {
 			return "", nil, fmt.Errorf("filter on %q: %w", k, err)
 		}
@@ -90,8 +105,13 @@ func filterSQL(f Filter, col func(key string) (expr string, args []any)) (string
 	return strings.Join(parts, " AND "), args, nil
 }
 
-// condition is one field's test. expr may itself take arguments (a JSON path), which come first.
-func condition(expr string, exprArgs []any, v any) (string, []any, error) {
+// condition is one field's test. Its expression may itself take arguments (a JSON path), which come
+// first.
+func condition(fd field, v any) (string, []any, error) {
+	if fd.time {
+		return timeCondition(fd, v)
+	}
+	expr, exprArgs := fd.expr, fd.args
 	with := func(q string, a ...any) (string, []any, error) {
 		return q, append(append([]any{}, exprArgs...), a...), nil
 	}
@@ -110,12 +130,12 @@ func condition(expr string, exprArgs []any, v any) (string, []any, error) {
 			return "", nil, fmt.Errorf("an operator object needs exactly one operator")
 		}
 		for op, arg := range v {
-			if op != "in" && op != "nin" && op != "eq" && !scalar(arg) {
+			if op != "in" && op != "nin" && !scalar(arg) {
 				return "", nil, fmt.Errorf("%s needs a string, number, boolean or null", op)
 			}
 			switch op {
 			case "eq":
-				return condition(expr, exprArgs, arg)
+				return condition(fd, arg)
 			case "ne":
 				if arg == nil {
 					return with(expr + " IS NOT NULL")
@@ -175,4 +195,115 @@ func scalar(v any) bool {
 		return false
 	}
 	return true
+}
+
+// timeCondition is a time column's test. The column holds UTC times as timeLayout text, nine
+// fractional digits, so comparing the text compares the times once a value is written the same way.
+// A value is an RFC 3339 time or a date (2006-01-02), and names the span its precision covers: a
+// date its day, a time to the second its second, a time to the millisecond its millisecond. eq, in
+// and ne test whether a time falls in that span, so a reply's created_at, given to the millisecond,
+// finds its row; gt and lte compare with the span's end, gte and lt with its start, so lte
+// "2026-12-12" takes in the whole day. contains and icontains test the text.
+func timeCondition(fd field, v any) (string, []any, error) {
+	expr := fd.expr
+	in := func(vals []any) (string, []any, error) {
+		if len(vals) == 0 {
+			return "0", nil, nil
+		}
+		var parts []string
+		var args []any
+		for _, val := range vals {
+			lo, hi, err := timeSpan(val)
+			if err != nil {
+				return "", nil, err
+			}
+			parts = append(parts, "("+expr+" >= ? AND "+expr+" < ?)")
+			args = append(append(append(append(args, fd.args...), lo), fd.args...), hi)
+		}
+		return "(" + strings.Join(parts, " OR ") + ")", args, nil
+	}
+	not := func(q string, a []any, err error) (string, []any, error) {
+		if err != nil {
+			return "", nil, err
+		}
+		return "(" + expr + " IS NULL OR NOT " + q + ")", append(slices.Clone(fd.args), a...), nil
+	}
+	switch v := v.(type) {
+	case nil:
+		return expr + " IS NULL", slices.Clone(fd.args), nil
+	case string:
+		if v == "*" {
+			return "1", nil, nil
+		}
+		return in([]any{v})
+	case []any:
+		return in(v)
+	case map[string]any:
+		if len(v) != 1 {
+			return "", nil, fmt.Errorf("an operator object needs exactly one operator")
+		}
+		for op, arg := range v {
+			switch op {
+			case "contains", "icontains":
+				return condition(field{expr: fd.expr, args: fd.args}, v)
+			case "in", "nin":
+				list, ok := arg.([]any)
+				if !ok {
+					return "", nil, fmt.Errorf("%s needs a list", op)
+				}
+				if op == "nin" {
+					if len(list) == 0 {
+						return "1", nil, nil
+					}
+					return not(in(list))
+				}
+				return in(list)
+			case "eq":
+				return timeCondition(fd, arg)
+			case "ne":
+				if arg == nil {
+					return expr + " IS NOT NULL", slices.Clone(fd.args), nil
+				}
+				return not(in([]any{arg}))
+			case "gt", "gte", "lt", "lte":
+				lo, hi, err := timeSpan(arg)
+				if err != nil {
+					return "", nil, err
+				}
+				bound := map[string]string{"gt": hi, "gte": lo, "lt": lo, "lte": hi}[op]
+				sym := map[string]string{"gt": ">=", "gte": ">=", "lt": "<", "lte": "<"}[op]
+				return expr + " " + sym + " ?", append(slices.Clone(fd.args), bound), nil
+			}
+			return "", nil, fmt.Errorf("unknown operator %q", op)
+		}
+	}
+	return "", nil, fmt.Errorf("needs an RFC 3339 time or a date (2006-01-02)")
+}
+
+// timeSpan is the span a time value names, as timeLayout text in UTC: from its start, inclusive, to
+// its end, exclusive. A date is its day; a time is as long as its last digit: a second, a
+// millisecond, a nanosecond.
+func timeSpan(v any) (lo, hi string, err error) {
+	s, ok := v.(string)
+	if !ok {
+		return "", "", fmt.Errorf("needs an RFC 3339 time or a date (2006-01-02)")
+	}
+	if t, perr := time.Parse(time.DateOnly, s); perr == nil {
+		return t.UTC().Format(timeLayout), t.AddDate(0, 0, 1).UTC().Format(timeLayout), nil
+	}
+	t, perr := time.Parse(time.RFC3339Nano, s)
+	if perr != nil {
+		return "", "", fmt.Errorf("%q isn't an RFC 3339 time or a date (2006-01-02)", s)
+	}
+	digits := 0
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		for _, r := range s[i+1:] {
+			if r < '0' || r > '9' {
+				break
+			}
+			digits++
+		}
+	}
+	unit := time.Duration(math.Pow10(9 - min(digits, 9)))
+	return t.UTC().Format(timeLayout), t.Add(unit).UTC().Format(timeLayout), nil
 }

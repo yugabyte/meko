@@ -363,7 +363,11 @@ func TestCheckFilter(t *testing.T) {
 	}
 	for _, f := range []Filter{{"n": map[string]any{"near": 1.0}}, {"n": map[string]any{"gt": 1.0, "lt": 2.0}},
 		{"AND": "x"}, {"AND": []any{"x"}}, {"OR": []any{}, "$or": []any{}}, {"n": map[string]any{"gt": []any{1.0}}},
-		{"k": []any{map[string]any{}}}, {"n": map[string]any{"in": "x"}}} {
+		{"k": []any{map[string]any{}}}, {"n": map[string]any{"in": "x"}},
+		// eq takes a value, not another operator or a list.
+		{"n": map[string]any{"eq": map[string]any{"gt": 1.0}}}, {"n": map[string]any{"eq": []any{1.0, 2.0}}},
+		// A time takes an RFC 3339 time or a date.
+		{"created_at": map[string]any{"gte": "yesterday"}}, {"updated_at": 1.0}} {
 		if err := CheckFilter(f); err == nil {
 			t.Errorf("%v was accepted", f)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -511,5 +512,50 @@ func TestListOrderFollowsCreatedAt(t *testing.T) {
 	insert(t, s, Memories, "a", "old", unit(1, 0, 0), map[string]any{"data": "y", "created_at": "2026-09-01"})
 	if res, _, _ := s.ListVectors(ctx, Memories, "a", nil, 0); ids(res) != "old,new" {
 		t.Errorf("order %s", ids(res))
+	}
+}
+
+// A time filter compares times, not their text: a value names the span its precision covers, so the
+// time a reply gave back finds its row, and a date takes in its whole (UTC) day.
+func TestTimeFilters(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	for id, at := range map[string]string{
+		"early":  "2026-12-12T09:00:00Z",
+		"half":   "2026-12-12T10:00:00.5Z",
+		"micros": "2026-12-12T10:00:00.123456789Z",
+		"offset": "2026-12-12T23:30:00-05:00", // 2026-12-13T04:30:00Z
+		"next":   "2026-12-13T09:00:00Z",
+	} {
+		insert(t, s, Memories, "a", id, unit(1, 0, 0), map[string]any{"data": id, "user_id": "u", "created_at": at})
+	}
+	for _, c := range []struct {
+		f    Filter
+		want string
+	}{
+		{Filter{"created_at": "2026-12-12T09:00:00Z"}, "early"},
+		{Filter{"created_at": "2026-12-12T04:00:00-05:00"}, "early"}, // the same instant
+		{Filter{"created_at": "2026-12-12T10:00:00.123Z"}, "micros"}, // a millisecond reply finds its row
+		{Filter{"createdAt": map[string]any{"eq": "2026-12-12T10:00:00.5Z"}}, "half"},
+		{Filter{"created_at": map[string]any{"gte": "2026-12-12T10:00:00Z"}}, "half,micros,next,offset"},
+		{Filter{"created_at": map[string]any{"gt": "2026-12-12T10:00:00Z"}}, "next,offset"},
+		{Filter{"created_at": map[string]any{"lt": "2026-12-12T10:00:00Z"}}, "early"},
+		{Filter{"created_at": map[string]any{"lte": "2026-12-12T10:00:00Z"}}, "early,half,micros"},
+		{Filter{"created_at": map[string]any{"lte": "2026-12-12"}}, "early,half,micros"},
+		{Filter{"created_at": "2026-12-13"}, "next,offset"},
+		{Filter{"created_at": map[string]any{"in": []any{"2026-12-12T09:00:00Z", "2026-12-13T09:00:00.000Z"}}}, "early,next"},
+		{Filter{"created_at": map[string]any{"ne": "2026-12-12"}}, "next,offset"},
+		{Filter{"created_at": nil}, ""},
+	} {
+		res, err := s.SearchVectors(ctx, Memories, "a", unit(1, 0, 0), 20, c.f)
+		if err != nil {
+			t.Errorf("%v: %v", c.f, err)
+			continue
+		}
+		got := strings.Split(ids(res), ",")
+		slices.Sort(got)
+		if g := strings.Join(got, ","); g != c.want {
+			t.Errorf("%v: %s, want %s", c.f, g, c.want)
+		}
 	}
 }

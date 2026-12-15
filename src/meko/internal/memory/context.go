@@ -46,6 +46,11 @@ type ContextResults struct {
 // slowest. A source that fails is logged and left empty (or nil when the context engine can't embed), as
 // Meko Cloud does: the caller still gets the others.
 func (s *Service) ContextSearch(ctx context.Context, r ContextSearch) (ContextResults, error) {
+	// Checked before any source starts: a source's error becomes an empty source, so a bad filter
+	// found there would read as no results rather than as a bad request.
+	if err := checkFilter(r.Filters); err != nil {
+		return ContextResults{}, err
+	}
 	if err := s.needDatapack(ctx, r.DatapackID); err != nil {
 		return ContextResults{}, err
 	}

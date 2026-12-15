@@ -161,15 +161,15 @@ func (t *table) selectList() string {
 
 // colExpr is the SQL a filter on a payload key tests, in a query that names the table t: its
 // column, or the key in the JSON payload.
-func (t *table) colExpr(key string) (string, []any) {
+func (t *table) colExpr(key string) field {
 	for _, c := range t.cols {
 		for _, k := range c.keys {
 			if k == key {
-				return "t." + c.name, nil
+				return field{expr: "t." + c.name, time: c.kind == timeCol}
 			}
 		}
 	}
-	return "json_extract(t.payload, ?)", []any{`$."` + strings.ReplaceAll(key, `"`, `""`) + `"`}
+	return field{expr: "json_extract(t.payload, ?)", args: []any{`$."` + strings.ReplaceAll(key, `"`, `""`) + `"`}}
 }
 
 // row is a payload split into column values (nil for a time that wasn't given) and the rest.
@@ -540,8 +540,20 @@ func (s *Store) SearchVectors(ctx context.Context, k Kind, datapack string, quer
 		if ferr != nil {
 			return nil, fmt.Errorf("%w: %w", ErrBadFilter, ferr)
 		}
-		knnWhere += " AND rowid IN (SELECT t.rowid FROM " + t.name + " t WHERE t.datapack_id = ? AND " + cond + ")"
-		knnArgs = append(append(knnArgs, datapack), args...)
+		if cond != "1" { // a rest that matches every row ({"k": "*"}) needs no rowids
+			// The pushed-down equalities narrow the subquery too, so SQLite starts from their
+			// indexes (memories_scope, memories_conversation) rather than every row's payload.
+			sub := "SELECT t.rowid FROM " + t.name + " t WHERE t.datapack_id = ?"
+			subArgs := []any{datapack}
+			for _, c := range pushdown {
+				if v, ok := pushed[c]; ok {
+					sub += " AND t." + c + " = ?"
+					subArgs = append(subArgs, v)
+				}
+			}
+			knnWhere += " AND rowid IN (" + sub + " AND " + cond + ")"
+			knnArgs = append(append(knnArgs, subArgs...), args...)
+		}
 	}
 	// G202: fixed names, and filterSQL binds every value.
 	q := "WITH knn AS (SELECT rowid, distance FROM " + t.vec + " WHERE " + knnWhere + ") " + //nolint:gosec

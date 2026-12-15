@@ -87,6 +87,10 @@ func contextSearch(ctx context.Context, c *call, a args) (any, error) {
 	if res.Conversation != nil {
 		strong += len(res.Conversation.Hits)
 	}
-	c.search = &memory.AskedSearch{Query: query, Answer: memory.Answer{Memories: res.Memory, Strong: strong}}
+	// A filtered search answers for part of the datapack (one end user's rows), so it says nothing
+	// about the datapack's gaps: an empty one for one user would open a gap another user's hit closes.
+	if len(f) == 0 {
+		c.search = &memory.AskedSearch{Query: query, Answer: memory.Answer{Memories: res.Memory, Strong: strong}}
+	}
 	return reply, nil
 }

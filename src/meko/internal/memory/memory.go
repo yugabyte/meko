@@ -193,6 +193,9 @@ type Search struct {
 // SearchMemories is the best memories for a query, best first, with prod's 0-1 score and the
 // cosine as raw_similarity_score.
 func (s *Service) SearchMemories(ctx context.Context, r Search) ([]contextengine.Memory, error) {
+	if err := checkFilter(r.Filters); err != nil {
+		return nil, err
+	}
 	if err := s.needDatapack(ctx, r.DatapackID); err != nil {
 		return nil, err
 	}
@@ -414,4 +417,12 @@ func (s *Service) ListMemoryPage(ctx context.Context, p Page) ([]contextengine.M
 		out[i] = fromRecord(p.DatapackID, r)
 	}
 	return out, total, nil
+}
+
+// checkFilter is ErrBadRequest for a filter the store can't run (store.CheckFilter), nil otherwise.
+func checkFilter(f store.Filter) error {
+	if err := store.CheckFilter(f); err != nil {
+		return fmt.Errorf("%w: filters: %v", ErrBadRequest, err)
+	}
+	return nil
 }
