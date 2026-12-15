@@ -51,7 +51,8 @@ func sourceExprs(typ, c string) (lit, probe string) {
 			probe = "cast(datediff_big(millisecond, cast('1970-01-01' as datetime2), cast(" + c + " as datetime2)) as varchar(40))"
 		}
 	case "time":
-		lit = "convert(varchar(20), " + c + ", 114)"
+		// style 121 is hh:mi:ss.nnnnnnn, which Postgres reads, at full precision (114 is hh:mi:ss:mmm)
+		lit = "convert(varchar(16), " + c + ", 121)"
 		probe = "cast(datediff_big(millisecond, cast('00:00' as time), " + c + ") as varchar(40))"
 	case "number":
 		if strings.EqualFold(typ, "money") || strings.EqualFold(typ, "smallmoney") {

@@ -26,3 +26,9 @@ func TestSamplesQuery(t *testing.T) {
 		t.Errorf("bit: %s", q)
 	}
 }
+
+func TestTimeLiteralStyle(t *testing.T) {
+	if lit, _ := sourceExprs("time", "c"); !strings.Contains(lit, ", 121)") {
+		t.Errorf("time literal %q is not style 121", lit)
+	}
+}

@@ -262,7 +262,8 @@ func loadExpr(typ, col string) string {
 		}
 		return "convert(varchar(40), " + c + ", " + style + ")"
 	case "time":
-		return "convert(varchar(20), " + c + ", 114)"
+		// style 121 is hh:mi:ss.nnnnnnn, which Postgres reads, at full precision (114 is hh:mi:ss:mmm)
+		return "convert(varchar(16), " + c + ", 121)"
 	case "number":
 		switch strings.ToLower(typ) {
 		case "money", "smallmoney":
@@ -488,9 +489,11 @@ func fingerprints(c model.Column, target string) (string, string, string) {
 	case "number":
 		return "numeric sum", fmt.Sprintf("concat(%s, ':', cast(sum(cast(%s as decimal(38,6))) as varchar(60)))", nn, s),
 			fmt.Sprintf("%s || ':' || coalesce(trim_scale(sum(%s::numeric)::numeric(38,6))::text, '')", tn, target)
-	case "temporal":
+	case "temporal", "time":
 		ms := fmt.Sprintf("datediff_big(millisecond, cast('1970-01-01T00:00:00+00:00' as datetimeoffset), %s)", s)
-		if !strings.EqualFold(c.Type.Name, "datetimeoffset") {
+		if strings.EqualFold(c.Type.Name, "time") {
+			ms = fmt.Sprintf("datediff_big(millisecond, cast('00:00' as time), %s)", s)
+		} else if !strings.EqualFold(c.Type.Name, "datetimeoffset") {
 			ms = fmt.Sprintf("datediff_big(millisecond, cast('1970-01-01' as datetime2), cast(%s as datetime2))", s)
 		}
 		return "epoch ms min/max/sum", fmt.Sprintf("concat(%s, ':', min(%s), ':', max(%s), ':', cast(sum(cast(%s as decimal(38,0))) as varchar(60)))", nn, ms, ms, ms),
