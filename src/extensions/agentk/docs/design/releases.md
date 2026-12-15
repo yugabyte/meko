@@ -20,7 +20,7 @@ Part of the [Kode design](../design.md).
   and `N` counting from 0 for each release that day. Kode's and Meko's releases were `0.YYYYMMDD.N`
   before 1.x, and Present's still are: each product's major is in `scripts/release/product.sh`, and
   `next-version.sh` counts only that major's tags of the day. Commit subjects are `<type>(<component>[/<area>])[!]: <summary>`
-  with one of nine types and one of the repo's components (`agentk`, `meko`, `present`, `repo`:
+  with one of nine types and one of the repo's components (`agentk`, `meko`, `present`, `db-migrate`, `repo`:
   `scripts/check-title.sh`), or several comma-separated for a change that ships in more than one
   (`feat(agentk,meko): …`), and PRs are squash-merged with the PR title
   as the subject. A push with any `feat`, `fix`, `perf` or `deps` commit for Kode since its last
@@ -29,11 +29,13 @@ Part of the [Kode design](../design.md).
   (`src/meko`) releases on its own, from its own tags (`meko-v…`), and subjects naming only `meko`
   never release Kode. Present (`src/extensions/present`) releases on its own too
   (`present-release.yml`, tags `present-v…`): subjects naming only `present` (or `meko` and
-  `present`) release nothing for Kode. Every other subject
+  `present`) release nothing for Kode. DB Migrate (`src/extensions/db-migrate`) is a product of its
+  own as well: subjects naming only `db-migrate`, or `db-migrate` with `meko` or `present`, release
+  nothing for Kode either. Every other subject
   (`agentk`, `repo`, lists such as `agentk,meko`, and older ones with no component or a free-form
   one) counts for Kode, and every subject naming `meko`, alone or in a list, counts for Meko: a PR
   titled `feat(agentk,meko): …` releases both. The repo root's `scripts/release/` holds the scripts both
-  products use, with `--product agentk|meko|present`: `next-version.sh`, `release-notes.sh` and
+  products use, with `--product agentk|meko|present|db-migrate`: `next-version.sh`, `release-notes.sh` and
   `prune-releases.sh` (`product.sh` names each product's tags and components).
 - **Build matrix (after the tests).** Self-contained tarballs are built for `linux-x64` and
   `linux-arm64`, and on a `macos-15` runner for `darwin-arm64`. Each bundles the Node 22 runtime,
@@ -132,13 +134,15 @@ meko extension install kode -- --agent kiro      # options after -- go to `meko 
 #  6. prints the address Meko serves it at
 ```
 
-**Tags.** The repo releases three products. Kode's releases are tagged `kode-v<version>`
+**Tags.** The repo releases four products. Kode's releases are tagged `kode-v<version>`
 (`agentk-v<version>` before Meko called it Kode, and `v<version>` before releases were tagged by
 product). A Meko from before Kode was called Kode reads only `agentk-v` and `v` tags, so it finds
 Kode's releases once `meko update` has updated Meko itself, which it does before the extensions;
 an install still on AgentK's own updater from before Meko served it (reading `agentk-v`) needs
 `meko extension install kode`; Meko's are `meko-v<version>`, and
-Present's `present-v<version>` (`present-release.yml`; Meko installs and updates them). Versions stay
+Present's `present-v<version>` and DB Migrate's
+`db-migrate-v<version>` (`present-release.yml`, `db-migrate-release.yml`; Meko installs
+and updates them). Versions stay
 bare (`1.YYYYMMDD.N`): tarball names, `app/<version>` and Meko's `bad-versions` use them, and on the day of
 the switch `next-version.sh` counted both prefixes so no version was used twice. AgentKs installed
 before the switch read only `v…` tags; the last `v…` release (the bridge) reads both, so they reach
@@ -230,7 +234,7 @@ change between two versions instead: the server asks GitHub for the commits betw
 (`GET /api/update/notes`, `Updates.notes()` in `updates.ts`, through `gh` once `gh auth status`
 passes, else HTTPS: `repos/yugabyte/meko/compare/<from tag>...<to tag>`, each tagged
 `kode-v…`, `agentk-v…` or `v…`, every pair of `TAG_PREFIXES` tried) and lists the `feat`, `fix`, `perf` and `deps`
-subjects by type, as the repo root's `scripts/release/release-notes.sh` does (leaving out the subjects that name only `meko` or `present`) (`src/server/releasenotes.ts`), with
+subjects by type, as the repo root's `scripts/release/release-notes.sh` does (leaving out the subjects that name only `meko`, `present` or `db-migrate`, or several of them and nothing else) (`src/server/releasenotes.ts`), with
 **Breaking changes** first (a `!` subject only there, not again under its type) and each line
 linked to its PR. GitHub returns at most 250 commits for a
 comparison; past that the dialog says so, and **See every commit on GitHub** opens the comparison

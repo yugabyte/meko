@@ -192,19 +192,19 @@ var mekoCommands = []command{
 			{"meko extension list", "a row each: its state, the release installed and its updates"},
 			{"meko extension list --json", "the same, for scripts"},
 		}},
-	{name: "extension install", group: "Extensions", summary: "Add an extension (kode, present)",
-		usage: "meko extension install kode|present [flags] [-- <its install's options>]", examples: []example{
+	{name: "extension install", group: "Extensions", summary: "Add an extension (kode, present, db-migrate)",
+		usage: "meko extension install kode|present|db-migrate [flags] [-- <its install's options>]", examples: []example{
 			{"meko extension install kode", "install Kode from its newest release, and run it with Meko"},
 			{"meko extension install kode -- --agent opencode", "pass options on to Kode's own install"},
 		}},
 	{name: "extension update", group: "Extensions", summary: "Update an extension now, or turn its automatic updates off",
-		usage: "meko extension update kode|present|--all [flags]", examples: []example{
+		usage: "meko extension update kode|present|db-migrate|--all [flags]", examples: []example{
 			{"meko extension update --all", "update every extension now"},
 			{"meko extension update kode --check", "only look"},
 			{"meko extension update kode --auto=off", "stop Meko installing its updates on its own"},
 		}},
 	{name: "extension delete", group: "Extensions", summary: "Remove an extension (--purge also deletes its data)",
-		usage: "meko extension delete kode|present [flags]", examples: []example{
+		usage: "meko extension delete kode|present|db-migrate [flags]", examples: []example{
 			{"meko extension delete present", "stop it and remove it, after asking; its data stays"},
 			{"meko extension delete kode --purge", "also delete its data: Kode's sessions and worktrees"},
 			{"meko extension delete kode --force", "don't ask"},
@@ -220,6 +220,12 @@ var mekoCommands = []command{
 		usage: "meko present <command> [args]", examples: []example{
 			{"meko present status", "whether Present is running"},
 			{"meko present --help", "Present's commands"},
+		}},
+	{name: "db-migrate", group: "Extensions", summary: "Run one of DB Migrate's commands",
+		usage: "meko db-migrate <command> [args]", examples: []example{
+			{"meko db-migrate ui", "where to open DB Migrate"},
+			{"meko db-migrate board", "every migration and the stage it's at"},
+			{"meko db-migrate help", "DB Migrate's commands"},
 		}},
 	{name: "destroy", group: "Remove", summary: "Stop Meko and delete its data",
 		usage: "meko destroy [flags]", examples: []example{
