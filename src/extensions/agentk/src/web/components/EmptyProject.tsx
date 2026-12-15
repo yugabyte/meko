@@ -7,7 +7,7 @@ import { Busy } from './common';
 /**
  * The project screen with no session on it: start one, or close the project. Close project shows
  * only while the project has no open sessions (code reviews included), so it has nothing to stop
- * and acts at once, as `CloseProjectDialog`'s does. The route can name no session for a render
+ * and acts at once. The route can name no session for a render
  * while the project has some (App's effect then opens one), and this mustn't stop them unasked.
  * Its own module so a test can render it: `ProjectView.tsx` doesn't load outside a browser.
  */

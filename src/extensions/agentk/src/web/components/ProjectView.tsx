@@ -20,10 +20,10 @@ import { useIsMobile } from '../hooks/useMedia';
 import { navigate } from '../router';
 import { actionsOn, sessionActions, sessionMenuKeys, type SessionActionId } from '../sessionactions';
 import { disposeTerminal, getTerminal } from '../terminals';
-import { closingText, cx, demoReviewGate, designPending, dotState, findingsAutoOpen, idleStopped, isMac, isReviewChild, joinedPartSelected, reviewBadge, reviewGatesPr, reviewOpens, reviewParent, shownStep, formatCredits, formatTokens, mergeGate, offersLearn, openPrGate, queuedText, repoFolder, runToMergeShown, runToMergeTitle, sessionTabTitle, sidewaysWheel, totalTokens, updateShowing, usageTitle } from '../util';
+import { closingText, cx, demoReviewGate, designPending, dotState, findingsAutoOpen, idleStopped, isMac, isReviewChild, reviewGatesPr, reviewOpens, reviewParent, shownStep, formatCredits, formatTokens, mergeGate, offersLearn, openPrGate, queuedText, repoFolder, runToMergeShown, runToMergeTitle, totalTokens, updateShowing, usageTitle } from '../util';
 import { AskSheet } from './AskSheet';
 import { HeldReviewsSheet } from './HeldReviewsSheet';
-import { Busy, Check, ContextRing, DatapackName, Dialog, Elapsed, HarnessLogo, ReviewSegment, RunToMergeCheck, RunToMergeMark, StageChip, StatusDot } from './common';
+import { Busy, Check, ContextRing, DatapackName, Dialog, Elapsed, RunToMergeCheck, RunToMergeMark, StatusDot } from './common';
 import { ReviewFindings } from './ReviewFindings';
 import { DESCRIBE_LOST, countsText, reviewDoneText, reviewHolds, reviewRunning, reviewSegmentText, type CodeReviewSummary } from '../../shared/codereview';
 import { ChangesPanel, type Reveal } from './ChangesPanel';
@@ -35,6 +35,7 @@ import { MoreIcon, SessionMenu } from './SessionMenu';
 import { newCommitsText, ReviewPrGate } from './ReviewPrGate';
 import { MekoLinkDialog } from './MekoLinkDialog';
 import { ShareDialog } from './ShareDialog';
+import { SessionTabs } from './SessionTabs';
 import { TerminalPane } from './TerminalPane';
 import { TopBar } from './TopBar';
 import { TourPanel } from './TourPanel';
@@ -201,7 +202,6 @@ export function ProjectView({
     const t = setTimeout(() => setCopiedPath(null), 2000);
     return () => clearTimeout(t);
   }, [copiedPath]);
-  const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setPanel(null);
     setReveal(null);
@@ -231,10 +231,6 @@ export function ProjectView({
     onFindingsShown(findingsTask);
   }, [findingsTask, onFindingsShown]);
   useEffect(() => () => onFindingsShown(null), [onFindingsShown]);
-  // Also when the desktop tabs mount, as the rail stops listing the sessions or is hidden.
-  useEffect(() => {
-    tabsRef.current?.querySelector('.tab.sel, .review-seg.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [session?.id, showTabs]);
   // On a phone the shortcut opens or closes the ⋯ sheet; on a desktop SessionMenu takes it.
   const menuSeen = useRef(menuAt);
   useEffect(() => {
@@ -464,57 +460,27 @@ export function ProjectView({
   );
 
   // On a phone the tabs sit in the app bar, between the drawer button and the session's actions. On a
-  // desktop they sit above the terminal. Neither shows them while the rail lists the sessions (a setting)
-  // and is shown; the phone's bar then names the session, with its dot, and marks the drawer button while
-  // another session needs you.
-  // A task with a code review is one joined tab: the task's part, then the review's (the magnifier),
-  // inside one border. The task's part opens its session, the review's its findings beside it.
+  // desktop they sit above the terminal, with the project home's tab at the line's right end. Neither
+  // shows them while the rail lists the sessions (a setting) and is shown; the phone's bar then names
+  // the session, with its dot, and marks the drawer button while another session needs you.
   const tabs = (
-    <div
-      className="tabs"
-      role="tablist"
-      ref={tabsRef}
-      onWheel={(e) => {
-        e.currentTarget.scrollLeft += sidewaysWheel(e, e.currentTarget.clientWidth);
+    <SessionTabs
+      sessions={sessions}
+      selectedId={session?.id ?? null}
+      findingsOpen={panel === 'findings'}
+      mobile={mobile}
+      harnessLogos={harnessLogos}
+      home={mobile ? undefined : { selected: false, onOpen: goHome }}
+      onSelect={(s) => {
+        // The task's part, while its findings are open, goes back to its terminal alone (also
+        // once its review is settled, when the review's part is gone and the task's is selected).
+        if (s.id !== session?.id) navigate({ view: 'project', projectId: project.id, sessionId: s.id });
+        else if (panel === 'findings') setPanel(null);
       }}
-    >
-      {sessions.map((s) => {
-        const part = joinedPartSelected(s, session?.id, panel === 'findings');
-        const tab = (
-          <button
-            key={s.id}
-            role="tab"
-            aria-selected={part === 'task'}
-            className={cx('tab', part === 'task' && 'sel')}
-            onClick={() => {
-              // The task's part, while its findings are open, goes back to its terminal alone (also
-              // once its review is settled, when the review's part is gone and the task's is selected).
-              if (s.id !== session?.id) navigate({ view: 'project', projectId: project.id, sessionId: s.id });
-              else if (panel === 'findings') setPanel(null);
-            }}
-            onDoubleClick={mobile ? undefined : () => onRename(s.id)}
-            title={sessionTabTitle(s) + (mobile ? '' : '\nDouble-click to rename')}
-          >
-            <StatusDot status={dotState(s)} phase={s.id} />
-            {harnessLogos && <HarnessLogo harness={s.harness} />}
-            <span className="tab-name">{s.name}</span>
-            <StageChip session={s} />
-          </button>
-        );
-        // A settled review (done, LGTM) leaves the tab; its findings open from the ⋯ menu.
-        const review = reviewBadge(s);
-        if (!review) return tab;
-        return (
-          <span key={s.id} className={cx('tab-joined', part && 'has-sel')}>
-            {tab}
-            <ReviewSegment review={review} selected={part === 'review'} className="tab-review" tab onOpen={() => openReview(s)} />
-          </span>
-        );
-      })}
-      <button className="tab new" onClick={onNewSession} title="New session" aria-label="New session">
-        +
-      </button>
-    </div>
+      onOpenReview={openReview}
+      onRename={onRename}
+      onNewSession={onNewSession}
+    />
   );
 
   return (

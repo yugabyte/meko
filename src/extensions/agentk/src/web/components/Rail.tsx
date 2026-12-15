@@ -184,7 +184,7 @@ export function Rail({
                     setDragId(null);
                     setOverId(null);
                   }}
-                  title={`${p.name}${i < 9 ? ` (${mod}${i + 1})` : ''} · ${p.repoPath} · ${formatTokens(totalTokens(p.usage))} tokens used${p.usage.credits ? ` · ${formatCredits(p.usage.credits)} on Kiro` : ''}`}
+                  title={`${p.name}${i < 9 ? ` (${mod}${i + 1})` : ''} · ${p.repoPath} · ${formatTokens(totalTokens(p.usage))} tokens used${p.usage.credits ? ` · ${formatCredits(p.usage.credits)} on Kiro` : ''}${sessionsShown ? '\nOpens the project home' : ''}`}
                 >
                   {count > 0 ? <StatusDot status={aggregateDot(p)} phase={p.id} /> : <i className="dot idle" />}
                   <span className="proj-text">

@@ -85,3 +85,12 @@ export const useRailSessions = sessions.use;
 export function sessionTabsShown(railSessions: boolean, railHidden: boolean, mobile: boolean): boolean {
   return !railSessions || (railHidden && !mobile);
 }
+
+/**
+ * What clicking a project's name in the pane opens: its project home while the pane lists its
+ * sessions under it (one click from there), else its session, the one last open there (the home is
+ * then the tab line's home icon).
+ */
+export function projectClickOpens(railSessions: boolean): 'home' | 'session' {
+  return railSessions ? 'home' : 'session';
+}

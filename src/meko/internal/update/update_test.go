@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -773,6 +774,75 @@ func TestTokenlessRefusalsSayWhy(t *testing.T) {
 				t.Errorf("ends with a period: %s", msg)
 			}
 		})
+	}
+}
+
+// A token GitHub refuses (expired, or gh's keyring token after its sign-in lapsed) doesn't break a
+// public repo: the call is made again without it, and the client keeps going without it. On a repo
+// that needs a token, the error says to sign in again.
+func TestRefusedTokenFallsBackToNone(t *testing.T) {
+	for _, public := range []bool{true, false} {
+		t.Run(fmt.Sprintf("public=%v", public), func(t *testing.T) {
+			var calls []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				auth := r.Header.Get("Authorization")
+				calls = append(calls, auth)
+				switch {
+				case auth != "":
+					w.WriteHeader(http.StatusUnauthorized)
+				case !public:
+					w.WriteHeader(http.StatusNotFound)
+				case r.URL.Path == "/asset":
+					_, _ = w.Write([]byte("bytes"))
+				default:
+					_, _ = w.Write([]byte(`[{"tag_name":"meko-v1"}]`))
+				}
+			}))
+			defer srv.Close()
+			c := &Client{Repo: "o/r", Token: "stale", API: srv.URL, HTTP: srv.Client()}
+			rels, err := c.Releases(context.Background())
+			if !public {
+				if err == nil || !strings.Contains(err.Error(), "GitHub refused the token from GITHUB_TOKEN or gh: sign in again") {
+					t.Fatalf("want the sign-in-again hint, got %v", err)
+				}
+				return
+			}
+			if err != nil || len(rels) != 1 || rels[0].Tag != "meko-v1" {
+				t.Fatalf("Releases: %v %v", rels, err)
+			}
+			if want := []string{"Bearer stale", ""}; !slices.Equal(calls, want) {
+				t.Errorf("calls %q, want %q", calls, want)
+			}
+			// The refused token is gone, so a download goes to the public URL without one.
+			dest := filepath.Join(t.TempDir(), "f")
+			if err := c.Download(context.Background(), Asset{Name: "f", URL: srv.URL + "/api-asset",
+				BrowserURL: srv.URL + "/asset"}, dest); err != nil {
+				t.Fatal(err)
+			}
+			if got := calls[len(calls)-1]; got != "" || len(calls) != 3 {
+				t.Errorf("download calls %q", calls)
+			}
+		})
+	}
+}
+
+// Releases takes the token again from TokenSource, so a server running since before gh auth login
+// uses the new sign-in at its next check.
+func TestReleasesTakesTheTokenAgain(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	tok := "old"
+	c := &Client{Repo: "o/r", Token: tok, TokenSource: func() string { return tok }, API: srv.URL, HTTP: srv.Client()}
+	tok = "new"
+	if _, err := c.Releases(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Bearer new"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
 	}
 }
 

@@ -248,8 +248,7 @@ teaches on its first stage, its text as Markdown in a larger size, its buttons a
 scoreboard beside it, stacked on a phone. A link marked `first` (Play the game) comes before the
 buttons and is the blue one until it's clicked (kept in this browser), then Move on is. A bold
 **m** in the text, which names Meko's mark on a tab, shows in the accent blue. With no session
-open, the panel takes the whole area: there's no terminal yet. The tour's project never asks to be
-closed when its last session closes (`App.tsx`): its levels end by archiving their sessions.
+open, the panel takes the whole area: there's no terminal yet.
 
 **Old hosts.** At its start, before recovery, the server archives any open `purpose = 'guide'`
 session (`archiveOldHosts`), and its tour goes on from its records. `SessionPurpose` keeps `guide`

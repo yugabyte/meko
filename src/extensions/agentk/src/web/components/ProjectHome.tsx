@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import {
   REVIEWER_LABELS,
   type DatapackRef,
+  type DatapackWithCounts,
   type LocalMekoState,
   type MekoDatapack,
   type MekoStatus,
@@ -11,6 +12,7 @@ import {
   type ProjectWithSessions,
   type ReviewerMode,
   type SearchResult,
+  type Session,
 } from '../../shared/types';
 import { LOGIN_PLACEHOLDER, expandBranchPrefix } from '../../shared/branches';
 import { api, errorMessage } from '../api';
@@ -21,6 +23,7 @@ import { Busy, ConfirmButton, DatapackName, ErrorText, Field, ReviewFields } fro
 import { useReviewDefaults } from '../reviewdefaults';
 import { AddDatapackDialog } from './AddDatapackDialog';
 import { MekoLinkDialog } from './MekoLinkDialog';
+import { SessionTabs } from './SessionTabs';
 import { ShareDialog } from './ShareDialog';
 import { TopBar } from './TopBar';
 
@@ -42,6 +45,7 @@ export function ProjectHomeView({
   onBack,
   onLearn,
   onError,
+  tabs,
 }: {
   project: ProjectWithSessions;
   /** Where the project sits in the projects list. */
@@ -62,6 +66,17 @@ export function ProjectHomeView({
   /** Opens the New session dialog on Learn the project, offered while the dedicated datapack is empty and no learn session is open on it. */
   onLearn: () => void;
   onError: (m: string) => void;
+  /**
+   * The session tabs above the home, with its home tab selected: on a desktop while the session
+   * screen shows them (the rail doesn't list the sessions, or is hidden); null otherwise.
+   */
+  tabs: {
+    sessions: Session[];
+    harnessLogos: boolean;
+    onOpenReview: (s: Session) => void;
+    onRename: (sessionId: string) => void;
+    onNewSession: () => void;
+  } | null;
 }) {
   const mobile = useIsMobile();
   const [home, setHome] = useState<ProjectHome | null>(null);
@@ -71,34 +86,44 @@ export function ProjectHomeView({
    * a dedicated datapack (with why it's asked for), or switching it (from the one shown when Switch
    * was tapped, so a switch made meanwhile in another tab is refused rather than undone).
    */
-  const [dialog, setDialog] = useState<{ kind: 'share' | 'key' | 'datapack' | 'switch'; reason?: string; replacing?: DatapackRef } | null>(null);
-  const datapacks = home?.datapacks ?? project.datapacks.map((d) => ({ ...d, memoryCount: null, knowledgeCount: null, grant: null }));
+  const [dialog, setDialog] = useState<{ kind: 'share' | 'key' | 'datapack' | 'switch'; reason?: string; replacing?: DatapackRef; sharing?: DatapackRef } | null>(null);
+  const datapacks = home?.datapacks ?? project.datapacks.map((d): DatapackWithCounts => ({ ...d, memoryCount: null, knowledgeCount: null, grant: null, ownerName: null, ownerEmail: null }));
   // Which datapack is dedicated comes from the live project (another tab may have just added one);
   // its counts, grant and owner from the home page's read.
   const dedicatedRef = project.datapacks.find((d) => d.role === 'dedicated') ?? null;
   const dedicated = dedicatedRef
     ? (datapacks.find((d) => d.id === dedicatedRef.id) ?? { ...dedicatedRef, memoryCount: null, knowledgeCount: null, grant: null, ownerName: null, ownerEmail: null })
     : null;
+  /**
+   * Who can share a datapack, when a contributor or viewer asks (null: the notice isn't shown): its
+   * owner, then its maintainers once Meko lists them.
+   */
+  const [sharers, setSharers] = useState<{ datapack: DatapackWithCounts; people: string[] } | null>(null);
+  // Each datapack's row has Share: the dedicated one's shares the project, a shared one's that datapack.
   // A contributor or viewer can't share it: Share says who can instead.
-  const cantShare = !!dedicated?.grant && dedicated.grant !== 'owner' && dedicated.grant !== 'maintainer';
-  /** Who can share it, when a contributor or viewer asks (null: the notice isn't shown). */
-  const [sharers, setSharers] = useState<string[] | null>(null);
-  const share = () => {
-    if (!mekoConfigured) setDialog({ kind: 'key', reason: 'A project is shared through its Meko datapack, so sharing needs Meko.' });
-    else if (!dedicated) setDialog({ kind: 'datapack', reason: `A project is shared through its datapack, and ${project.name} has none yet.` });
-    else if (cantShare) {
-      const owner = dedicated.ownerName ?? dedicated.ownerEmail;
+  const share = (d: DatapackWithCounts) => {
+    if (!mekoConfigured) {
+      setDialog({ kind: 'key', reason: 'A datapack is shared through Meko, so sharing needs Meko.' });
+      return;
+    }
+    if (d.grant && d.grant !== 'owner' && d.grant !== 'maintainer') {
       const person = (name: string | null, email: string | null) => (name && email ? `${name} (${email})` : (name ?? email ?? ''));
-      setSharers(owner ? [`its owner, ${person(dedicated.ownerName, dedicated.ownerEmail)}`] : []);
+      const owner = d.ownerName ?? d.ownerEmail;
+      setSharers({ datapack: d, people: owner ? [`its owner, ${person(d.ownerName, d.ownerEmail)}`] : [] });
       // Meko lists the maintainers.
       api
-        .datapackPeople(dedicated.id)
+        .datapackPeople(d.id)
         .then((p) => {
           const maintainers = p.members.filter((m) => m.grant === 'maintainer').map((m) => person(m.name || null, m.email || null));
-          if (maintainers.length) setSharers((cur) => [...(cur ?? []), `a maintainer: ${maintainers.join(', ')}`]);
+          if (maintainers.length) {
+            setSharers((cur) => (cur?.datapack.id === d.id ? { ...cur, people: [...cur.people, `a maintainer: ${maintainers.join(', ')}`] } : cur));
+          }
         })
         .catch(() => undefined);
-    } else setDialog({ kind: 'share' });
+      return;
+    }
+    setSharers(null);
+    setDialog({ kind: 'share', sharing: { id: d.id, name: d.name, role: d.role } });
   };
 
   const load = useCallback(() => {
@@ -118,6 +143,20 @@ export function ProjectHomeView({
 
   return (
     <div className="home-view">
+      {tabs && (
+        <SessionTabs
+          sessions={tabs.sessions}
+          selectedId={null}
+          findingsOpen={false}
+          mobile={mobile}
+          harnessLogos={tabs.harnessLogos}
+          home={{ selected: true, onOpen: () => undefined }}
+          onSelect={(s) => navigate({ view: 'project', projectId: project.id, sessionId: s.id })}
+          onOpenReview={tabs.onOpenReview}
+          onRename={tabs.onRename}
+          onNewSession={tabs.onNewSession}
+        />
+      )}
       {mobile && (
         <TopBar onMenu={onMenu} sub={project.name} title="Project home">
           <button className="btn small" onClick={onBack}>
@@ -126,7 +165,8 @@ export function ProjectHomeView({
         </TopBar>
       )}
       <header className="home-hd">
-        {!mobile && (
+        {/* The tabs, when shown, are the way back to a session. */}
+        {!mobile && !tabs && (
           <button className="link-btn" onClick={onBack}>
             ← Sessions
           </button>
@@ -135,16 +175,13 @@ export function ProjectHomeView({
         <span className="mono muted small home-repo">
           {project.repoPath} · {project.defaultBranch}
         </span>
-        <button className="btn small home-share" onClick={share}>
-          Share
-        </button>
       </header>
-      {sharers && dedicated && (
+      {sharers && (
         <div className="banner info home-share-banner" role="status">
           <span className="banner-text">
-            You’re a {dedicated.grant} on <span className="mono">{dedicated.name}</span>, so only its owner or a maintainer can
-            share the project.{' '}
-            {sharers.length ? `Ask ${sharers.join(', or ')}.` : 'Ask its owner or a maintainer to share it.'}
+            You’re a {sharers.datapack.grant} on <span className="mono">{sharers.datapack.name}</span>, so only its owner or a
+            maintainer can share {sharers.datapack.role === 'dedicated' ? 'the project' : 'it'}.{' '}
+            {sharers.people.length ? `Ask ${sharers.people.join(', or ')}.` : 'Ask its owner or a maintainer to share it.'}
           </span>
           <button className="btn small" onClick={() => setSharers(null)}>
             OK
@@ -166,6 +203,9 @@ export function ProjectHomeView({
                     {d.memoryCount != null ? `${fmt(d.memoryCount)} mem` : ''}
                     {d.knowledgeCount != null ? ` · ${fmt(d.knowledgeCount)} knowledge` : ''}
                   </span>
+                  <button className="link-btn" onClick={() => share(d)} title={d.role === 'dedicated' ? `Share ${project.name}` : `Share ${d.name}`}>
+                    Share
+                  </button>
                   {d.role === 'shared' ? (
                     <ConfirmButton
                       className="link-btn"
@@ -255,8 +295,13 @@ export function ProjectHomeView({
         {home && <UsagePanel projectId={project.id} usage={home.usage} mekoOn={mekoConfigured && project.datapacks.length > 0} gaps={home.mekoGaps} />}
         <ProjectSettingsForm project={project} order={order} onMove={onMove} ghLogin={ghLogin} onError={onError} />
       </div>
-      {dialog?.kind === 'share' && dedicated && (
-        <ShareDialog projectId={project.id} projectName={project.name} datapack={dedicated} onClose={() => setDialog(null)} />
+      {dialog?.kind === 'share' && dialog.sharing && (
+        <ShareDialog
+          projectId={project.id}
+          projectName={dialog.sharing.role === 'dedicated' ? project.name : dialog.sharing.name}
+          datapack={dialog.sharing}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog?.kind === 'key' && <MekoLinkDialog reason={dialog.reason} local={mekoLocal} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'datapack' && (

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { railCollapsedSaved, railHiddenSaved, railSessionsSaved, railWidthSaved, saveRailSessions, sessionTabsShown } from '../../src/web/rail.js';
+import { railCollapsedSaved, railHiddenSaved, railSessionsSaved, railWidthSaved, projectClickOpens, saveRailSessions, sessionTabsShown } from '../../src/web/rail.js';
 import { kiroPlanLines } from '../../src/web/util.js';
 import type { KiroPlan } from '../../src/shared/types.js';
 
@@ -62,6 +62,11 @@ describe('projects pane', () => {
     [true, true, true, false],
   ])('session tabs with rail sessions %s, pane hidden %s, phone %s: %s', (railSessions, railHidden, mobile, shown) => {
     expect(sessionTabsShown(railSessions, railHidden, mobile)).toBe(shown);
+  });
+
+  it('opens the project home from its name while the pane lists the sessions, else its session', () => {
+    expect(projectClickOpens(true)).toBe('home');
+    expect(projectClickOpens(false)).toBe('session');
   });
 
   // Last: the save is kept in the module for the rest of the file.

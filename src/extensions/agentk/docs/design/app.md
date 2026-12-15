@@ -7,12 +7,16 @@ name and the most urgent session state shown on it. Drag a project to reorder th
 screen, use **Move up** / **Move down** in the project home's settings. The tabs above the stage bar
 hold the project's sessions; when there are more than fit, they scroll sideways with no scrollbar
 (one drawn over the tabs, as macOS and phones do, hid their names): swipe, Shift with the wheel, or the
-plain mouse wheel (`sidewaysWheel()`), and the selected tab is always scrolled into view. With **List sessions in the projects pane** ticked in Settings › General
+plain mouse wheel (`sidewaysWheel()`), and the selected tab is always scrolled into view. On a desktop
+the tab line ends with a house, the project home's tab, outside the part that scrolls so it's always
+in view (`SessionTabs`); the home shows the same tabs, with the house selected, so any session is one
+click from it. A phone's app bar has no house: ⋯ › **Project home** opens it. With **List sessions in the projects pane** ticked in Settings › General
 (off by default; kept in this browser, `ak-rail-sessions`), each project's open sessions are listed
 under it in the rail instead of the tabs, one row each with its status dot, its full name
 (wrapped, not cut off) and its stage (with a » after it while [Run to merge](lifecycle.md#run-to-merge)
 is on, as on the tabs) at the right of the name's first line, so many show at once and any can be
-opened with one click, in any project. A task's [code review](code-review.md) is never a tab or a row of its own: it's
+opened with one click, in any project. There, clicking a project's name opens its
+[project home](project-home.md) (`projectClickOpens()` in `src/web/rail.ts`), its sessions right under it. A task's [code review](code-review.md) is never a tab or a row of its own: it's
 a part joined to its task's tab and rail row, a blue magnifier (its lens pulses while the review
 works, and shows Meko's "m" during a Meko call) and how far it has got (`3/6`: each pass, then
 scoring as one step, moving on as each pass reports), its result (`2·1·4` blockers·majors·minors until the task has said what it did with each
@@ -549,8 +553,8 @@ prompt. The images aren't the task: with no text, the name is the task, as for a
 with no first prompt. Kode's Meko search at start uses the task's text alone. Staged images no session started with
 are removed after a day (at startup and hourly), and a project's when it's closed.
 
-Opening a project (`⌘1–9`, the rail, Back from its home, the app's start page, or a link that
-names no session) reopens the session last open there in this browser, kept in `localStorage`.
+Opening a project (`⌘1–9`, the rail while it doesn't list the sessions, Back from its home, the app's
+start page, or a link that names no session) reopens the session last open there in this browser, kept in `localStorage`.
 When that session is closed, or none was open there yet, it opens the one with the most recent
 activity.
 
