@@ -433,7 +433,9 @@ async function turn(text) {
 // `review-reports.json` in the fake's dir maps a pass name to its report (default LGTM), and
 // `review-scores.json` a step id to its score (default confirmed at 90); a `review-skip` file lists
 // steps to leave unreported, and `review-skip-once` steps to leave unreported only the first time
-// they're asked for. Every call and its answer go to `review-calls.jsonl`.
+// they're asked for. `review-writeups.json` maps a round's write-up step (`r1w`) to its report;
+// without one for it, the step never reports, and the round goes on with the findings as the
+// passes wrote them. Every call and its answer go to `review-calls.jsonl`.
 async function reviewSteps(text) {
   return reviewStepsVia(dir, text, (body) => modPost('/tools', body));
 }
@@ -457,9 +459,11 @@ async function reviewStepsVia(dir, text, post) {
       writeFileSync(join(dir, 'review-skip-once'), JSON.stringify(once.filter((s) => s !== step)));
       continue;
     }
+    const writeup = /^r\d+w$/.test(step) ? read('review-writeups.json', {})[step] : undefined;
+    if (/^r\d+w$/.test(step) && !writeup) continue;
     const input = tool === 'review_score'
       ? { step, score: read('review-scores.json', {})[step] ?? { read: ['src/a.ts:1-5'], refutation: '', verdict: 'confirmed', confidence: 90, reason: 'Read it; it holds.' } }
-      : { step, report: read('review-reports.json', {})[step.split(':')[1]] ?? { summary: 'LGTM', findings: [] } };
+      : { step, report: writeup ?? read('review-reports.json', {})[step.split(':')[1]] ?? { summary: 'LGTM', findings: [] } };
     const r = await post({ v: 1, tool, input }).catch((e) => ({ status: 0, text: String(e) }));
     appendFileSync(join(dir, 'review-calls.jsonl'), JSON.stringify({ step, tool, status: r.status, text: r.text }) + '\n');
   }

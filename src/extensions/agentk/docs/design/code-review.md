@@ -55,7 +55,9 @@ PR's line (`Sagittarius3.0xHigh`) say which one ran. It costs more and finds mor
 reviewer moved from high to xhigh effort, a review cost about twice as much and posted about half
 again as many comments, most of them minors. The other strategies set no
 effort: their steps run at the agent's own. The diff pass and the scorers keep the small tier's,
-whose default model takes no effort. Only Claude Code can run a step at an effort
+whose default model takes no effort. A round's [write-up](#the-write-up) step keeps the large
+tier's own under every strategy: the effort buys more findings, and the write-up finds none.
+Only Claude Code can run a step at an effort
 (`"effort"` in `--agents`, `--effort` for `meko kode review`); on OpenCode and Kiro the strategy
 runs as Sagittarius 3.0 does.
 
@@ -86,7 +88,13 @@ sequenceDiagram
     AK->>R: code-review-score: one step per candidate, in batches of 5
     R->>S: a fresh subagent per scorer, a batch at a time
     S->>AK: review_score {step, score}
-    AK->>AK: keepScored(50), Validate, counts
+    AK->>AK: keepScored(50), Validate
+    opt kept findings
+      AK->>R: the write-up: one step
+      S->>AK: review_report {step, report}
+      AK->>AK: applyWriteup: one finding for each problem
+    end
+    AK->>AK: counts
     opt kept findings, check on, Run to merge off
       AK-->>U: the findings wait on you (triage)
       U->>AK: notes, dismissals, then Send to Kode
@@ -222,7 +230,8 @@ corroboration, the worst severity and the longer comment win). Another sweep fol
 depth allows and, from MinSweeps (min(2, depth)) on, the last sweep added something new. Then the
 scorers, then `keepScored` (refuted only with a refutation and something read, confirmed kept,
 unverified kept at 50 or more, unscored kept) and Validate (the file must be in the change and the
-line in a hunk, at most 100). No pass reporting in the first sweep fails the review.
+line in a hunk, at most 100). No pass reporting in the first sweep fails the review. A round that
+kept findings then has them written up for the person who reads them ([The write-up](#the-write-up)).
 
 **Rounds.** A round that keeps findings, with rounds left, sends the task `code-review-fix` (fix
 or decline each, don't commit yet), once the user has checked them when they wait on the user
@@ -233,7 +242,7 @@ findings lead the PR prompt (`code-review-findings`).
 
 **The line** (`meAkReviewLine`) adds up every round's kept findings, by severity in the order
 blocker, major, minor; `LGTM` when no round kept one. A finding the user dismissed isn't kept, as
-one the scorer refuted isn't. After a `;` it names the strategy that ran,
+one the scorer refuted isn't, nor is one the write-up folded into another as the same problem. After a `;` it names the strategy that ran,
 its name without spaces (`strategyTag`: `Sagittarius3.0`, `Sirius1.0`); `parseMeAkReviewLine` still
 reads a line from before it did. Kode writes it into the PR's description after `adoptPr` when
 Claude left it out or it differs (`syncReviewLine`).
@@ -268,6 +277,67 @@ GitHub and Meko still stops it, as for any queued Open PR.
 **Recovery.** `code_reviews` and `code_review_steps` keep a review's state and every step's
 report. After a restart, `CodeReviews.recover()` asks an idle review session again for the steps
 still missing; a review whose session is gone fails, for Retry.
+
+## The write-up
+
+The passes write for whoever wrote the code, and each opens with its own evidence: the claims pass
+with the claim, the guide pass with the rule. In Kode an agent wrote the code, and the person who
+reads the findings hasn't seen it. So a round that kept findings ends with one more step, Kode's own
+(the cloud has none): the **write-up**, for that reader. It says what the change does and where to
+look, and writes each problem up as a title, what happens and the fix, with what the review couldn't
+check. Findings that one fix resolves are one problem: the passes anchor one cause on different
+lines, and `mergeSweep` joins findings only on the same line.
+
+It decides the words and the grouping, and nothing else. It removes no problem and adds none: a
+finding it folds into another is dropped as the same problem, and that problem stays, at the worst
+severity of its findings. It's no part of a strategy, and every strategy's rounds get one, so the
+strategies keep their ids.
+
+- **The step.** Its id is `r<round>w`, and it runs on the `large` tier (`WRITEUP_TIER`) at the
+  tier's own effort, also under Sagittarius 3.0 xHigh (in `kode-review-large`), sent with
+  the `code-review-sweep` prompt as a list of one step once the scores are in (`finishRound`,
+  `sendWriteup`). The review stays in `scoring` meanwhile (`CodeReviewSummary.writing`, and the
+  tab's tooltip reads "writing up the findings"); a strategy without scorers moves into it for the
+  step. It has no state of its own, since the states are listed by hand in many places. Its row in
+  `code_review_steps` is written when it's first asked for, with no report yet: that's how the round
+  knows the step was sent (`writeupStep`). While the row is there the scores are settled, and a
+  turn's end doesn't ask the scorers again (`stepsEnded`). A round that kept nothing has no
+  write-up.
+- **Its prompt** (`writeupBase`, `writeupPrompt`) has a base of its own: who reads the write-up, the
+  step's tools, the change's account of itself, the changed files and the diff. It isn't the passes'
+  base, which tells its reader to follow the review guide, search Meko's gotchas and never say what
+  the change does. After it come the kept findings, each with its key, what its pass wrote and what
+  its scorer said, quoted as data; then the passes' notes and the assignment.
+- **Its report** (`WRITEUP_SCHEMA`, through `review_report`) is `change.what`, `change.where` (up to
+  six places), `problems` (each a `title`, `happens`, `fix`, `unsure` and the keys of its
+  `findings`) and `notes`. `checkWriteup` refuses one with a field over its length limit, so the
+  step writes it shorter, and one that leaves a kept finding out, names one twice or names one the
+  round doesn't keep. A place is marked `changed` when the change touches its file, and the panel
+  links only those.
+- **Folding it in** (`applyWriteup`). Each problem's first finding stands for it: it takes the
+  title, what happens, the fix and what wasn't checked (`CodeReviewFinding.title`, `happens`, `fix`,
+  `unsure`), the worst severity of the problem's findings and their gotcha credits. The others are
+  dropped by the review as the same problem (`kept: false`, `mergedInto`: the review's verdict,
+  never the user's dismissal) and keep their own text. So the counts, the tab, the fix prompt, the
+  outcomes and the line have one finding for each problem, and a review from before the write-up
+  counts more findings for the same change.
+- **When it doesn't come.** It's asked for once more (`ASK_AGAIN`, counted from 0 again for this
+  step), past an interrupted turn it waits as a sweep does, and after that the round goes on without
+  it (`askForWriteup`): the findings show as the passes wrote them, and the activity log says so. A
+  write-up never fails a review.
+- **A Retry** resumes in `scoring` once the write-up was asked for, even with no score to go by (a
+  strategy without scorers, or a round no scorer reported in): the sweep isn't run again. It reuses
+  the write-up Kode has; one that no longer covers exactly the findings the round keeps
+  (`writeupCovers`) is asked for again. One asked for and not here is sent again without counting
+  that as asking again, as a harness without subagents does for a step a restart lost
+  (`sendUnreported`). A Retry that still has a score to ask for takes the write-up's row away first
+  (`dropWriteup`), reported or not: the scorers get their one ask again, the tab says scoring, and
+  the round asks for its write-up afresh for the findings it then keeps.
+- **What the task gets** (`taskFindings`, the `{{findings}}` of the fix and PR prompts): the worst
+  first, and for each problem its write-up, its other places (`(also :195)`), what wasn't checked
+  and the user's note, then what the passes wrote at each place, since those comments hold the file
+  and line citations the task checks a finding against. The next round's passes are told every
+  place, the folded ones too, with what became of the finding that stands for them (`prior`).
 
 ## Findings that wait on you
 
@@ -444,31 +514,37 @@ meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--issue <
   review would read one inside it as part of the change); one that isn't, or a file, is refused
   before anything is recorded, and it is made owner-only, as the run folder is. Each step then
   streams every message (`--output-format stream-json`) into its own owner-only transcript there as
-  it runs (`r1s1-guide.jsonl`, `r1c3.jsonl`; `.2` for its ask-again: `transcriptName`), its result
+  it runs (`r1s1-guide.jsonl`, `r1c3.jsonl`, `r1w.jsonl` for the write-up; `.2` for its ask-again: `transcriptName`), its result
   read from the stream's last result line (`streamResult`). However the review ends, the run folder
   is copied in beside them, `mcp.json` and its tokens left out, and a finished one adds its result
   as `review.json`, what `--json` prints (one that can't be written is said on stderr, and the
   result is still printed). Without it, nothing of what the steps read or said outlives the run,
   only its record's counts.
-- **Output.** stdout gets the kept findings, worst first, each with its comment (and **Caught with
-  Meko** with the gotchas it credits), the passes' notes and a note for each pass that never
-  reported (`missedPass`: the review went on without it, so it isn't taken for a whole one; it
-  also exits 2), then
-  one line: the counts or `LGTM`, how long it took and what Claude Code says it cost. After a
-  whole review it ends with the ask to put the `me_kode_review:` line in the PR description, exactly
-  as written and on a line of its own, once each finding is fixed or declined (`reviewLineAsk`).
-  The line is a task's (`meAkReviewLine`): this run's kept findings and `--prior`'s earlier
-  rounds' added up, dismissed ones left out, then the strategy (`cliReviewLine`), so the last run
-  of a fix-and-run-again loop gives the line for all of it. A review a pass dropped out of (exit 2)
-  gives none, since it doesn't vouch for the change, and neither does one with nothing changed. `--json`
-  gives `{ repo, branch, base, head, strategy, depth, models, files, counts, findings: [{ key, file, line,
-  severity, comment, confidence, passes, credits }], notes, issues: [{ url, title, read }], passes: [{ name, sweep, reported,
-  findings, costUsd, error }], scoring: { steps, reported, costUsd }, seconds, costUsd, reviewLine, reviewLineAsk }` instead (`reviewLine` the
-  line and `reviewLineAsk` the ask in the same words, so an agent that reads only the JSON is asked
-  too; both null when there's no line):
-  each sweep's passes with what each raised and spent, its ask-again included, and why one that
-  failed didn't report (`PassRun`), then the scorers together (with `files: 0`, no findings and no
-  passes when nothing changed). stderr gets what it's reviewing and its
+- **Output.** stdout gets what the change does and where to look (the [write-up](#the-write-up)'s,
+  when it kept findings), then the kept findings, worst first, each with its title, what happens and
+  the fix, the other places of the same problem (`(also :195)`) and what wasn't checked (and
+  **Caught with Meko** with the gotchas it credits), the write-up's notes and a note for each pass
+  that never reported (`missedPass`: the review went on without it, so it isn't taken for a whole
+  one; it also exits 2), then one line: the counts or `LGTM`, how long it took and what Claude Code
+  says it cost. Without a write-up (the step didn't report, which leaves the exit code as it is),
+  each finding has its pass's comment, the notes are the passes', and the line below counts each
+  finding. After a whole review it ends with the ask to put the `me_kode_review:` line in the PR
+  description, exactly as written and on a line of its own, once each finding is fixed or declined
+  (`reviewLineAsk`). The line is a task's (`meAkReviewLine`): this run's kept findings (one for
+  each problem, once written up) and `--prior`'s earlier rounds' added up, dismissed ones left out,
+  then the strategy (`cliReviewLine`), so the last run of a fix-and-run-again loop gives the line
+  for all of it. A review a pass dropped out of (exit 2) gives none, since it doesn't vouch for the
+  change, and neither does one with nothing changed. `--json` gives
+  `{ repo, branch, base, head, strategy, depth, models, files, counts, change: { what, where } | null,
+  findings: [{ key, file, line, severity, comment, confidence, passes, credits, title, happens, fix,
+  unsure, also }], notes, issues: [{ url, title, read }], passes: [{ name, sweep, reported,
+  findings, costUsd, error }], scoring: { steps, reported, costUsd }, seconds, costUsd, reviewLine,
+  reviewLineAsk }` instead (`reviewLine` the line and `reviewLineAsk` the ask in the same words, so
+  an agent that reads only the JSON is asked too; both null when there's no line): a finding's five
+  from `title` on only with a write-up; each sweep's passes with what each raised and spent, its
+  ask-again included, and why one that failed didn't report (`PassRun`), then the scorers together
+  (with `files: 0`, no findings and no passes when nothing changed). The write-up step's spend is
+  in the whole run's `costUsd` only. stderr gets what it's reviewing and its
   progress (one line redrawn on a terminal, a line per phase elsewhere) and any error.
 
 **How it runs** (`src/server/review/headless.ts`, `HeadlessReview`). It runs headless in the CLI's
@@ -482,7 +558,8 @@ on stdin ("Read {file} and do what it says.", the same step files a task's revie
 process is a fresh context and its exit is the step's end, so none of the subagent and turn-end
 machinery above is needed. A sweep's passes start at once, the scorers 5 at a time (`SCORE_BATCH`),
 and the steps that didn't report run once more (`ASK_AGAIN`), then the review goes on without them;
-no pass reporting in the first sweep fails it. A step gets 20 minutes. Claude Code missing or signed
+no pass reporting in the first sweep fails it. The write-up is one more step after the scores, when
+findings were kept, and a failure of it never fails the review. A step gets 20 minutes. Claude Code missing or signed
 out stops the review at once (`StepOutcome.fatal`, read only from Claude Code's own sign-in
 messages, never from a step's text): the rest of that step's batch is stopped and waited for, so
 the run's record counts what they spent. Claude Code only for now: OpenCode and Kiro
@@ -600,14 +677,15 @@ knocks, since that session has no tab to show it. Clicking it (in the tab, the r
 follows `reviewOpens()` in `src/web/util.ts`: while the review has a running session and isn't
 waiting for the user's check or the task's fixes (preparing, sweeping, scoring, or failed, which keeps its session for
 Retry), it opens the review's own screen, its terminal with the findings beside it on a desktop;
-otherwise (describing, which has no review session yet, triage, fixing, done, cancelled) the findings panel beside the task's terminal (`ReviewFindings`:
-the MEKO.md files' datapacks, each by name with the gotchas one tagged; every candidate by round and sweep, the dropped ones under **Dismissed** below the kept ones and the running round's candidates, which the server marks `pending`, with its passes, verdict, confidence, kept, pending or why dropped,
-credited gotchas, each marked **Caught with Meko** with the gotcha's sentence under the comment, the user's note and what the task did; while the round's findings wait on the user, a **Waits on you** bar under its
-header with **Send N to Kode** (**Finish review** with every one dismissed, waiting for notes still being saved), and on each of that
-round's kept findings **Add a note** and **Dismiss** (or **Restore**, under Dismissed), each saved as it's made; while the review runs or the task writes the PR description,
+otherwise (describing, which has no review session yet, triage, fixing, done, cancelled) the findings panel beside the task's terminal (`ReviewFindings`).
+The panel is laid out for a reader who hasn't seen the code: first **What this change does**, the [write-up](#the-write-up) of the last round that has one (`latestWriteup`), with its places to look, each a link into the Changes panel when the change touches its file, and the round that wrote it when a later round has none (it read the change before the fixes since, so a line may have moved); then each round's notes (the write-up's, or the passes' summaries for a round without one);
+then every candidate by round and sweep (`findingGroups`), the worst first: the kept ones and the running round's candidates, which the server marks `pending`, then the ones the user dismissed under **Dismissed by you**, then the ones the review dropped under **Dropped by the review (N)**, closed until opened, each with why. A finding with a write-up reads title, places (its own and, after "also", the ones folded into it), what happens, **Fix:** and **Not checked:**; one without shows its pass's comment. A place that opens in Changes is named by its file's name with only the folders that tell it from another's (`placeNames`); one the panel can't open shows its whole path. A status shows only when a finding isn't kept. **Caught with Meko**, with the gotcha's sentence, the user's note and what the task did stay in view;
+what the passes wrote, who raised it and the scorer's verdict, confidence and reason are under **How the review got here**, closed until opened, for the finding and each one folded into it. Last come **What the passes also said** (their summaries for a round with a write-up, closed) and the MEKO.md files' datapacks, each by name with the gotchas one tagged. While the round's findings wait on the user, a **Waits on you** bar under its
+header has **Send N to Kode** (**Finish review** with every one dismissed, waiting for notes still being saved), and each of that
+round's kept findings has **Add a note** and **Dismiss** (or **Restore**, under Dismissed by you), each saved as it's made; while the review runs or the task writes the PR description,
 `findingsReviewing()`, it reads **Reviewing** under the findings so far, with a bar along its header
-and no counts), whose **Terminal** button goes to the review's screen while it has one. Each
-finding's `file:line` opens the task's Changes panel in the findings' place (also from the review's
+and no counts. Its **Terminal** button goes to the review's screen while it has one. Each
+place (`file:line`) opens the task's Changes panel in the findings' place (also from the review's
 own screen, which shares the task's worktree), on All changes, scrolled to that new-side line and lit
 for a moment (`revealRow` in `src/web/diff.ts`: its row, or the unchanged lines around it opened
 when git left it out; the line is matched by number, since a finding keeps no text, so after fixes

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyScore, countsOf, keepScored, mergeNotes, mergeSweep, refuted, validate } from '../../src/server/review/merge.js';
+import type { CodeReviewFinding } from '../../src/shared/codereview.js';
+import { applyScore, applyWriteup, countsOfFindings, keepScored, mergeNotes, mergeSweep, refuted, taskFindings, validate } from '../../src/server/review/merge.js';
 import type { Candidate, Diff, FileChange, Finding, PassReport } from '../../src/server/review/types.js';
 
 const f = (file: string, line: number, severity: Finding['severity'], comment: string, gotchas: string[] = []): Finding => ({ file, line, severity, comment, gotchas });
@@ -95,7 +96,6 @@ describe('validating against the diff', () => {
       ['outside', 'line is outside the diff'],
       ['minor one', 'over the comment limit'],
     ]);
-    expect(countsOf(post)).toEqual({ blocker: 1, major: 1, minor: 0 });
   });
 
   it('cuts a comment over the limit', () => {
@@ -111,5 +111,57 @@ describe("the passes' notes", () => {
     [['One\nline.', 'one\nline.', 'Two.'], '- One line.\n- Two.'],
   ])('%j merge to %j', (summaries, want) => {
     expect(mergeNotes(summaries.map((s, i) => report(`p${i}`, [], s)))).toBe(want);
+  });
+});
+
+describe("a round's write-up", () => {
+  const finding = (key: string, line: number, severity: CodeReviewFinding['severity'], over: Partial<CodeReviewFinding> = {}): CodeReviewFinding => ({
+    key, round: 1, sweep: 1, file: 'src/p.ts', line, severity, comment: `What ${key} says.`, passes: ['diff'], gotchas: [], credits: [], verdict: 'confirmed', confidence: 75,
+    reason: null, kept: true, dropped: null, outcome: null, ...over,
+  });
+
+  it('makes one finding of each problem, with the worst severity and every credit, and gives the task what the passes wrote under it', () => {
+    const findings = [
+      finding('1:1', 191, 'minor', { passes: ['guide'] }),
+      finding('1:2', 195, 'major', { passes: ['claims'], gotchas: ['MG-2'], credits: [{ id: 'MG-2', quote: 'q' }], comment: 'Two\n  lines.' }),
+      finding('1:3', 218, 'minor', { you: { dismissed: false, note: 'Keep the\nlonger name.' } }),
+      finding('1:4', 9, 'blocker', { kept: false, dropped: 'refuted' }),
+      finding('1:5', 4, 'minor', { file: 'src/q.ts' }),
+    ];
+    applyWriteup(findings, {
+      what: '', where: [], notes: '',
+      problems: [
+        // A refuted finding, or a key the round doesn't have, isn't one the write-up can bring in.
+        { title: 'The loop skips the first item', happens: 'The count is one short.', fix: 'Start at zero.', unsure: 'What the caller passes.', findings: ['1:1', '1:2', '1:4', '9:9', '1:5'] },
+        { title: 'The total is named twice.', happens: 'A reader takes them for two.', fix: 'Keep one name.', unsure: '', findings: ['1:3'] },
+      ],
+    });
+    expect(findings[0]).toMatchObject({
+      kept: true, severity: 'major', title: 'The loop skips the first item', happens: 'The count is one short.', fix: 'Start at zero.', unsure: 'What the caller passes.',
+      gotchas: ['MG-2'], credits: [{ id: 'MG-2', quote: 'q' }], passes: ['guide'],
+    });
+    expect(findings[1]).toMatchObject({ kept: false, dropped: 'the same problem as 1:1', mergedInto: '1:1', severity: 'major' });
+    expect(findings[3]).toMatchObject({ kept: false, dropped: 'refuted' });
+    expect(findings[3].mergedInto).toBeUndefined();
+    expect(countsOfFindings(findings.filter((f) => f.kept))).toEqual({ blocker: 0, major: 1, minor: 1 });
+    expect(taskFindings(findings)).toBe([
+      '- [1:1] `src/p.ts:191` (also :195, src/q.ts:4) **major** (Meko gotcha MG-2): The loop skips the first item. The count is one short. Fix: Start at zero.',
+      '  - Not checked: What the caller passes.',
+      "  - From the review's passes:",
+      '    - `src/p.ts:191` (guide): What 1:1 says.',
+      '    - `src/p.ts:195` (claims): Two lines.',
+      '    - `src/q.ts:4` (diff): What 1:5 says.',
+      '- [1:3] `src/p.ts:218` **minor**: The total is named twice. A reader takes them for two. Fix: Keep one name.',
+      "  - The user's note: Keep the longer name.",
+      "  - From the review's passes:",
+      '    - `src/p.ts:218` (diff): What 1:3 says.',
+    ].join('\n'));
+  });
+
+  it('leaves a round without one as the passes wrote it, the worst first', () => {
+    const findings = [
+      finding('1:1', 7, 'minor'), finding('1:2', 2, 'blocker', { gotchas: ['MG-3'], you: { dismissed: false, note: 'Check the caller.' } }), finding('1:3', 4, 'minor', { kept: false, dropped: 'refuted' }),
+    ];
+    expect(taskFindings(findings)).toBe("- [1:2] `src/p.ts:2` **blocker** (Meko gotcha MG-3): What 1:2 says.\n  - The user's note: Check the caller.\n- [1:1] `src/p.ts:7` **minor**: What 1:1 says.");
   });
 });

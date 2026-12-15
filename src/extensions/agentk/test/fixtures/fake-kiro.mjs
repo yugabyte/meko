@@ -191,7 +191,8 @@ function mekoCall(query, ms, how) {
  * file names its report tool and step id, and the agent reports through Kode's tools route: the
  * pass's report from `review-reports.json` in the fake's dir (default LGTM), or a confirmed score,
  * unless the step is listed in `review-skip` there (or in `review-skip-once`, the first time only).
- * Every call goes to `review-calls.jsonl`, with the model the session was on.
+ * A round's write-up step (`r1w`) reports what `review-writeups.json` has for it, and nothing
+ * without one. Every call goes to `review-calls.jsonl`, with the model the session was on.
  */
 function reviewStep(file) {
   const body = readFileSync(file, 'utf8');
@@ -211,9 +212,11 @@ function reviewStep(file) {
     writeFileSync(join(dir, 'review-held'), step);
     while (existsSync(join(dir, 'review-hold'))) sleep(20);
   }
+  const writeup = /^r\d+w$/.test(step) ? read('review-writeups.json', {})[step] : undefined;
+  if (/^r\d+w$/.test(step) && !writeup) return;
   const input = tool === 'review_score'
     ? { step, score: { read: ['src/a.ts:1-5'], refutation: '', verdict: 'confirmed', confidence: 90, reason: 'Read it; it holds.' } }
-    : { step, report: reports[step.split(':')[1]] ?? { summary: 'LGTM', findings: [] } };
+    : { step, report: writeup ?? reports[step.split(':')[1]] ?? { summary: 'LGTM', findings: [] } };
   const r = spawnSync('curl', ['-s', '-w', '\n%{http_code}', '--unix-socket', process.env.KODE_HOOK_SOCK, '-H', `X-AK-Token: ${process.env.KODE_HOOK_TOKEN}`,
     '-H', 'Content-Type: application/json', '--data-binary', '@-', 'http://kode/tools'], { input: JSON.stringify({ v: 1, tool, input }) });
   const out = r.stdout.toString().trim().split('\n');

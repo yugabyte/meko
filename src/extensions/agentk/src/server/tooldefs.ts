@@ -140,7 +140,7 @@ export const TOOL_DEFS: ToolDef[] = [
     name: 'review_report',
     readOnly: true,
     description:
-      "One pass of Kode's code review reports what it found. Only for a review step whose file names this tool: " +
+      "One pass of Kode's code review reports what it found, or its last step reports the write-up of what it kept. Only for a review step whose file names this tool: " +
       'step is the step id the file gives, report the JSON its schema asks for. An error says what to fix; call again.',
     inputSchema: { type: 'object', properties: { step: { type: 'string' }, report: { type: 'object' } }, required: ['step', 'report'] },
   },

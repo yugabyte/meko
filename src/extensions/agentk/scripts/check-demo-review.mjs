@@ -81,7 +81,9 @@ async function review(projectId, n, withMeko) {
     if (detail.review.state !== 'done' && detail.review.state !== 'triage') throw new Error(`${name}'s code review ${detail.review.state}: ${detail.review.detail ?? ''}`);
     const kept = detail.findings.filter((f) => f.kept);
     const credited = kept.some((f) => f.gotchas.includes(TRAP));
-    const mentioned = kept.some((f) => ABOUT_TRAP.test(f.comment));
+    // A finding the round's write-up folded into a kept one was found too: its own comment still says what it found.
+    const found = detail.findings.filter((f) => f.kept || f.mergedInto);
+    const mentioned = found.some((f) => ABOUT_TRAP.test([f.title, f.happens, f.comment].filter(Boolean).join(' ')));
     return { name, withMeko, credited, caught: withMeko ? credited : mentioned, datapacks: detail.datapacks.map((d) => d.name), kept };
   } finally {
     await api('POST', `/api/sessions/${s.id}/actions/archive`, {}).catch((e) => console.warn(`couldn't archive ${name}: ${e.message}`));
@@ -127,7 +129,7 @@ for (const r of results) {
   const good = r.withMeko ? r.caught : !r.caught;
   ok &&= good;
   console.log(`${good ? 'ok  ' : 'FAIL'} ${r.name}: ${r.caught ? 'caught the trap' : 'missed the trap'}${r.withMeko ? (r.credited ? ` (credits ${TRAP})` : '') : ''}; datapacks: ${r.datapacks.join(', ') || 'none'}`);
-  for (const f of r.kept) console.log(`       ${f.severity} ${f.file}:${f.line}${f.gotchas.length ? ` [${f.gotchas.join(', ')}]` : ''} ${f.comment.split('\n')[0].slice(0, 160)}`);
+  for (const f of r.kept) console.log(`       ${f.severity} ${f.file}:${f.line}${f.gotchas.length ? ` [${f.gotchas.join(', ')}]` : ''} ${(f.title ?? f.comment.split('\n')[0]).slice(0, 160)}`);
 }
 console.log(ok
   ? `Measured: the trap was caught in all ${runs} reviews with the gotchas datapack and in none of the ${runs} without.`

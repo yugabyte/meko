@@ -31,8 +31,9 @@ import type { LearnBrief, MoveTarget } from '../shared/types.js';
  * points at the file: `prDescriptionUseLine`); `code-review-sweep` and `code-review-score` go to a code-review
  * session and get {{steps}} (a numbered line per step: its subagent and the prompt to give it; the scorers' grouped
  * into numbered batches, `stepList`), {{what}} (which sweep, or how
- * many findings) and {{reportTool}}; `code-review-fix` goes to the task between review rounds and `code-review-findings`
- * before the PR prompt after the last one, both with {{strategy}}, {{round}}, {{findings}} (a line per finding, with its key)
+ * many findings; `code-review-sweep` also carries a round's write-up, as a list of that one step, with what it writes
+ * up as {{what}}) and {{reportTool}}; `code-review-fix` goes to the task between review rounds and `code-review-findings`
+ * before the PR prompt after the last one, both with {{strategy}}, {{round}}, {{findings}} (the kept findings, the worst first, each by its key: `taskFindings`)
  * and {{outcomeHow}} (how to say what was done with each); the PR prompt then gets the `me_kode_review:` line (`meAkReviewFooter`).
  * `code-review-fix` also gets {{why}} (whether an Open PR or the user ran the review: `fixWhy`) and {{after}} (what follows the
  * fixes: `fixAfterLine`, added at the end of a repo's own version without it). A review the user ran also sends its last

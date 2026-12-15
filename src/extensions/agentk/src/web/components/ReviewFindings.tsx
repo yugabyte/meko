@@ -1,22 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DISMISSED_BY_YOU, MAX_FINDING_NOTE, reviewWaitsOnYou, strategyName, type CodeReviewDetail, type CodeReviewFinding } from '../../shared/codereview';
+import { DISMISSED_BY_YOU, MAX_FINDING_NOTE, foldedInto, reviewWaitsOnYou, strategyName, type CodeReviewDetail, type CodeReviewFinding } from '../../shared/codereview';
 import type { FindingChoiceRequest, Session, SessionAction } from '../../shared/types';
 import { api, ApiError, errorMessage } from '../api';
 import { useTouch } from '../hooks/useMedia';
-import { canRunReview, findingGroups, findingsCountsText, findingsReviewing, onDemandControls } from '../util';
+import { canRunReview, findingGroups, findingsCountsText, findingsReviewing, latestWriteup, onDemandControls, placeNames, reviewNotes } from '../util';
 import { Busy } from './common';
 import { SidePanel } from './SidePanel';
 
 /**
- * A code review's findings (GET /api/sessions/:id/code-review), beside its task's terminal:
- * every candidate by round and sweep, kept, pending or dropped (under Dismissed) and why, the scorer's verdict, the Meko
- * gotchas it credits and what the task did with it; the passes' notes and the datapacks the
- * MEKO.md files listed, by name with the gotchas one tagged (what each holds is for the review's
- * prompt, not the panel). Fetched again whenever the review moves on. While the review runs it reads
- * Reviewing, under the findings so far, with a bar along its header and no counts yet. While a
- * round's findings wait on the user (`triage`), each of that round's kept findings takes a note or
- * a dismissal (saved as it's made), and the header sends them to Kode (`review-send`). A finding's
- * `file:line`, with `onOpenFile`, opens the task's Changes panel on that line.
+ * A code review's findings (GET /api/sessions/:id/code-review), beside its task's terminal, for a
+ * reader who hasn't seen the code: first what the change does and where to look (the latest round's
+ * write-up, when it has one), then each round's notes and its findings by round and sweep, the
+ * worst first. A finding with a write-up shows its title, what happens and the fix; how the review
+ * got there (what the passes wrote, the scorer's verdict and reason, the findings folded into it)
+ * is one click away. The ones the user dismissed follow, then the ones the review dropped and why,
+ * closed until opened. Last, what the passes also said and the datapacks the MEKO.md files listed,
+ * by name with the gotchas one tagged (what each holds is for the review's prompt, not the panel).
+ * Fetched again whenever the review moves on. While the review runs it reads Reviewing, under the
+ * findings so far, with a bar along its header and no counts yet. While a round's findings wait on
+ * the user (`triage`), each of that round's kept findings takes a note or a dismissal (saved as it's
+ * made), and the header sends them to Kode (`review-send`). A place (`file:line`), with
+ * `onOpenFile`, opens the task's Changes panel on that line.
  */
 export function ReviewFindings({ session, onClose, onTerminal, onAct, onOpenFile, initialScroll }: {
   session: Session;
@@ -81,16 +85,24 @@ export function ReviewFindings({ session, onClose, onTerminal, onAct, onOpenFile
   // note's save starts as its box loses focus to this click), nor past one that failed: their
   // promises and error go with this panel, and Send in the next one wouldn't wait for them. While a
   // save has failed, the findings' places aren't buttons until it's made again, as Send is disabled.
-  const openFile = onOpenFile && !saveError && (async (f: CodeReviewFinding) => {
+  const openFile = onOpenFile && !saveError && (async (file: string, line: number) => {
     const saved = await Promise.all([...saving.current]);
     if (saved.includes(false)) return;
-    onOpenFile(f.file, f.line, body.current?.scrollTop ?? 0);
+    onOpenFile(file, line, body.current?.scrollTop ?? 0);
   });
+  const open = openFile ? (file: string, line: number) => void openFile(file, line) : undefined;
+  const writeup = detail && latestWriteup(detail);
+  const notes = detail ? reviewNotes(detail) : { shown: [], passes: [] };
+  // A place by its file's name, with only the folders that tell it from another place's file.
+  const names = placeNames([...(detail?.findings ?? []).map((f) => f.file), ...(writeup?.where ?? []).map((w) => w.file)]);
+  const name = (file: string) => names.get(file) ?? file;
   const row = (f: CodeReviewFinding) => (
     <FindingRow
       key={f.key}
       f={f}
-      onOpen={openFile ? () => void openFile(f) : undefined}
+      folded={detail ? foldedInto(detail.findings, f) : []}
+      name={name}
+      onOpen={open}
       onChoose={triage === f.round && f.kept ? (c) => choose(f.key, c) : undefined}
       draft={editing?.key === f.key ? editing.draft : null}
       onDraft={(draft) => setEditing(draft === null ? null : { key: f.key, draft })}
@@ -184,21 +196,22 @@ export function ReviewFindings({ session, onClose, onTerminal, onAct, onOpenFile
         {!detail && !loading && !error && !reviewing && <p className="muted">No findings yet. They show here as the passes report them.</p>}
         {detail && (
           <>
-            {detail.datapacks.length > 0 && (
+            {writeup && (
               <section className="rv-section">
-                <h3>Meko datapacks</h3>
-                <ul className="rv-datapacks">
-                  {detail.datapacks.map((d) => (
-                    <li key={d.id}>
-                      <span className="mono">{d.name}</span>
-                      {d.gotchas && <span className="rv-tag">gotchas</span>}
+                <h3>What this change does</h3>
+                <p className="rv-notes">{writeup.what}</p>
+                <ul className="rv-places">
+                  {writeup.where.map((w, i) => (
+                    <li key={`${i}:${w.file}:${w.line}`}>
+                      <Place file={w.file} line={w.line} name={name} onOpen={w.changed ? open : undefined} /> {w.does}
                     </li>
                   ))}
                 </ul>
+                {writeup.earlier && <p className="muted small">Written in round {writeup.round}, before the fixes since: a line may have moved.</p>}
               </section>
             )}
-            {detail.notes.filter((n) => n.text.trim()).map((n) => (
-              <section key={`notes-${n.round}`} className="rv-section">
+            {notes.shown.map((n, i) => (
+              <section key={`notes-${n.round}-${i}`} className="rv-section">
                 <h3>Notes{detail.review.rounds > 1 ? `, round ${n.round}` : ''}</h3>
                 <p className="rv-notes">{n.text}</p>
               </section>
@@ -213,11 +226,19 @@ export function ReviewFindings({ session, onClose, onTerminal, onAct, onOpenFile
                 )}
                 {g.dismissed.length > 0 && (
                   <>
-                    <h4>Dismissed</h4>
+                    <h4>Dismissed by you</h4>
                     <ul className="rv-findings">
                       {g.dismissed.map(row)}
                     </ul>
                   </>
+                )}
+                {g.dropped.length > 0 && (
+                  <details className="rv-more">
+                    <summary>Dropped by the review ({g.dropped.length})</summary>
+                    <ul className="rv-findings">
+                      {g.dropped.map(row)}
+                    </ul>
+                  </details>
                 )}
               </section>
             ))}
@@ -225,6 +246,27 @@ export function ReviewFindings({ session, onClose, onTerminal, onAct, onOpenFile
               <p className="muted"><Busy label="Reviewing" /></p>
             ) : (
               detail.findings.length === 0 && <p className="muted">No findings.</p>
+            )}
+            {notes.passes.length > 0 && (
+              <details className="rv-section rv-more">
+                <summary>What the passes also said</summary>
+                {notes.passes.map((n, i) => (
+                  <p key={`${n.round}-${i}`} className="rv-notes">{n.text}</p>
+                ))}
+              </details>
+            )}
+            {detail.datapacks.length > 0 && (
+              <section className="rv-section">
+                <h3>Meko datapacks</h3>
+                <ul className="rv-datapacks">
+                  {detail.datapacks.map((d) => (
+                    <li key={d.id}>
+                      <span className="mono">{d.name}</span>
+                      {d.gotchas && <span className="rv-tag">gotchas</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
           </>
         )}
@@ -234,15 +276,63 @@ export function ReviewFindings({ session, onClose, onTerminal, onAct, onOpenFile
 }
 
 /**
- * One finding. `onOpen`: its `file:line` opens the task's Changes panel on that line. `onChoose`: it belongs to the round that waits on the user, who can give it a note
+ * A place in the change. With `onOpen` it's a button that shows the line in Changes, named by the
+ * file's short name (`name`): the Changes panel has the whole path. Without, it's the whole
+ * `file:line` as text, since a reader on a phone has no tooltip to find the path in.
+ */
+function Place({ file, line, name, onOpen, text }: {
+  file: string;
+  line: number;
+  name?: (file: string) => string;
+  onOpen?: (file: string, line: number) => void;
+  /** What to show in place of the name and line (`:12` for another line of a file already named). */
+  text?: string;
+}) {
+  const whole = `${file}:${line}`;
+  const shown = text ?? (onOpen && name ? `${name(file)}:${line}` : whole);
+  if (!onOpen) return <span className="mono rv-where">{shown}</span>;
+  return (
+    <button className="link-btn mono rv-where" onClick={() => onOpen(file, line)} title={shown === whole ? 'Show this line in Changes' : `Show ${whole} in Changes`}>
+      {shown}
+    </button>
+  );
+}
+
+/** What the review's passes and scorer said of one finding: who raised it, the verdict, and the scorer's reason. */
+function Raised({ f }: { f: CodeReviewFinding }) {
+  return (
+    <>
+      <div className="rv-meta muted">
+        <span>Raised by {f.passes.join(', ')}</span>
+        {f.verdict && (
+          <span>
+            {' '}· {f.verdict}
+            {f.confidence !== null ? ` (${f.confidence})` : ''}
+          </span>
+        )}
+      </div>
+      {f.reason && <p className="rv-reason muted">{f.reason}</p>}
+    </>
+  );
+}
+
+/**
+ * One finding. With its round's write-up it reads title, places, what happens and the fix, and
+ * what the passes wrote sits with the scorer's verdict under "How the review got here", closed
+ * until opened, beside the findings folded into it (`folded`); without one, the pass's comment.
+ * One the review dropped shows why at once: that's what its row is for. `name`: a file's short
+ * name. `onOpen`: a place opens the task's Changes panel on that line. `onChoose`: it belongs to the round that waits on the user, who can give it a note
  * (saved when the note loses focus) or dismiss it (and restore it), with the note as the reason.
  * `draft`: the note being written, or null when its box is closed; held by the panel, since a
  * dismissal moves the row to another list (`onDraft` opens, updates and closes it).
  */
-export function FindingRow({ f, onOpen, onChoose, draft, onDraft }: {
+export function FindingRow({ f, folded = [], name, onOpen, onChoose, draft, onDraft }: {
   f: CodeReviewFinding;
-  /** Shows its line in the Changes panel: its `file:line` is then a button. */
-  onOpen?: () => void;
+  /** The findings its round's write-up folded into it: the same problem at other places. */
+  folded?: CodeReviewFinding[];
+  name?: (file: string) => string;
+  /** Shows a line in the Changes panel: each place is then a button. */
+  onOpen?: (file: string, line: number) => void;
   onChoose?: (c: FindingChoiceRequest) => Promise<boolean>;
   draft: string | null;
   onDraft: (draft: string | null) => void;
@@ -261,39 +351,47 @@ export function FindingRow({ f, onOpen, onChoose, draft, onDraft }: {
       setSaving(false);
     }
   };
-  const status = f.kept && !f.you?.dismissed ? 'kept' : dismissed ? 'dismissed by you' : f.pending ? 'pending' : `dropped${f.dropped ? `: ${f.dropped}` : ''}`;
+  // Kept is the usual case and says nothing; anything else is named.
+  const status = dismissed ? 'dismissed by you' : f.kept ? '' : f.pending ? 'pending' : `dropped${f.dropped ? `: ${f.dropped}` : ''}`;
+  // Dropped by the review itself: why is the point of its row, so it isn't tucked away.
+  const droppedByReview = !f.kept && !f.pending && !dismissed;
+  const place = <Place file={f.file} line={f.line} name={name} onOpen={onOpen} />;
   return (
     <li className={`rv-finding${(f.kept || f.pending) && !dismissed ? '' : ' dropped'}`}>
       <div className="rv-head">
         <span className={`rv-sev ${f.severity}`}>{f.severity}</span>
-        {onOpen ? (
-          <button className="link-btn mono rv-where" onClick={onOpen} title="Show this line in Changes">
-            {f.file}:{f.line}
-          </button>
-        ) : (
-          <span className="mono rv-where">{f.file}:{f.line}</span>
-        )}
-        <span className="rv-kept">{status}</span>
+        {f.title ? <span className="rv-title">{f.title}</span> : place}
+        {status && <span className="rv-kept">{status}</span>}
       </div>
-      <p className="rv-comment">{f.comment}</p>
-      <div className="rv-meta muted">
-        <span>Raised by {f.passes.join(', ')}</span>
-        {f.verdict && (
-          <span>
-            {' '}· {f.verdict}
-            {f.confidence !== null ? ` (${f.confidence})` : ''}
-          </span>
-        )}
-        {f.gotchas.map((g) => (
-          <span key={g} className="rv-tag" title="A Meko gotcha, mined from the repo's history, led the review to this">Caught with Meko · {g}</span>
-        ))}
-      </div>
+      {f.title ? (
+        <>
+          <div className="rv-at">
+            {place}
+            {folded.length > 0 && <span className="muted">also</span>}
+            {folded.map((x) => (
+              <Place key={x.key} file={x.file} line={x.line} name={name} onOpen={onOpen} text={x.file === f.file ? `:${x.line}` : undefined} />
+            ))}
+          </div>
+          <p className="rv-comment">{f.happens}</p>
+          <p className="rv-comment"><b>Fix:</b> {f.fix}</p>
+          {f.unsure && <p className="rv-reason muted">Not checked: {f.unsure}</p>}
+        </>
+      ) : (
+        <p className="rv-comment">{f.comment}</p>
+      )}
+      {f.gotchas.length > 0 && (
+        <div className="rv-meta muted">
+          {f.gotchas.map((g) => (
+            <span key={g} className="rv-tag" title="A Meko gotcha, mined from the repo's history, led the review to this">Caught with Meko · {g}</span>
+          ))}
+        </div>
+      )}
       {(f.credits ?? []).filter((c) => c.quote).map((c) => (
         <blockquote key={c.id} className="rv-quote">
           <span className="rv-quote-id">{c.id}</span> {c.quote}
         </blockquote>
       ))}
-      {f.reason && <p className="rv-reason muted">{f.reason}</p>}
+      {droppedByReview && <Raised f={f} />}
       {editing ? (
         <textarea
           className="input rv-note-input"
@@ -336,6 +434,22 @@ export function FindingRow({ f, onOpen, onChoose, draft, onDraft }: {
           {f.outcome.status === 'fixed' ? 'Fixed' : 'Declined'}
           {f.outcome.note ? `: ${f.outcome.note}` : ''}
         </p>
+      )}
+      {!droppedByReview && (
+        <details className="rv-more">
+          <summary>How the review got here</summary>
+          {[f, ...folded].map((x) => (
+            <div key={x.key} className="rv-source">
+              {f.title && (
+                <>
+                  <Place file={x.file} line={x.line} name={name} onOpen={onOpen} />
+                  <p className="rv-comment">{x.comment}</p>
+                </>
+              )}
+              <Raised f={x} />
+            </div>
+          ))}
+        </details>
       )}
     </li>
   );

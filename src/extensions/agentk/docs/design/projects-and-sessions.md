@@ -246,7 +246,8 @@ CREATE TABLE code_reviews (    -- a task's code reviews (review/runner.ts, docs/
   hand_off INTEGER,            -- 0: a first look (a workshop's), whose findings stay with it, never sent to the task; 1 for the rest
   detail TEXT, created_at INTEGER, updated_at INTEGER, finished_at INTEGER);  -- finished_at: its PR prompt went
 CREATE TABLE code_review_steps (review_id TEXT, step TEXT, report_json TEXT, at INTEGER,  -- each step's report, as
-  PRIMARY KEY (review_id, step));  --   review_report or review_score took it (r1s1:guide, r1c3)
+  PRIMARY KEY (review_id, step));  --   review_report or review_score took it (r1s1:guide, r1c3); a round's write-up (r1w)
+                                   --   has its row from the first ask, with null until it reports
 ```
 
 - **Why SQLite.** You get transactions across projects, sessions and datapacks, an event history

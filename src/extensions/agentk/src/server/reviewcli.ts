@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import {
-  DEFAULT_STRATEGY, MAX_DEPTH, SEVERITIES, STRATEGIES, countsText, meAkReviewLine, noCounts, strategyName, totalCount, type CodeReviewFinding,
+  DEFAULT_STRATEGY, MAX_DEPTH, SEVERITIES, STRATEGIES, countsText, foldedInto, meAkReviewLine, noCounts, strategyName, totalCount, type CodeReviewFinding,
   type FindingOutcome, type ReviewStrategyId, type Severity, type SeverityCounts,
 } from '../shared/codereview.js';
 import { isRepoName, parseGithubRef, parsePrInput } from '../shared/github-refs.js';
@@ -400,9 +400,13 @@ const paint = (on: boolean, code: string, s: string) => (on ? `\x1b[${code}m${s}
 export const missedPass = (p: PassRun) =>
   `The ${p.pass} pass${p.sweep > 1 ? ` of sweep ${p.sweep}` : ''} didn't report${p.error ? ` (${p.error})` : ''}, so the review went on without it.`;
 
+/** The other places of a written-up finding's problem: the findings folded into it, `:12` for a line of its own file. */
+const alsoPlaces = (all: CodeReviewFinding[], f: CodeReviewFinding) => foldedInto(all, f).map((x) => (x.file === f.file ? `:${x.line}` : `${x.file}:${x.line}`));
+
 /**
  * The PR description's `me_kode_review:` line after this run, as a task's review writes it: this
- * run's kept findings and `--prior`'s earlier rounds' added up, dismissed ones left out.
+ * run's kept findings (one for each problem, once written up) and `--prior`'s earlier rounds' added
+ * up, dismissed ones left out.
  */
 export function cliReviewLine(counts: SeverityCounts, prior: PriorRound[], strategy: string): string {
   const all = { ...counts };
@@ -416,16 +420,33 @@ export function reviewLineAsk(line: string, findings: number): string {
 }
 
 /**
- * The findings as text: each with its severity, place and comment, the notes, then the summary line
- * and, with `line`, the ask to put it in the PR description.
+ * The findings as text: with a write-up, what the change does and where to look first; then each
+ * finding with its severity and place and, written up, its title, what happens and the fix (else
+ * the pass's comment); then the notes, the summary line and, with `line`, the ask to put it in the
+ * PR description. `findings`: every candidate, for a problem's other places.
  */
-export function formatFindings(r: Pick<HeadlessResult, 'kept' | 'counts' | 'notes'> & { passes?: PassRun[] }, extra: string[], color: boolean, line?: string | null): string {
+export function formatFindings(
+  r: Pick<HeadlessResult, 'kept' | 'counts' | 'notes'> & Partial<Pick<HeadlessResult, 'findings' | 'change' | 'passes'>>, extra: string[], color: boolean,
+  line?: string | null,
+): string {
   const lines: string[] = [];
   const sev = { blocker: '31', major: '33', minor: '2' } as const;
+  const pad = '         ';
+  if (r.change) {
+    lines.push(paint(color, '1', 'What this change does'), `  ${r.change.what}`);
+    for (const w of r.change.where) lines.push(`  - ${w.file}:${w.line}: ${w.does}`);
+    lines.push('');
+  }
   for (const f of r.kept) {
-    lines.push(`${paint(color, sev[f.severity], f.severity.padEnd(8))} ${paint(color, '1', `${f.file}:${f.line}`)}`);
-    for (const l of f.comment.trim().split('\n')) lines.push(l.trim() ? `         ${l}` : '');
-    if (f.credits.length) lines.push(`         ${paint(color, '2', `Caught with Meko (${f.credits.map((c) => c.id).join(', ')})`)}`);
+    const also = f.title ? alsoPlaces(r.findings ?? [], f) : [];
+    lines.push(`${paint(color, sev[f.severity], f.severity.padEnd(8))} ${paint(color, '1', `${f.file}:${f.line}`)}${also.length ? ` (also ${also.join(', ')})` : ''}`);
+    if (f.title) {
+      lines.push(`${pad}${paint(color, '1', f.title)}`, `${pad}${f.happens ?? ''}`, `${pad}Fix: ${f.fix ?? ''}`);
+      if (f.unsure) lines.push(`${pad}${paint(color, '2', `Not checked: ${f.unsure}`)}`);
+    } else {
+      for (const l of f.comment.trim().split('\n')) lines.push(l.trim() ? `${pad}${l}` : '');
+    }
+    if (f.credits.length) lines.push(`${pad}${paint(color, '2', `Caught with Meko (${f.credits.map((c) => c.id).join(', ')})`)}`);
     lines.push('');
   }
   const notes = [...(r.notes ? r.notes.split('\n').map((l) => l.replace(/^- /, '')) : []), ...(r.passes ?? []).filter((p) => !p.reported).map(missedPass)];
@@ -440,9 +461,13 @@ export function formatFindings(r: Pick<HeadlessResult, 'kept' | 'counts' | 'note
 /** Dollars to the cent, as `--json` gives them. */
 const cents = (usd: number) => Math.round(usd * 100) / 100;
 
-/** A finding as `--json` gives it. */
-const jsonFinding = (f: CodeReviewFinding) => ({
+/**
+ * A finding as `--json` gives it: with a write-up, its title, what happens, the fix, what wasn't
+ * checked and the other places of the same problem (`also`), beside the pass's comment.
+ */
+export const jsonFinding = (f: CodeReviewFinding, all: CodeReviewFinding[]) => ({
   key: f.key, file: f.file, line: f.line, severity: f.severity, comment: f.comment, confidence: f.confidence, passes: f.passes, credits: f.credits,
+  ...(f.title ? { title: f.title, happens: f.happens ?? '', fix: f.fix ?? '', unsure: f.unsure ?? '', also: foldedInto(all, f).map((x) => ({ file: x.file, line: x.line })) } : {}),
 });
 
 /** A linked issue as `--json` gives it: `read` when the passes got its text, not only its link. */
@@ -453,6 +478,7 @@ const jsonPass = (p: PassRun) => ({ name: p.pass, sweep: p.sweep, reported: p.re
 
 /** The progress line's text. */
 export function progressText(p: HeadlessProgress): string {
+  if (p.phase === 'writeup') return 'Writing up the findings';
   return p.phase === 'sweep'
     ? `Passes ${p.done}/${p.total}${p.depth > 1 ? ` · sweep ${p.sweep} of up to ${p.depth}` : ''}`
     : `Scoring ${p.done}/${p.total}`;
@@ -585,7 +611,7 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     if (!diff.files.length) {
       finish('done', { detail: 'nothing changed against the base' });
       summarize({
-        repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: 0, counts: noCounts(), findings: [], notes: '',
+        repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: 0, counts: noCounts(), change: null, findings: [], notes: '',
         issues: ctx.issues.map(jsonIssue), passes: [], scoring: { steps: 0, reported: 0, costUsd: 0 }, seconds: Math.round((io.now() - started) / 1000), costUsd: 0,
         reviewLine: null, reviewLineAsk: null,
       });
@@ -626,7 +652,7 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
       progress: (p) => {
         const text = progressText(p);
         if (io.errTTY) io.err(`\r  ${text}\x1b[K`);
-        else if (p.done === 0) io.err(`  ${text}\n`);
+        else if (p.phase === 'writeup' || p.done === 0) io.err(`  ${text}\n`);
         progressShown = true;
       },
     });
@@ -641,8 +667,8 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     // Only a whole review vouches for the change: one a pass dropped out of gives no line.
     const reviewLine = whole ? cliReviewLine(result.counts, prior, strategy.id) : null;
     summarize({
-      repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: diff.files.length, counts: result.counts,
-      findings: result.kept.map(jsonFinding), notes: result.notes, issues: ctx.issues.map(jsonIssue), passes: result.passes.map(jsonPass),
+      repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: diff.files.length, counts: result.counts, change: result.change,
+      findings: result.kept.map((f) => jsonFinding(f, result.findings)), notes: result.notes, issues: ctx.issues.map(jsonIssue), passes: result.passes.map(jsonPass),
       scoring: { steps: result.scoring.steps, reported: result.scoring.reported, costUsd: cents(result.scoring.usage.costUsd) }, seconds, costUsd: cents(result.usage.costUsd),
       // The ask too: an agent that reads only the JSON is still asked to put the line in the PR description.
       reviewLine, reviewLineAsk: reviewLine ? reviewLineAsk(reviewLine, totalCount(result.counts)) : null,
