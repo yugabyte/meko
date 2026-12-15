@@ -1,13 +1,14 @@
 package stages
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -432,36 +433,53 @@ func copyTable(ctx context.Context, src *sql.DB, conn *pgx.Conn, t *model.Table,
 		return tc, err
 	}
 	defer rows.Close()
-	var buf bytes.Buffer
-	vals := make([]sql.NullString, len(cols))
-	ptrs := make([]any, len(cols))
-	for i := range vals {
-		ptrs[i] = &vals[i]
-	}
-	for rows.Next() {
-		if err := rows.Scan(ptrs...); err != nil {
-			return tc, err
-		}
-		for i, v := range vals {
-			if i > 0 {
-				buf.WriteByte('\t')
+	// Rows stream through a pipe into COPY, so memory doesn't grow with the table.
+	pr, pw := io.Pipe()
+	var readErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		bw := bufio.NewWriterSize(pw, 64<<10)
+		readErr = func() error {
+			vals := make([]sql.NullString, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
 			}
-			if !v.Valid {
-				buf.WriteString(`\N`)
-			} else {
-				buf.WriteString(copyEscape(v.String))
+			for rows.Next() {
+				if err := rows.Scan(ptrs...); err != nil {
+					return err
+				}
+				for i, v := range vals {
+					if i > 0 {
+						bw.WriteByte('\t')
+					}
+					if !v.Valid {
+						bw.WriteString(`\N`)
+					} else {
+						bw.WriteString(copyEscape(v.String))
+					}
+				}
+				if err := bw.WriteByte('\n'); err != nil {
+					return err
+				}
+				tc.Rows++
 			}
-		}
-		buf.WriteByte('\n')
-		tc.Rows++
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			return bw.Flush()
+		}()
+		pw.CloseWithError(readErr) // nil closes the pipe with io.EOF
+	}()
+	_, err = conn.PgConn().CopyFrom(ctx, pr, fmt.Sprintf("COPY %s (%s) FROM STDIN", tc.Target, strings.Join(targets, ", ")))
+	pr.Close() // unblocks the reader if COPY stopped early
+	<-done
+	if readErr != nil && readErr != io.ErrClosedPipe {
+		return tc, readErr
 	}
-	if err := rows.Err(); err != nil {
+	if err != nil {
 		return tc, err
-	}
-	if tc.Rows > 0 {
-		if _, err := conn.PgConn().CopyFrom(ctx, &buf, fmt.Sprintf("COPY %s (%s) FROM STDIN", tc.Target, strings.Join(targets, ", "))); err != nil {
-			return tc, err
-		}
 	}
 	tc.Seconds = time.Since(start).Seconds()
 	return tc, nil
