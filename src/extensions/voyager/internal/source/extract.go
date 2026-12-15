@@ -175,6 +175,9 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 		list = append(list, t)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, t := range list {
 		crow, err := db.QueryContext(ctx, `select c.column_id, c.name, ty.name, ts.name, ty.is_user_defined, c.max_length, c.precision, c.scale,
 			c.is_nullable, c.is_identity, coalesce(cast(ic.seed_value as varchar(40)),''), coalesce(cast(ic.increment_value as varchar(40)),''),
@@ -196,6 +199,9 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 			t.cols = append(t.cols, c)
 		}
 		crow.Close()
+		if err := crow.Err(); err != nil {
+			return err
+		}
 		krow, err := db.QueryContext(ctx, `select kc.name, kc.type, i.type_desc, col_name(ic.object_id, ic.column_id), ic.is_descending_key
 			from sys.key_constraints kc join sys.indexes i on i.object_id=kc.parent_object_id and i.index_id=kc.unique_index_id
 			join sys.index_columns ic on ic.object_id=i.object_id and ic.index_id=i.index_id and ic.is_included_column=0
@@ -225,6 +231,9 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 			k.cols = append(k.cols, q(col)+" "+dir)
 		}
 		krow.Close()
+		if err := krow.Err(); err != nil {
+			return err
+		}
 	}
 	for _, t := range list {
 		b.WriteString(setOpts)
@@ -274,7 +283,7 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 func defaults(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) error {
 	rows, err := db.QueryContext(ctx, `select s.name, t.name, d.name, d.definition, col_name(d.parent_object_id, d.parent_column_id)
 		from sys.default_constraints d join sys.tables t on t.object_id=d.parent_object_id join sys.schemas s on s.schema_id=t.schema_id
-		order by t.object_id, d.parent_column_id`)
+		where t.is_ms_shipped=0 order by t.object_id, d.parent_column_id`)
 	if err != nil {
 		return err
 	}
@@ -295,7 +304,7 @@ func foreignKeys(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) 
 		from sys.foreign_keys fk join sys.tables t on t.object_id=fk.parent_object_id join sys.schemas s on s.schema_id=t.schema_id
 		join sys.tables rt on rt.object_id=fk.referenced_object_id join sys.schemas rs on rs.schema_id=rt.schema_id
 		join sys.foreign_key_columns fkc on fkc.constraint_object_id=fk.object_id
-		order by t.object_id, fk.object_id, fkc.constraint_column_id`)
+		where t.is_ms_shipped=0 order by t.object_id, fk.object_id, fkc.constraint_column_id`)
 	if err != nil {
 		return err
 	}
@@ -334,7 +343,8 @@ func foreignKeys(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) 
 
 func checks(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) error {
 	rows, err := db.QueryContext(ctx, `select s.name, t.name, c.name, c.definition from sys.check_constraints c
-		join sys.tables t on t.object_id=c.parent_object_id join sys.schemas s on s.schema_id=t.schema_id order by t.object_id, c.object_id`)
+		join sys.tables t on t.object_id=c.parent_object_id join sys.schemas s on s.schema_id=t.schema_id
+		where t.is_ms_shipped=0 order by t.object_id, c.object_id`)
 	if err != nil {
 		return err
 	}
@@ -431,6 +441,9 @@ func modules(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) erro
 		}
 		list = append(list, mod{rank[strings.TrimSpace(typ)], id, def})
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].rank != list[j].rank {
 			return list[i].rank < list[j].rank
@@ -444,7 +457,8 @@ func modules(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) erro
 	}
 	// CLR functions have no module text: script their EXTERNAL NAME.
 	clr, err := db.QueryContext(ctx, `select s.name, o.name, a.name, am.assembly_class, am.assembly_method from sys.assembly_modules am
-		join sys.objects o on o.object_id=am.object_id join sys.schemas s on s.schema_id=o.schema_id join sys.assemblies a on a.assembly_id=am.assembly_id`)
+		join sys.objects o on o.object_id=am.object_id join sys.schemas s on s.schema_id=o.schema_id join sys.assemblies a on a.assembly_id=am.assembly_id
+		where o.is_ms_shipped=0`)
 	if err != nil {
 		return err
 	}
@@ -504,6 +518,9 @@ func Stats(ctx context.Context, db *sql.DB) ([]byte, error) {
 			return nil, err
 		}
 		out.Tables = append(out.Tables, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return json.MarshalIndent(out, "", "  ")
 }

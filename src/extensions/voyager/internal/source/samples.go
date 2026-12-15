@@ -145,6 +145,9 @@ func Samples(ctx context.Context, db *sql.DB, typ string, n int) ([]Sample, erro
 		list = append(list, c)
 	}
 	cols.Close()
+	if err := cols.Err(); err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
 	var out []Sample
 	for _, c := range list {
@@ -172,6 +175,9 @@ func Samples(ctx context.Context, db *sql.DB, typ string, n int) ([]Sample, erro
 			}
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("samples of %s.%s: %w", from, ref, err)
+		}
 		if len(out) >= n {
 			break
 		}
