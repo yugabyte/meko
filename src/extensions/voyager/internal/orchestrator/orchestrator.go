@@ -57,7 +57,8 @@ func Admit(cands []Candidate, cc runctx.Concurrency, o runctx.Ordering, used, us
 	for _, c := range cands {
 		if c.Class == "hard" {
 			hardWaiting = true
-		} else {
+		} else if min(cc.Pods(c.Class), slots) <= slots-reserve {
+			// One that can never fit beside the reserve doesn't hold hard ones back.
 			nonHardWaiting = true
 		}
 	}

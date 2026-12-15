@@ -56,6 +56,16 @@ func TestAdmitRespectsBudgetAndHardRules(t *testing.T) {
 	}
 }
 
+func TestAdmitHardNotBlockedByNonHardThatNeverFits(t *testing.T) {
+	cc := runctx.Default().Concurrency
+	cc.Mode, cc.WorkerSlots = "worker_slots", 2 // reserve 1: a medium (2 pods) never fits beside it
+	ord := runctx.Default().Ordering
+	got := Admit([]Candidate{{ID: "m1", Class: "medium"}, {ID: "h1", Class: "hard"}}, cc, ord, 0, 0, 0)
+	if len(got) != 1 || got[0].ID != "h1" {
+		t.Fatalf("the hard migration should start: %v", ids(got))
+	}
+}
+
 func TestAdmitMaxParallelAndAging(t *testing.T) {
 	cc := runctx.Default().Concurrency
 	cc.MaxParallel = 2
