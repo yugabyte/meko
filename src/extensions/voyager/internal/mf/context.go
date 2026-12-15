@@ -213,6 +213,21 @@ func (e *Env) SetContext(ctx context.Context, scope, fleet string, path []string
 		if err := json.Unmarshal(b, &check); err != nil {
 			return 0, fmt.Errorf("invalid value for %v: %w", path, err)
 		}
+	} else {
+		// A fleet override that doesn't merge with the project's run context would stop every read
+		// of the fleet's policy, this one's included: it is refused, not written.
+		base := res.RC
+		if res.FleetVersion > 0 {
+			res2, err := e.ResolveContext(WithProject(ctx, project), "", "", "context")
+			if err != nil {
+				return 0, err
+			}
+			base = res2.RC
+		}
+		b, _ := json.Marshal(doc)
+		if _, err := runctx.Merge(base, b); err != nil {
+			return 0, fmt.Errorf("invalid value for %v: %w", path, err)
+		}
 	}
 	mk.Attrs["v"] = strconv.Itoa(v)
 	mk.Summary = fmt.Sprintf("Voyager run context %s v%d (set %s)", scope, v, joinPath(path))
