@@ -289,3 +289,28 @@ func TestPDFHeadingText(t *testing.T) {
 		}
 	}
 }
+
+// Bold lines in a paragraph, a figure's small text and an example list's items head nothing.
+func TestPDFNotSections(t *testing.T) {
+	const bold = "Arial-BoldMT"
+	for name, c := range map[string]struct {
+		looks []look
+		want  []string
+	}{
+		"a sentence that goes on": {join(body(2), one("Makes me wonder why everyone", 10, bold),
+			[]look{{text: "likes to walk so far on such a cold day up in the hills.", size: 10, font: "Arial", tight: true}},
+			body(1)), []string{""}},
+		"a figure's small text": {join(body(3), one("Movie Reviews", 6.4, bold),
+			one("In this story they plan to take over the whole world and fail.", 5.2, "Arial"), body(3)), []string{""}},
+		"an example list": {join(one("4. Difficult Examples", 14, bold), body(2),
+			one("1. First example sentence", 10, bold), body(2)),
+			[]string{"4. Difficult Examples"}},
+		"an appendix numbered anew": {join(one("4. Results", 14, bold), body(6), one("Human Interaction", 14, bold), body(2),
+			one("1. Human roles", 11, bold), body(2)),
+			[]string{"4. Results", "Human Interaction", "Human Interaction > 1. Human roles"}},
+	} {
+		if got := tree(t, nil, c.looks...); !slices.Equal(got, c.want) {
+			t.Errorf("%s: sections %q, want %q", name, got, c.want)
+		}
+	}
+}

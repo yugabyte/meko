@@ -4,6 +4,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -157,6 +158,8 @@ var (
 		`[\dIVXA-Z]+(?:[.\-]\d+)*\s*(?:[.:|)–—-]|$)`)
 	// nextSentence is a sentence's first word after another's end, which "v." and "Dept." aren't.
 	nextSentence = regexp.MustCompile(`\p{Ll}{4}(\. \p{Lu}\p{Ll}*)$`)
+	// firstWord is a sentence's first word at the end of a bold opening's line: "Extractive models In".
+	firstWord = regexp.MustCompile(` (?:In|The|We|A|An|This|These|It|To|For|Our|As|If|On|When|There)$`)
 	// tableNumber starts a numbered heading that can't be a row of a table with no drawn lines.
 	tableNumber = regexp.MustCompile(`^\d{1,2}(?:\.\d{1,2})*\.?\s+\p{Lu}`)
 	// abstract starts a paper's abstract, which its authors' names come before.
@@ -191,7 +194,26 @@ func pdfHeadings(text string, lines []textLine) []pdfHeading {
 		}
 		i = j
 	}
-	return dropAuthors(text, lines, out)
+	return dropAuthors(text, lines, dropLists(out))
+}
+
+// dropLists drops a list's bold items: "1." in smaller type after the heading "4.", with no heading
+// as large as that one between them.
+func dropLists(heads []pdfHeading) []pdfHeading {
+	var top pdfHeading
+	at := 0
+	return slices.DeleteFunc(heads, func(h pdfHeading) bool {
+		n, err := strconv.Atoi(h.number)
+		switch {
+		case err == nil && top.number != "" && n <= at && h.size < 0.95*top.size:
+			return true
+		case err == nil:
+			top, at = h, n
+		case h.depth == 0 && h.size >= 0.95*top.size:
+			top, at = pdfHeading{}, 0
+		}
+		return false
+	})
 }
 
 // dropAuthors drops the headings before a paper's abstract, on its page: its authors, not its sections.
@@ -212,13 +234,14 @@ func dropAuthors(text string, lines []textLine, heads []pdfHeading) []pdfHeading
 func lineText(text string, l textLine) string { return strings.TrimSpace(text[l.start:l.end]) }
 
 // midParagraph says whether the lines from i to j are bold words in a paragraph: right under a line that
-// doesn't end a sentence, with the next line right under them.
+// doesn't end a sentence, with the next line right under them or none left on the page.
 func midParagraph(text string, lines []textLine, i, j int) bool {
 	tight := func(a, b textLine) bool {
 		gap := a.y - b.y
 		return a.page == b.page && gap > 0 && gap <= 1.35*math.Max(a.size, b.size) && a.x0 <= b.x1 && b.x0 <= a.x1
 	}
-	if i == 0 || j >= len(lines) || !tight(lines[i-1], lines[i]) || !tight(lines[j-1], lines[j]) {
+	last := j >= len(lines) || lines[j].page != lines[j-1].page // a paragraph's, or a caption's, on its page
+	if i == 0 || !tight(lines[i-1], lines[i]) || !last && !tight(lines[j-1], lines[j]) {
 		return false
 	}
 	before := lineText(text, lines[i-1])
@@ -310,6 +333,9 @@ func couldHead(text string, l textLine) bool {
 // name in the body's own size over a small abstract isn't), or about as large and bold, in capitals, or
 // numbered and in italics, where the prose isn't.
 func standsOut(text string, l, prose, body textLine) bool {
+	if l.size < 0.85*body.size { // a figure's text, or a footnote's
+		return false
+	}
 	plain := !l.bold && !l.caps && math.Abs(l.size-body.size) <= 0.05*body.size
 	if l.size >= prose.size*headingScale && !plain {
 		return true
@@ -320,7 +346,7 @@ func standsOut(text string, l, prose, body textLine) bool {
 	s := lineText(text, l)
 	number := headingNumber.FindString(s)
 	return l.bold && !prose.bold || l.caps && l.letters >= 5 && wordy(s[len(number):], 0.75) ||
-		l.italic && !prose.italic && number != "" && number != s
+		l.italic && !prose.italic && len(strings.TrimSpace(number)) > 1 && number != s // not "A" or "I", a word
 }
 
 // inBlock says whether the lines from i to j are part of a block of more than maxHeadingLines lines
@@ -397,6 +423,18 @@ func continues(text string, a, b textLine) bool {
 		a.bold == b.bold && a.caps == b.caps && a.italic == b.italic && !headingNumber.MatchString(lineText(text, b))
 }
 
+// goesOn says whether the line before line j runs on into it: right below, as large, in small letters.
+func goesOn(text string, lines []textLine, j int) bool {
+	if j >= len(lines) {
+		return false
+	}
+	a, b := lines[j-1], lines[j]
+	gap := a.y - b.y
+	first, _ := utf8.DecodeRuneInString(lineText(text, b))
+	return a.page == b.page && gap > 0 && gap <= 1.5*a.size && math.Abs(a.size-b.size) <= 0.05*a.size &&
+		unicode.IsLower(first)
+}
+
 // headingOf is the heading the lines from i to j make, or false when they're more like text.
 func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
 	if j-i > maxHeadingLines {
@@ -408,11 +446,20 @@ func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
 	}
 	s := strings.Join(strings.Fields(cleanText(strings.Join(parts, "\n"))), " ")
 	// "Costs by year. We": a bold opening, and its text's first word
+	opening := false
 	if m := nextSentence.FindStringSubmatchIndex(s); m != nil {
-		s = s[:m[2]]
+		s, opening = s[:m[2]], true
+	}
+	if !opening && !headingNumber.MatchString(s) && goesOn(text, lines, j) {
+		m := firstWord.FindStringIndex(s)
+		if m == nil {
+			return pdfHeading{}, false
+		}
+		s = s[:m[0]]
 	}
 	bare := s[len(headingNumber.FindString(s)):] // "1)" opens no bracket
-	if runes(s) > maxHeading || !lines[i].caps && !hasWord.MatchString(s) || !balanced(bare) {
+	if runes(s) > maxHeading || !lines[i].caps && !hasWord.MatchString(s) || !balanced(bare) ||
+		notHeading.MatchString(s) {
 		return pdfHeading{}, false
 	}
 	h := pdfHeading{first: i, last: j - 1, text: s, size: lines[i].size, bold: lines[i].bold,
