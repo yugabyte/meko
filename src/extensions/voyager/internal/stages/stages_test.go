@@ -193,3 +193,20 @@ func TestUnnamedConstraintsHaveNoConstraintClause(t *testing.T) {
 		}
 	}
 }
+
+// An alias named like its built-in base resolves once, and a plain column of the built-in type
+// is not taken for the alias.
+func TestAliasNamedLikeBase(t *testing.T) {
+	s := tsql.Parse("CREATE TYPE app.date FROM date\nGO\nCREATE TYPE x.money FROM int\nGO\n" +
+		"CREATE TABLE dbo.t (a date, b app.date, c money)\nGO\n")
+	out := GenerateDDL(s, seeded(), DDLOptions{})
+	if len(out.Problems) > 0 {
+		t.Fatalf("problems: %v", out.Problems)
+	}
+	all := strings.Join(out.Tables, "\n")
+	for _, want := range []string{"  a date", "  b date", "  c numeric(19,4)"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in\n%s", want, all)
+		}
+	}
+}

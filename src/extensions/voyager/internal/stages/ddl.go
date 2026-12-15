@@ -278,12 +278,26 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// columnType maps a SQL Server type through its rule (alias types resolve to
-// their base type).
+// columnType maps a SQL Server type through its rule. An alias type resolves to its base type, once
+// (CREATE TYPE app.date FROM date is legal, and its base is the built-in date). An alias matches only
+// by its schema-qualified name, as SQL Server resolves an unqualified type name to a built-in first;
+// an unqualified name that is no built-in falls back to the dbo alias of that name.
 func columnType(t model.DataType, s *model.Schema, use func(string) *rules.Rule) (string, error) {
-	for _, a := range s.AliasTypes {
-		if strings.EqualFold(a.Name.String(), t.Name) || strings.EqualFold(a.Name.Object, t.Name) {
-			return columnType(a.Base, s, use)
+	alias := func(name string) *model.AliasType {
+		for i, a := range s.AliasTypes {
+			if strings.EqualFold(a.Name.String(), name) {
+				return &s.AliasTypes[i]
+			}
+		}
+		return nil
+	}
+	if strings.Contains(t.Name, ".") {
+		if a := alias(t.Name); a != nil {
+			t = a.Base
+		}
+	} else if r := use("sqlserver:type:" + t.Name); r == nil {
+		if a := alias("dbo." + t.Name); a != nil {
+			t = a.Base
 		}
 	}
 	r := use("sqlserver:type:" + t.Name)
