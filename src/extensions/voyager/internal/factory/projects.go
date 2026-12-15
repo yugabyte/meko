@@ -81,6 +81,11 @@ func (f *Factory) DeleteProject(ctx context.Context, name string) (string, error
 	if _, err := e.GetProject(ctx, name); err != nil {
 		return "", err
 	}
+	// From here to the end no stage of the project starts (as DeleteCluster keeps a fleet's from
+	// starting).
+	if f.Orch != nil {
+		defer f.Orch.Block(name)()
+	}
 	if f.Orch != nil && len(f.Orch.Snapshot(ctx, name).Active) > 0 {
 		return "", fmt.Errorf("stages of project %s are still running; wait for them, or cancel its migrations, before deleting it", name)
 	}

@@ -147,6 +147,10 @@ func (f *Factory) Reset(ctx context.Context) (string, error) {
 	f.setup.Lock()
 	defer f.setup.Unlock()
 	e := f.Env
+	// From here to the end no stage starts anywhere (as DeleteCluster keeps a fleet's from starting).
+	if f.Orch != nil {
+		defer f.Orch.Block("")()
+	}
 	if f.Orch != nil && len(f.Orch.Snapshot(ctx, "").Active) > 0 {
 		return "", fmt.Errorf("stages are still running; wait for them (or cancel the migrations) before a reset")
 	}
@@ -701,10 +705,14 @@ func (f *Factory) Release(ctx context.Context, fleet string, ids []string) (stri
 	return fmt.Sprintf("released %s (each is assessed again first)", strings.Join(ids, ", ")), nil
 }
 
-// Cancel stops a migration: its open tasks are cancelled and it leaves the queue.
+// Cancel stops a migration: its open tasks are cancelled, it leaves the queue, and the stage it is
+// running is stopped. The status is set first, so the stage's end can't bring the migration back.
 func (f *Factory) Cancel(ctx context.Context, id string) error {
 	f.Tasks.CancelFor(ctx, id)
 	_, err := f.Env.Store.DB.Exec(ctx, "update migrations set status='CANCELLED', updated_at=now() where id=$1", id)
+	if err == nil && f.Orch != nil {
+		f.Orch.Stop(id)
+	}
 	f.Env.Store.Emit(ctx, "status", id, "cancelled by "+mf.Name(mf.Actor(ctx)))
 	return err
 }

@@ -38,7 +38,8 @@ func (s *Store) Emit(ctx context.Context, kind, migrationID, message string) {
 	}
 }
 
-// Subscribe returns a channel of events and a function that ends the subscription.
+// Subscribe returns a channel of events and a function that ends the subscription and closes the
+// channel (once; Emit sends only under the same lock, so never to a closed channel).
 func (s *Store) Subscribe() (<-chan Event, func()) {
 	ch := make(chan Event, 64)
 	events.mu.Lock()
@@ -46,8 +47,11 @@ func (s *Store) Subscribe() (<-chan Event, func()) {
 	events.mu.Unlock()
 	return ch, func() {
 		events.mu.Lock()
-		delete(events.subs, ch)
-		events.mu.Unlock()
+		defer events.mu.Unlock()
+		if _, ok := events.subs[ch]; ok {
+			delete(events.subs, ch)
+			close(ch)
+		}
 	}
 }
 

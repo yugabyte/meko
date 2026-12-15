@@ -33,6 +33,7 @@ type Orchestrator struct {
 
 	mu        sync.Mutex
 	active    map[string]work
+	blocked   map[string]int // projects no stage may start in ("*": every project), while > 0
 	wake      chan struct{}
 	lastSweep time.Time
 }
@@ -42,6 +43,43 @@ type work struct {
 	pods    int
 	hard    bool
 	project string
+	cancel  context.CancelFunc // stops the stage (Stop)
+}
+
+// Block keeps any stage from starting in project ("" for every project) until the returned
+// function is called. A cycle under way is over when Block returns (both hold the lock), so what
+// Snapshot reports after it is all that runs.
+func (o *Orchestrator) Block(project string) (unblock func()) {
+	key := project
+	if key == "" {
+		key = "*"
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.blocked == nil {
+		o.blocked = map[string]int{}
+	}
+	o.blocked[key]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			if o.blocked[key]--; o.blocked[key] <= 0 {
+				delete(o.blocked, key)
+			}
+		})
+	}
+}
+
+// Stop stops the stage a migration is running, if any. The migration's status is the caller's:
+// a stopped stage doesn't mark it failed.
+func (o *Orchestrator) Stop(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if w, ok := o.active[id]; ok && w.cancel != nil {
+		w.cancel()
+	}
 }
 
 // Status is the orchestrator's view for the fleet board.
@@ -313,6 +351,9 @@ func (o *Orchestrator) cycleProject(ctx context.Context, project string) error {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.blocked[project] > 0 || o.blocked["*"] > 0 {
+		return nil // the project is being deleted, or the factory reset
+	}
 
 	// Assess and plan: cheap, their own small pool.
 	assessing := 0
@@ -475,12 +516,15 @@ func (o *Orchestrator) live(ctx context.Context, id string) bool {
 // start runs one stage of one migration on a worker. o.mu is held.
 func (o *Orchestrator) start(ctx context.Context, id, stage, running string, w work) {
 	w.project = mf.ProjectFrom(ctx)
+	stageCtx, cancel := context.WithCancel(ctx)
+	w.cancel = cancel
 	o.active[id] = w
-	_, _ = o.Env.Store.DB.Exec(ctx, "update migrations set status=$2, stage_detail=$3, updated_at=now() where id=$1", id, running, stage+" running")
+	_, _ = o.Env.Store.DB.Exec(ctx, "update migrations set status=$2, stage_detail=$3, updated_at=now() where id=$1 and status <> 'CANCELLED'", id, running, stage+" running")
 	o.Env.Store.Emit(ctx, "stage", id, stage+" started")
 	go func() {
 		defer o.Wake()
-		err := o.runStage(ctx, id, stage)
+		defer cancel()
+		err := o.runStage(stageCtx, id, stage)
 		if stage == "test" {
 			o.Env.ReleaseCluster(id)
 		}
@@ -492,12 +536,17 @@ func (o *Orchestrator) start(ctx context.Context, id, stage, running string, w w
 			if ctx.Err() != nil {
 				return // shutting down: Recover resumes it
 			}
+			if stageCtx.Err() != nil {
+				_, _ = o.Env.Store.DB.Exec(ctx, "update stage_runs set status='interrupted', finished_at=now() where migration_id=$1 and status='running'", id)
+				o.logf("%s: %s stopped (cancelled)", id, stage)
+				return // cancelled (Stop): it stays as Cancel left it
+			}
 			// A stage that needs Meko Cloud and stopped while Meko isn't linked to it didn't fail:
 			// it goes back to where it started and waits for the link, as before the first one.
 			if needsCloud[stage] {
 				o.Env.ForgetLink()
 				if why := o.Env.LinkWait(ctx); why != "" {
-					_, _ = o.Env.Store.DB.Exec(ctx, "update migrations set status=$2, stage_detail=$3, updated_at=now() where id=$1", id, RetryStatus[stage], stage+" waiting")
+					_, _ = o.Env.Store.DB.Exec(ctx, "update migrations set status=$2, stage_detail=$3, updated_at=now() where id=$1 and status <> 'CANCELLED'", id, RetryStatus[stage], stage+" waiting")
 					_, _ = o.Env.Store.DB.Exec(ctx, "update stage_runs set status='interrupted', finished_at=now() where migration_id=$1 and status='running'", id)
 					o.Env.SetWaiting(ctx, id, why)
 					o.Env.Store.Emit(ctx, "status", id, fmt.Sprintf("%s stopped, waiting for Meko Cloud: %v", stage, err))
@@ -505,7 +554,7 @@ func (o *Orchestrator) start(ctx context.Context, id, stage, running string, w w
 					return
 				}
 			}
-			_, _ = o.Env.Store.DB.Exec(ctx, "update migrations set status='FAILED', last_error=$2, stage_detail=$3, updated_at=now() where id=$1",
+			_, _ = o.Env.Store.DB.Exec(ctx, "update migrations set status='FAILED', last_error=$2, stage_detail=$3, updated_at=now() where id=$1 and status <> 'CANCELLED'",
 				id, err.Error(), stage+" failed")
 			o.Env.Store.Emit(ctx, "status", id, fmt.Sprintf("%s FAILED: %v", stage, err))
 			o.logf("%s FAILED in %s: %v", id, stage, err)

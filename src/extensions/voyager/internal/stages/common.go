@@ -104,8 +104,9 @@ func LoadMigration(ctx context.Context, env *mf.Env, id string) (*Migration, err
 	return m, nil
 }
 
+// setStatus never brings back a cancelled migration.
 func setStatus(ctx context.Context, env *mf.Env, id, status, lastErr string) error {
-	_, err := env.Store.DB.Exec(ctx, `update migrations set status=$2, last_error=nullif($3,''), updated_at=now(), run_label=$4 where id=$1`,
+	_, err := env.Store.DB.Exec(ctx, `update migrations set status=$2, last_error=nullif($3,''), updated_at=now(), run_label=$4 where id=$1 and status <> 'CANCELLED'`,
 		id, status, lastErr, env.RunLabel)
 	return err
 }
