@@ -50,9 +50,10 @@ func ByRun(ctx context.Context, env *mf.Env, fleet string) ([]Row, error) {
 	for _, l := range labels {
 		r := Row{Run: l, ClassMix: map[string]int{}}
 		db := env.Store.DB
-		cr, err := db.Query(ctx, `select s.summary->>'class', count(*), avg(cast(s.summary->>'hit_rate' as real))
+		// An interrupted assess run has no summary: it isn't counted.
+		cr, err := db.Query(ctx, `select coalesce(s.summary->>'class',''), count(*), coalesce(avg(cast(s.summary->>'hit_rate' as real)),0)
 			from stage_runs s join migrations m on m.id=s.migration_id
-			where s.stage='assess' and s.run_label=$1 and ($2='' or m.fleet=$2) group by 1`, l, fleet)
+			where s.stage='assess' and s.summary is not null and s.run_label=$1 and ($2='' or m.fleet=$2) group by 1`, l, fleet)
 		if err != nil {
 			return nil, err
 		}
@@ -82,7 +83,7 @@ func ByRun(ctx context.Context, env *mf.Env, fleet string) ([]Row, error) {
 			r.PromptsPerMig = float64(r.Prompts) / float64(touched)
 		}
 		_ = db.QueryRow(ctx, `select coalesce(sum(input_tokens+output_tokens),0), coalesce(sum(cost_usd),0) from llm_usage
-			where run_label=$1 and not cached and ($2='' or migration_id like $2||'/%')`, l, fleet).Scan(&r.LLMTokens, &r.LLMCostUSD)
+			where run_label=$1 and not cached and ($2='' or substr(migration_id,1,length($2)+1) = $2||'/')`, l, fleet).Scan(&r.LLMTokens, &r.LLMCostUSD)
 		var poor int
 		// Lookups answered by the rule table are not context_searches.
 		_ = db.QueryRow(ctx, `select count(*), count(*) filter (where match <> 'good'), coalesce(sum(tokens_saved),0) from search_log

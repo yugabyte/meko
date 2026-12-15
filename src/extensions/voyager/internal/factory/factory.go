@@ -949,8 +949,8 @@ func (f *Factory) Gaps(ctx context.Context, status, project, fleet string) ([]mf
 	if status == "" {
 		status = "open"
 	}
-	return f.Env.Monitor.Gaps(ctx, `where ($1='all' or status=$1) and ($2='' or exists (select 1 from json_each(migrations) m where m.value like $2||'/%'))
-		and ($3='' or project=$3 or exists (select 1 from json_each(migrations) m, fleets fl where fl.project=$3 and m.value like fl.name||'/%'))
+	return f.Env.Monitor.Gaps(ctx, `where ($1='all' or status=$1) and ($2='' or exists (select 1 from json_each(migrations) m where substr(m.value,1,length($2)+1) = $2||'/'))
+		and ($3='' or project=$3 or exists (select 1 from json_each(migrations) m, fleets fl where fl.project=$3 and substr(m.value,1,length(fl.name)+1) = fl.name||'/'))
 		order by case status when 'open' then 0 else 1 end, count desc, key`, status, fleet, project)
 }
 

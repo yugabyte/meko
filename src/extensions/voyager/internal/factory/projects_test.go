@@ -127,3 +127,17 @@ func TestSavedConnections(t *testing.T) {
 		t.Fatalf("%d connections after delete", len(cs))
 	}
 }
+
+// A fleet's context requests are its own: sales_eu doesn't take in sales-eu's.
+func TestGapsMatchFleetsExactly(t *testing.T) {
+	ctx := context.Background()
+	f, _ := targetFactory(t)
+	if _, err := f.Env.Store.DB.Exec(ctx, `insert into gaps(key, pack, purpose, lookup_key, status, migrations, project)
+		values ('k1','p','rule_lookup','x','open','["sales-eu/b"]','acme'), ('k2','p','rule_lookup','y','open','["sales_eu/a"]','acme')`); err != nil {
+		t.Fatal(err)
+	}
+	gs, err := f.Gaps(ctx, "open", "", "sales_eu")
+	if err != nil || len(gs) != 1 || gs[0].Key != "k2" {
+		t.Fatalf("gaps of sales_eu: %+v %v", gs, err)
+	}
+}
