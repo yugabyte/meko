@@ -13,8 +13,9 @@
 # assets/ run none. Nor does Markdown only people read: a component's README, CONTRIBUTING,
 # AGENTS, CLAUDE and REVIEW files and its docs/. Markdown a test reads or a release
 # ships runs its component like code: Meko's docs (src/meko/docs/docs_test.go checks
-# them), test fixtures, Kode's session tools skill (src/tools/skill/SKILL.md) and
-# its bundled workshops (src/workshops/, whose demo repos' READMEs ship and are tested).
+# them), test fixtures, Kode's session tools skill (src/tools/skill/SKILL.md),
+# its bundled workshops (src/workshops/, whose demo repos' READMEs ship and are tested)
+# and Voyager's samples (internal/samples/, embedded in its binary and tested).
 # Kode's tests read root files under scripts/ and .github/, so those run Kode,
 # and Meko's resolution cases (src/meko/internal/paths/testdata/resolve-cases.json),
 # which Kode's and Present's tests read too, run all three
@@ -54,6 +55,7 @@ elif [ $# -eq 0 ]; then
       src/meko/docs/* | src/meko/*/test/* | src/meko/*/testdata/*) meko=true ;;
       src/extensions/agentk/test/* | src/extensions/agentk/src/workshops/*) agentk=true ;;
       src/extensions/present/test/*) present=true ;;
+      src/extensions/voyager/internal/samples/*) voyager=true ;;
       # A component's docs check nothing; its other Markdown (such as a skill a release ships) runs it.
       src/extensions/present/*) doc "$path" || present=true ;;
       src/extensions/agentk/*) doc "$path" || agentk=true ;;

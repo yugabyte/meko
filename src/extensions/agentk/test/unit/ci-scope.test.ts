@@ -34,6 +34,7 @@ describe('ci-scope.sh', () => {
     ['src/extensions/present/test/fixtures/a.md', false, false, true],
     ['src/extensions/voyager/internal/mf/env.go', false, false, false, true],
     ['src/extensions/voyager/docs/architecture.md', false, false, false, false],
+    ['src/extensions/voyager/internal/samples/subscriptions/README.md', false, false, false, true],
     ['src/extensions/voyager/demo/RUN.md', false, false, false, true],
     ['src/extensions/agentk/README.md', false, false, false],
     ['src/extensions/agentk/docs/design/releases.md', false, false, false],
