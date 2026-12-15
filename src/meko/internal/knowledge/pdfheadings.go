@@ -1,0 +1,451 @@
+package knowledge
+
+import (
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/ledongthuc/pdf"
+)
+
+const (
+	// maxPDFLines is how many lines of a PDF are kept to find its headings in, about 25 MB of them.
+	// A PDF with more keeps its title only.
+	maxPDFLines = 1 << 18
+	// headingScale is how much larger than the body a line must be to stand out by size alone.
+	headingScale = 1.08
+	// maxHeadingLines is the most lines one heading runs over; more is a paragraph that's all bold.
+	maxHeadingLines = 3
+)
+
+// textLine is one line of a PDF's text: where it is in the text (bytes) and on its page (points),
+// and what it looks like.
+type textLine struct {
+	start, end int
+	page       int
+	x0, x1, y  float64
+	size       float64
+	letters    int
+	bold       bool // nearly all its letters are in a bold font
+	italic     bool // nearly all its letters are in an italic font
+	caps       bool // all its letters are capitals
+	gaps       bool // it has a gap like a table row's, past a number at its start
+}
+
+// boldFonts are what fonts' names call their bold weights. Medi is Nimbus's (LaTeX's Times), CMBX and
+// SFBX Computer Modern's.
+var boldFonts = regexp.MustCompile(`(?i)bold|black|heavy|medi|demi|cmbx|cmssbx|sfbx|[-,]bd|-b$`)
+
+var italicFonts = regexp.MustCompile(`(?i)ital|obli|cmti|sfti|[-,]it$`)
+
+// lineOf describes a line's pieces, whose text is from start to end. usual pieces are letters and
+// digits: a space or a dot in another font says nothing about the line.
+func lineOf(pieces []pdf.Text, start, end, page int) textLine {
+	l := textLine{start: start, end: end, page: page, x0: math.Inf(1), x1: math.Inf(-1), caps: true}
+	bold, italic, marks, upper := 0, 0, 0, 0
+	largest := 0.0
+	sizes := map[float64]int{}
+	prevEnd, seen := math.NaN(), false // prevEnd is NaN after a piece with no width: its gap isn't known
+	font, isBold, isItalic := "", false, false
+	for _, p := range pieces {
+		if strings.TrimSpace(p.S) == "" {
+			continue
+		}
+		if p.Font != font { // matched once a run, not once a letter
+			font, isBold, isItalic = p.Font, boldFonts.MatchString(p.Font), italicFonts.MatchString(p.Font)
+		}
+		size := math.Abs(p.FontSize)
+		if !math.IsNaN(prevEnd) && seen && p.X-prevEnd > 3*math.Max(size, 1) {
+			l.gaps = true
+		}
+		l.x0, l.x1 = math.Min(l.x0, p.X), math.Max(l.x1, p.X+math.Max(p.W, 0))
+		if prevEnd = math.NaN(); p.W > 0 {
+			prevEnd = p.X + p.W
+		}
+		for _, r := range p.S {
+			if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+				continue
+			}
+			if unicode.IsLetter(r) {
+				l.letters++
+				seen = true
+				if unicode.IsUpper(r) {
+					upper++
+				} else if unicode.IsLower(r) {
+					l.caps = false
+				}
+			}
+			marks++
+			largest = math.Max(largest, size)
+			sizes[math.Round(size*10)/10]++
+			l.y += p.Y
+			if isBold {
+				bold++
+			}
+			if isItalic {
+				italic++
+			}
+		}
+	}
+	if marks > 0 {
+		l.y /= float64(marks)
+	}
+	l.bold = marks > 0 && bold*10 >= marks*9
+	l.italic = marks > 0 && italic*10 >= marks*8
+	l.caps = l.caps && upper >= 4
+	most := 0
+	for s, n := range sizes {
+		if n > most || n == most && s > l.size {
+			l.size, most = s, n
+		}
+	}
+	if l.caps { // small capitals are drawn smaller after each word's first letter
+		l.size = largest
+	}
+	return l
+}
+
+// pdfHeading is a heading in a PDF's text: the lines from first to last, and what ranks it.
+type pdfHeading struct {
+	first, last int
+	text        string
+	depth       int  // how deep its number is ("3.1" is 2), or 0 without one
+	series      byte // what its number counts in: '1', 'I' or 'A'
+	size        float64
+	bold, caps  bool
+	italic      bool
+}
+
+// under says whether h belongs under heading p before it: its number is deeper, or, when numbers
+// don't settle it, it's smaller, or as large and less marked (not in capitals, not bold, in italics).
+func (h pdfHeading) under(p pdfHeading) bool {
+	if h.depth > 0 && p.depth > 0 && (h.depth != p.depth || h.series == p.series) {
+		return h.depth > p.depth
+	}
+	if math.Abs(h.size-p.size) > 0.05*p.size {
+		return h.size < p.size
+	}
+	if h.caps != p.caps {
+		return p.caps
+	}
+	if h.bold != p.bold {
+		return p.bold
+	}
+	return h.italic && !p.italic
+}
+
+var (
+	// headingNumber starts a numbered heading: "3", "3.1.", "IV.", "A.2", "§ 12.3", "Article 5".
+	headingNumber = regexp.MustCompile(`^(?:§+\s*|(?i:section|article|chapter|part|appendix|annex|schedule|item)\s+)?` +
+		`((?:\d{1,3}|[A-Z]|[IVX]{1,5})(?:\.\d{1,3})*)[.):]?(?:\s+|$)`)
+	// caption starts a figure's or a table's caption.
+	caption = regexp.MustCompile(`(?i)^(?:fig(?:ure|\.)?|table|tab\.|chart|exhibit|algorithm|listing|scheme)\s*` +
+		`[\dIVXA-Z]+(?:[.\-]\d+)*\s*(?:[.:|)–—-]|$)`)
+	digits = regexp.MustCompile(`\d+`)
+)
+
+// pdfHeadings finds a PDF's headings by how they look: at most maxHeadingLines lines in one style
+// that stand out from the prose after them. Comparing with that prose, not with the whole file's usual
+// text, is what lets a report set its letter, its notes and its sidebars in different sizes.
+func pdfHeadings(text string, lines []textLine) []pdfHeading {
+	body := bodyStyle(lines)
+	if body.size <= 0 {
+		return nil
+	}
+	furniture := runningLines(text, lines)
+	var out []pdfHeading
+	for i := 0; i < len(lines); {
+		if furniture[i] || !couldHead(text, lines[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(lines) && !furniture[j] && continues(text, lines[j-1], lines[j]) && couldHead(text, lines[j]) {
+			j++
+		}
+		if h, ok := headingOf(text, lines, i, j); ok && !inBlock(lines, i, j) {
+			if prose, ok := proseAfter(text, lines, furniture, j, body); ok && standsOut(text, lines[i], prose, body) {
+				out = append(out, h)
+			}
+		}
+		i = j
+	}
+	return out
+}
+
+func lineText(text string, l textLine) string { return strings.TrimSpace(text[l.start:l.end]) }
+
+// bodyStyle is a line in the style most of a PDF's letters are in: its size, and whether it's bold.
+func bodyStyle(lines []textLine) textLine {
+	type style struct {
+		size float64
+		bold bool
+	}
+	letters := map[style]int{}
+	for _, l := range lines {
+		letters[style{math.Round(l.size*2) / 2, l.bold}] += l.letters
+	}
+	var body style
+	most := 0
+	for s, n := range letters {
+		if s.size > 0 && (n > most || n == most && s.size < body.size) {
+			body, most = s, n
+		}
+	}
+	return textLine{size: body.size, bold: body.bold}
+}
+
+// runningLines are the lines that repeat at about the same height on several pages: page headers and
+// footers. Their numbers may differ.
+func runningLines(text string, lines []textLine) map[int]bool {
+	type key struct {
+		text string
+		y    int
+	}
+	pages, last, pageCount := map[key]int{}, map[key]int{}, 0
+	at := func(l textLine, d int) key {
+		return key{digits.ReplaceAllString(strings.ToLower(lineText(text, l)), "#"), int(math.Round(l.y/6)) + d}
+	}
+	for i, l := range lines {
+		if i == 0 || l.page != lines[i-1].page {
+			pageCount++
+		}
+		if k := at(l, 0); last[k] != l.page {
+			last[k] = l.page
+			pages[k]++
+		}
+	}
+	out := map[int]bool{}
+	for i, l := range lines {
+		if n := pages[at(l, -1)] + pages[at(l, 0)] + pages[at(l, 1)]; n >= 3 || n == 2 && pageCount <= 4 {
+			out[i] = true
+		}
+	}
+	return out
+}
+
+// couldHead says whether a line reads like a heading, or part of one, whatever its style.
+func couldHead(text string, l textLine) bool {
+	if l.letters < 3 || l.gaps {
+		return false
+	}
+	s := lineText(text, l)
+	name := s[len(headingNumber.FindString(s)):] // "2.1 Data" is judged by "Data"
+	return runes(s) <= maxHeading && wordy(name, 0.6) && !caption.MatchString(s) && !notHeading.MatchString(s)
+}
+
+// standsOut says whether a heading's line stands out from the prose after it: larger (an author's
+// name in the body's own size over a small abstract isn't), or about as large and bold, in capitals, or
+// numbered and in italics, where the prose isn't.
+func standsOut(text string, l, prose, body textLine) bool {
+	plain := !l.bold && !l.caps && math.Abs(l.size-body.size) <= 0.05*body.size
+	if l.size >= prose.size*headingScale && !plain {
+		return true
+	}
+	if l.size < prose.size*0.88 && (!l.caps || l.size < prose.size*0.8) {
+		return false
+	}
+	s := lineText(text, l)
+	number := headingNumber.FindString(s)
+	return l.bold && !prose.bold || l.caps && l.letters >= 5 && wordy(s[len(number):], 0.75) ||
+		l.italic && !prose.italic && number != "" && number != s
+}
+
+// inBlock says whether the lines from i to j are part of a block of more than maxHeadingLines lines
+// in one size and weight: a paragraph set large or bold.
+func inBlock(lines []textLine, i, j int) bool {
+	same := func(a, b textLine) bool {
+		gap := a.y - b.y
+		return a.page == b.page && gap > 0 && gap <= 1.5*a.size && math.Abs(a.size-b.size) <= 0.05*a.size && a.bold == b.bold
+	}
+	n := j - i
+	for k := i; k > 0 && same(lines[k-1], lines[k]) && n <= maxHeadingLines; k-- {
+		n++
+	}
+	for k := j; k < len(lines) && same(lines[k-1], lines[k]) && n <= maxHeadingLines; k++ {
+		n++
+	}
+	return n > maxHeadingLines
+}
+
+// notHeading is in lines that may stand out but head nothing: a contents page's dot leaders,
+// addresses on the web or by mail, list items, and people's names with an initial ("Alice B. Smith").
+var notHeading = regexp.MustCompile(`\.{4}|(?:\. ){4}|://|www\.|\S@\S|^[•●▪■◦‣·*–-]|` +
+	`^(?:\p{Lu}[\p{L}’'-]+ )+\p{Lu}\. ?\p{Lu}[\p{L}’'-]+$`)
+
+// wordy says whether at least share of s, less its spaces, is letters.
+func wordy(s string, share float64) bool {
+	letters, all := 0, 0
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			all++
+			if unicode.IsLetter(r) {
+				letters++
+			}
+		}
+	}
+	return all > 0 && float64(letters) >= share*float64(all)
+}
+
+// proseAfter is the first line of prose after a heading that ends before line j, or false when
+// there's none soon after it: names by a signature, a table's labels and a picture's have none.
+// After a heading that ends its page it's body, as though the next page went on with it.
+func proseAfter(text string, lines []textLine, furniture map[int]bool, j int, body textLine) (textLine, bool) {
+	for k, others := j, 0; k < len(lines) && others < proseWithin; k++ {
+		l := lines[k]
+		if l.page != lines[j-1].page {
+			return body, true
+		}
+		if l.letters == 0 || furniture[k] {
+			continue
+		}
+		s := lineText(text, l)
+		if !l.gaps && !l.caps && len(strings.Fields(s)) >= 5 && runes(s) >= 30 && wordy(s, 0.7) && !l.bold {
+			return l, true
+		}
+		others++
+	}
+	return textLine{}, false
+}
+
+// proseWithin is how many lines after a heading its prose starts in, other headings' included.
+const proseWithin = 2
+
+// continues says whether line b carries on the heading that line a is in: just below it, in its style.
+func continues(text string, a, b textLine) bool {
+	gap := a.y - b.y
+	return a.page == b.page && gap > 0 && gap <= 1.5*a.size && math.Abs(a.size-b.size) <= 0.05*a.size &&
+		a.bold == b.bold && a.caps == b.caps && a.italic == b.italic && !headingNumber.MatchString(lineText(text, b))
+}
+
+// headingOf is the heading the lines from i to j make, or false when they're more like text.
+func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
+	if j-i > maxHeadingLines {
+		return pdfHeading{}, false
+	}
+	var parts []string
+	for _, l := range lines[i:j] {
+		parts = append(parts, lineText(text, l))
+	}
+	s := strings.Join(strings.Fields(cleanText(strings.Join(parts, "\n"))), " ")
+	if runes(s) > maxHeading || !hasLetters(s, 3) {
+		return pdfHeading{}, false
+	}
+	h := pdfHeading{first: i, last: j - 1, text: s, size: lines[i].size, bold: lines[i].bold,
+		caps: lines[i].caps, italic: lines[i].italic}
+	if m := headingNumber.FindStringSubmatch(s); m != nil {
+		h.depth = strings.Count(m[1], ".") + 1
+		switch first := strings.SplitN(m[1], ".", 2)[0]; {
+		case first[0] <= '9':
+			h.series = '1'
+		case strings.Trim(first, "IVX") == "": // "I", "V" and "X" may be letters: then their style tells
+			h.series = 'I'
+		default:
+			h.series = 'A'
+		}
+	}
+	if first, _ := utf8.DecodeRuneInString(s); h.depth == 0 && (unicode.IsLower(first) || strings.Count(s, ",") > 2) {
+		return h, false // the middle of a sentence, or a list of authors
+	}
+	switch s[len(s)-1] {
+	case ',', ';', '-': // a hyphen breaks a word that goes on as text: a paragraph's bold opening
+		return h, false
+	case '.':
+		if n := len(strings.Fields(s)); n > 8 || n == 1 {
+			return h, false
+		}
+	}
+	return h, true
+}
+
+// pdfSections cuts a PDF's text at its headings. A section's path is its heading under the ones it
+// belongs to, and its text starts with the heading's own line, so a line wrongly taken for one isn't
+// lost. A heading with nothing under it but the next one goes with that one's text. titles are the
+// document's, which head all of it and so no section.
+func pdfSections(text string, lines []textLine, titles ...string) []section {
+	heads := slices.DeleteFunc(pdfHeadings(text, lines), func(h pdfHeading) bool { return isTitle(h.text, titles) })
+	heads = dropCovers(heads, lines, len(text))
+	var out []section
+	var open []pdfHeading
+	var path []string
+	start, after, compounds := 0, 0, compoundWords(text) // after is the line after the last heading
+	add := func(end int) {
+		if s := joinBroken(text[start:end], compounds); strings.TrimSpace(s) != "" {
+			out = append(out, section{path: path, text: s})
+		}
+		start = end
+	}
+	for _, h := range heads {
+		if hasLine(lines[after:h.first]) {
+			add(lines[h.first].start)
+		}
+		open = append(above(open, h), h)
+		path = nil
+		for _, o := range open[max(0, len(open)-maxPDFDepth):] {
+			path = append(path, o.text)
+		}
+		after = h.last + 1
+	}
+	add(len(text))
+	return out
+}
+
+// above is the headings of open, each under the one before, that h belongs under.
+func above(open []pdfHeading, h pdfHeading) []pdfHeading {
+	for len(open) > 0 && !h.under(open[len(open)-1]) {
+		open = open[:len(open)-1]
+	}
+	return open
+}
+
+// dropCovers drops the headings with no number that others are under and that head over half of the text: a cover's
+// date or publisher, set larger than any heading. It would be in every chunk and say nothing of where
+// the chunk is from.
+func dropCovers(heads []pdfHeading, lines []textLine, size int) []pdfHeading {
+	for {
+		type opened struct{ i, children int }
+		var open []opened
+		cover := -1
+		end := func(o opened, at int) {
+			if cover < 0 && o.children > 0 && heads[o.i].depth == 0 &&
+				2*(at-lines[heads[o.i].first].start) > size {
+				cover = o.i
+			}
+		}
+		for i, h := range heads {
+			for len(open) > 0 && !h.under(heads[open[len(open)-1].i]) {
+				end(open[len(open)-1], lines[h.first].start)
+				open = open[:len(open)-1]
+			}
+			if n := len(open); n > 0 {
+				open[n-1].children++
+			}
+			open = append(open, opened{i: i})
+		}
+		for _, o := range open {
+			end(o, size)
+		}
+		if cover < 0 {
+			return heads
+		}
+		heads = slices.Delete(heads, cover, cover+1)
+	}
+}
+
+// maxPDFDepth is how many headings deep a PDF's sections nest.
+const maxPDFDepth = 6
+
+// hasLine says whether any of lines has a letter.
+func hasLine(lines []textLine) bool {
+	return slices.ContainsFunc(lines, func(l textLine) bool { return l.letters > 0 })
+}
+
+// isTitle says whether a heading is one of a document's titles, or one of its lines.
+func isTitle(s string, titles []string) bool {
+	return slices.ContainsFunc(titles, func(t string) bool {
+		return strings.Contains(strings.ToLower(t), strings.ToLower(s)) && 2*len(s) >= len(t)
+	})
+}

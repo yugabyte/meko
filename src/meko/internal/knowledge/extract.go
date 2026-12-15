@@ -95,11 +95,21 @@ func capChunks(chunks []string, limit int) []string {
 func extract(ctx context.Context, filename string, data []byte) ([]string, error) {
 	ext := Ext(filename)
 	if ext == ".pdf" {
-		text, title, err := pdfDocument(ctx, data, textCap(len(data)))
+		limit := textCap(len(data))
+		title, sections, err := pdfDocument(ctx, data, limit)
 		if err != nil {
 			return nil, err
 		}
-		return titledChunks(titleOr(title, filename), text), nil
+		title = titleOr(title, filename)
+		chunks := sectionChunks(title, sections)
+		if total(chunks) > limit { // its sections' prefixes outweigh it: keep all its text
+			var text strings.Builder
+			for _, s := range sections {
+				text.WriteString(s.text)
+			}
+			return titledChunks(title, text.String()), nil
+		}
+		return chunks, nil
 	}
 	if !utf8.Valid(data) {
 		return nil, invalid("%s isn't UTF-8 text", filepath.Base(filename))
