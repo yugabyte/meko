@@ -820,15 +820,25 @@ func (f *Factory) Promote(ctx context.Context, to, fleet string, ids []string, a
 			done[l.Sig] = l.MemoryID
 		}
 	}
-	var lines, promoted []string
+	// Every rule must be a rule of the fleet at the scope below to, checked before any is promoted.
+	sigs := map[string]string{}
 	for _, id := range ids {
 		ls, err := rules.ListLearned(ctx, e, "memory_id=$1", id)
 		if err != nil || len(ls) == 0 {
 			return "", fmt.Errorf("no learned rule %s", id)
 		}
-		sig := ls[0].Sig
+		if ls[0].Scope != from || ls[0].Fleet != fleet {
+			return "", fmt.Errorf("rule %s is a %s rule, not a %s rule of fleet %s: only those are promoted to %s", id, ls[0].Scope, from, fleet, to)
+		}
+		sigs[id] = ls[0].Sig
+	}
+	var lines, promoted []string
+	for _, id := range ids {
+		sig := sigs[id]
 		if prev, ok := done[sig]; ok {
-			_ = rules.Supersede(ctx, e, id, prev)
+			if prev != id {
+				_ = rules.Supersede(ctx, e, id, prev)
+			}
 			lines = append(lines, fmt.Sprintf("%s (%s): already at %s scope as %s", id, sig, to, prev))
 			continue
 		}

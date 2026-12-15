@@ -127,3 +127,39 @@ func TestMigrationListsTheRulesItTaught(t *testing.T) {
 		t.Errorf("a construct of the last run lost its uses: %+v", got["sqlserver:trigger:pattern=simple"])
 	}
 }
+
+// Promote takes only rules of the fleet at the scope below the one asked for: a rule already at
+// that scope isn't superseded by itself.
+func TestPromoteChecksTheRuleScope(t *testing.T) {
+	ctx := mf.WithActor(context.Background(), "person:alice")
+	f, _ := targetFactory(t)
+	f.Tasks = &tasks.Store{St: f.Env.Store}
+	id := planned(t, f, stages.NeedsReview)
+	pack := f.Env.FleetPack("demo")
+	save := func(sig, scope string) string {
+		t.Helper()
+		r := rules.Rule{Signature: sig, Category: "type", Scope: scope, Fleet: "demo", MigrationID: id, Action: "map", PG: "text", Source: "auto", Summary: sig}
+		mid, err := rules.Write(ctx, f.Env, pack, "", r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mid
+	}
+	fleetRule := save("sqlserver:type:already", "fleet")
+	if _, err := f.Promote(ctx, "fleet", "demo", []string{fleetRule}, false); err == nil {
+		t.Fatal("a fleet rule was promoted to fleet")
+	}
+	if ls, _ := rules.ListLearned(ctx, f.Env, "memory_id=$1 and superseded_by is null", fleetRule); len(ls) != 1 {
+		t.Fatal("the fleet rule was superseded")
+	}
+	private := save("sqlserver:type:new", "private")
+	if _, err := f.Promote(ctx, "fleet", "other", []string{private}, false); err == nil {
+		t.Fatal("a rule of fleet demo was promoted in another fleet")
+	}
+	if _, err := f.Promote(ctx, "fleet", "demo", []string{private}, false); err != nil {
+		t.Fatal(err)
+	}
+	if ls, _ := rules.ListLearned(ctx, f.Env, "sig=$1 and scope='fleet' and superseded_by is null", "sqlserver:type:new"); len(ls) != 1 {
+		t.Fatalf("the promoted rule: %+v", ls)
+	}
+}
