@@ -40,6 +40,15 @@ func (n Namer) Ident(s string) string {
 	return `"` + strings.ReplaceAll(l, `"`, `""`) + `"`
 }
 
+// raw is an identifier as the target stores it, unquoted: what Ident names, for a function that
+// takes a name as a value.
+func (n Namer) raw(s string) string {
+	if n.Preserve {
+		return s
+	}
+	return strings.ToLower(s)
+}
+
 func (n Namer) Name(nm model.Name) string { return n.Ident(nm.Schema) + "." + n.Ident(nm.Object) }
 
 // Resolver supplies rules for signatures during DDL generation.

@@ -16,3 +16,15 @@ func TestTimeCopiesAtStyle121(t *testing.T) {
 		t.Errorf("time is compared by count only")
 	}
 }
+
+func TestSourceTableEscapesBrackets(t *testing.T) {
+	if got := sourceTable(model.Name{Schema: "dbo", Object: "a]b"}); got != "[dbo].[a]]b]" {
+		t.Errorf("sourceTable = %q", got)
+	}
+	if got := (Namer{}).raw("Order'ID"); got != "order'id" {
+		t.Errorf("raw = %q", got)
+	}
+	if got := (Namer{Preserve: true}).raw("OrderID"); got != "OrderID" {
+		t.Errorf("raw preserve = %q", got)
+	}
+}

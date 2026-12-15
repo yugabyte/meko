@@ -253,7 +253,7 @@ func copyColumns(t *model.Table, namer Namer) []colPlan {
 
 // loadExpr reads a source column as text the PostgreSQL type's input accepts.
 func loadExpr(typ, col string) string {
-	c := "[" + strings.ReplaceAll(col, "]", "]]") + "]"
+	c := source.Quote(col)
 	switch source.Family(typ) {
 	case "temporal":
 		style := "126"
@@ -367,8 +367,11 @@ func MigrateData(ctx context.Context, env *mf.Env, m *Migration) error {
 		for _, c := range t.Columns {
 			if c.Identity != nil {
 				col := namer.Ident(c.Name)
-				_, _ = conn.Exec(ctx, fmt.Sprintf("select setval(pg_get_serial_sequence('%s', '%s'), coalesce(max(%s), 1), max(%s) is not null) from %s",
-					strings.ReplaceAll(namer.Name(t.Name), "'", "''"), strings.Trim(col, `"`), col, col, namer.Name(t.Name)))
+				// pg_get_serial_sequence parses its table argument as SQL and takes the column as is.
+				if _, err := conn.Exec(ctx, fmt.Sprintf("select setval(pg_get_serial_sequence($1, $2), coalesce(max(%s), 1), max(%s) is not null) from %s",
+					col, col, namer.Name(t.Name)), namer.Name(t.Name), namer.raw(c.Name)); err != nil {
+					return fmt.Errorf("advance the identity sequence of %s.%s: %w", t.Name, c.Name, err)
+				}
 			}
 		}
 	}
@@ -412,6 +415,9 @@ func parseName(s string) model.Name {
 	return model.Name{Schema: "dbo", Object: s}
 }
 
+// sourceTable is a table's name quoted for SQL Server: [schema].[table].
+func sourceTable(n model.Name) string { return source.Quote(n.Schema) + "." + source.Quote(n.Object) }
+
 func copyTable(ctx context.Context, src *sql.DB, conn *pgx.Conn, t *model.Table, cols []colPlan, namer Namer) (tableCopy, error) {
 	start := time.Now()
 	tc := tableCopy{Source: t.Name.String(), Target: namer.Name(t.Name)}
@@ -421,7 +427,7 @@ func copyTable(ctx context.Context, src *sql.DB, conn *pgx.Conn, t *model.Table,
 		exprs[i] = loadExpr(c.typ, c.src)
 		targets[i] = c.target
 	}
-	rows, err := src.QueryContext(ctx, fmt.Sprintf("select %s from [%s].[%s]", strings.Join(exprs, ", "), t.Name.Schema, t.Name.Object))
+	rows, err := src.QueryContext(ctx, fmt.Sprintf("select %s from %s", strings.Join(exprs, ", "), sourceTable(t.Name)))
 	if err != nil {
 		return tc, err
 	}
@@ -482,7 +488,7 @@ type tableCheck struct {
 // fingerprints returns per-column (source expr, target expr, kind): non-null counts and value
 // aggregates that mean the same on both engines.
 func fingerprints(c model.Column, target string) (string, string, string) {
-	s := "[" + strings.ReplaceAll(c.Name, "]", "]]") + "]"
+	s := source.Quote(c.Name)
 	nn := fmt.Sprintf("count(%s)", s)
 	tn := fmt.Sprintf("count(%s)", target)
 	switch source.Family(c.Type.Name) {
@@ -545,7 +551,7 @@ func Verify(ctx context.Context, env *mf.Env, m *Migration) error {
 			continue
 		}
 		tc := tableCheck{Table: t.Name.String(), Match: true}
-		from := fmt.Sprintf("[%s].[%s]", t.Name.Schema, t.Name.Object)
+		from := sourceTable(t.Name)
 		target := namer.Name(t.Name)
 		if err := src.QueryRowContext(ctx, "select count_big(*) from "+from).Scan(&tc.SourceRows); err != nil {
 			return err
