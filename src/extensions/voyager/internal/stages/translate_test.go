@@ -2,11 +2,32 @@ package stages
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
 )
+
+// A round-trip failure says which sample failed, its shape and the SQLSTATE: never the value,
+// which the Postgres message quotes.
+func TestRoundTripErrorsCarryNoValues(t *testing.T) {
+	const v = "alice@example.com"
+	err := fmt.Errorf("insert: %w", &pgconn.PgError{Code: "22P02", Message: `invalid input syntax for type uuid: "` + v + `"`})
+	msg := fmt.Sprintf("sample %d (%s) rejected: %s", 1, valueShape(v), errCode(err))
+	if strings.Contains(msg, v) || strings.Contains(msg, "alice") || strings.Contains(msg, "example") {
+		t.Errorf("the value leaks: %s", msg)
+	}
+	if !strings.Contains(msg, "aaaaa@aaaaaaa.aaa") || !strings.Contains(msg, "SQLSTATE 22P02") {
+		t.Errorf("message lacks the shape or the code: %s", msg)
+	}
+	if got := valueShape("13:45:30:123"); got != "99:99:99:999" {
+		t.Errorf("valueShape = %q", got)
+	}
+}
 
 // A translate pass that fails early asked for nothing, and leaves the open tasks open.
 func TestFailedTranslateKeepsOpenTasks(t *testing.T) {

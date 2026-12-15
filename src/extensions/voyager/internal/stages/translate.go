@@ -14,8 +14,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
@@ -699,6 +701,39 @@ func (t *translator) testConstruct(ctx context.Context, s SigStatus, r *rules.Ru
 	return db.Try(ctx, stmts...), "test_sql ran"
 }
 
+// valueShape is the form of a source value with the value itself left out, as round-trip errors
+// go to the model, reviews and traces: digits become 9, letters a, the rest stays, so
+// 13:45:30:123 is 99:99:99:999. Long values are cut.
+func valueShape(v string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range v {
+		if n == 40 {
+			b.WriteString("…")
+			break
+		}
+		switch {
+		case unicode.IsDigit(r):
+			b.WriteByte('9')
+		case unicode.IsLetter(r):
+			b.WriteByte('a')
+		default:
+			b.WriteRune(r)
+		}
+		n++
+	}
+	return b.String()
+}
+
+// errCode is a Postgres error's SQLSTATE, whose message can quote the value it refused.
+func errCode(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return "SQLSTATE " + pgErr.Code
+	}
+	return err.Error()
+}
+
 // roundTrip reads real values of every column of the source type over the read-only login, inserts
 // each into a column of the drafted PostgreSQL type, reads it back and compares what it means:
 // epoch milliseconds for temporal types (so a mapping that drops a DATETIMEOFFSET's offset fails),
@@ -727,16 +762,16 @@ func (t *translator) roundTrip(ctx context.Context, db *scratch.DB, srcType, pgT
 	var bad []string
 	for i, smp := range samples {
 		if _, err := tx.Exec(ctx, "INSERT INTO voyager_src VALUES ($1, $2::text::"+pgType+")", i, smp.Literal); err != nil {
-			bad = append(bad, fmt.Sprintf("%q rejected: %v", smp.Literal, err))
+			bad = append(bad, fmt.Sprintf("sample %d (%s) rejected: %s", i+1, valueShape(smp.Literal), errCode(err)))
 			break
 		}
 		var got string
 		if err := tx.QueryRow(ctx, "SELECT "+source.PGProbe(srcType, "v")+" FROM voyager_src WHERE i=$1", i).Scan(&got); err != nil {
-			bad = append(bad, fmt.Sprintf("%q: %v", smp.Literal, err))
+			bad = append(bad, fmt.Sprintf("sample %d (%s) read back: %s", i+1, valueShape(smp.Literal), errCode(err)))
 			break
 		}
 		if !source.Same(srcType, smp.Probe, got) {
-			bad = append(bad, fmt.Sprintf("%q read back as %s, source says %s", smp.Literal, got, smp.Probe))
+			bad = append(bad, fmt.Sprintf("sample %d (%s) read back as %s, source says %s", i+1, valueShape(smp.Literal), valueShape(got), valueShape(smp.Probe)))
 		}
 	}
 	ev := fmt.Sprintf("round trip of %d live %s values from %s through %s on test branch %s", len(samples), srcType, t.m.SourceDBName, pgType, t.branch)
