@@ -136,7 +136,7 @@ func TestPickExtensionOnATerminal(t *testing.T) {
 	}
 	all := []string{"  ? Choose your agentic experience\n",
 		"  ❯ kode           agentic development — reviews, PRs, refactors\033[K\n",
-		"    db-migrate        SQL Server → Postgres migrations, learns from each run\033[K\n",
+		"    db-migrate     SQL Server → Postgres migrations, learns from each run\033[K\n",
 		"    scribe         briefs, decks, docs and posts from your context · coming soon\033[K\n",
 		"    skip for now   explore the base platform — add an experience anytime\033[K\n"}
 	// pick runs the picker on a pseudo-terminal cols wide, types each of typed after a pause, and
@@ -171,7 +171,7 @@ func TestPickExtensionOnATerminal(t *testing.T) {
 		shows []string
 	}{
 		{"down skips the soon row to skip for now", 120, []string{"\x1b[B", "\x1b[B", "\r"},
-			append(all, "  ❯ db-migrate        SQL Server", "  ❯ skip for now   explore the base platform")},
+			append(all, "  ❯ db-migrate     SQL Server", "  ❯ skip for now   explore the base platform")},
 		{"j moves down too", 120, []string{"j", "j", "\r"}, []string{"  ❯ skip for now"}},
 		{"up wraps to skip for now", 120, []string{"k", "\r"}, []string{"  ❯ skip for now"}},
 		{"a number does nothing", 120, []string{"2", "\x03"}, nil},
