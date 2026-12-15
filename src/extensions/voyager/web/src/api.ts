@@ -226,8 +226,20 @@ export function go(...parts: string[]) {
   window.location.hash = href(...parts);
 }
 
+// splitId splits a migration id ("fleet/name") at its first slash: a name may have one.
+function splitId(migrationId: string): [string, string] {
+  const i = migrationId.indexOf('/');
+  return [migrationId.slice(0, i), migrationId.slice(i + 1)];
+}
+
 /** dbHref links to one database's page from its migration id ("fleet/name"). */
 export function dbHref(project: string, migrationId: string): string {
-  const i = migrationId.indexOf('/');
-  return href('p', project, 'm', migrationId.slice(0, i), migrationId.slice(i + 1));
+  return href('p', project, 'm', ...splitId(migrationId));
+}
+
+/** migPath is a migration's part of an API path ("fleet/name"), each half escaped: a name may hold
+ *  #, ? or a space. It takes the migration, or its id. */
+export function migPath(m: string | { fleet: string; name: string }): string {
+  const [fleet, name] = typeof m === 'string' ? splitId(m) : [m.fleet, m.name];
+  return `${encodeURIComponent(fleet)}/${encodeURIComponent(name)}`;
 }

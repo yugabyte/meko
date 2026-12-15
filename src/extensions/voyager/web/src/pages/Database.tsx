@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Copy, Play, RotateCcw, XCircle } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, dbHref, href, q, useData, type Connection, type FactoryEvent, type Migration, type Pip, type Review, type Task } from '../api';
+import { api, dbHref, href, migPath, q, useData, type Connection, type FactoryEvent, type Migration, type Pip, type Review, type Task } from '../api';
 import { ActionResult, Button, Chip, ClassChip, Code, LinkButton, LinkMekoCloud, Notice, StatusChip, Toggle, ago, cx, linkCls, pct, plural, useAction } from '../ui';
 import type { ProjectProps } from './Project';
 
@@ -103,7 +103,7 @@ const td = 'py-[7px] pr-3';
 
 /** Database is one source database and its migration: where it comes from and goes, what it needs from a person, and how far it is. */
 export default function Database({ p, id }: ProjectProps & { id: string }) {
-  const { data: raw, error } = useData<Detail>(`migrations/${id.split('/').map(q).join('/')}`);
+  const { data: raw, error } = useData<Detail>(`migrations/${migPath(id)}`);
   // The factory sends null for a list with nothing in it yet.
   const d = raw && { ...raw, objects: raw.objects ?? [], reviews: raw.reviews ?? [], tasks: raw.tasks ?? [], pips: raw.pips ?? [], files: raw.files ?? {} };
   const [run, act] = useAction();
@@ -116,6 +116,7 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
     return <Notice><span className="font-mono">{d.id}</span> belongs to the project <a href={dbHref(d.project, d.id)} className="underline">{d.project}</a>.</Notice>;
   }
   const verify = parse(d.files?.['verify.json']);
+  const verifyTables: any[] = verify?.tables ?? []; // null when the database has no tables
   const copy = parse(d.files?.['copy.json']);
   const a = d.assessment;
   const codeObjects = Object.values(a?.code_objects ?? {}).reduce((x, y) => x + y, 0);
@@ -128,7 +129,7 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
   const over = d.finished || ['VERIFIED', 'CANCELLED'].includes(d.status);
   const sized = d.plan && !d.plan.size_not_estimated;
   const release = () => run(() => api('release', { project: p.name, fleet: d.fleet, ids: [d.id] }));
-  const retry = () => run(() => api(`migrations/${d.id}/retry`, {}));
+  const retry = () => run(() => api(`migrations/${migPath(d)}/retry`, {}));
   // What needs a person here, the most pressing first. It gets the page's one filled button.
   const needsReview = openReviews.length > 0;
   const needsRetry = !needsReview && d.status === 'FAILED';
@@ -142,7 +143,7 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
     1: d.plan && d.pips[1] === 'done' ? `${sized ? `${d.plan.source_gb.toFixed(2)} GB` : 'size not estimated'}, ${d.plan.translation_effort_hours} h effort` : '',
     2: tv ? `${plural((tv.counts.tables ?? 0) + (tv.counts.objects ?? 0), 'object')} written` : '',
     3: d.pips[3] === 'waiting' && waitWord ? waitWord : openReviews.length > 0 ? plural(openReviews.length, 'review') + ' open' : d.objects.length > 0 && sv ? `${tested} of ${d.objects.length} code objects` : '',
-    6: verify ? `${verify.tables.length - verify.mismatched_tables} of ${verify.tables.length} tables match` : '',
+    6: verify ? `${verifyTables.length - verify.mismatched_tables} of ${verifyTables.length} tables match` : '',
   };
   const at = currentStage(d.pips);
   const sel = picked ?? at;
@@ -166,7 +167,7 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
         <div className="flex flex-wrap gap-2">
           {d.status === 'HELD' && <Button disabled={act.busy} onClick={release}><Play size={14} aria-hidden="true" /> Release</Button>}
           {d.status === 'FAILED' && <Button disabled={act.busy} onClick={retry}><RotateCcw size={14} aria-hidden="true" /> Retry</Button>}
-          {!over && <Button kind="danger" disabled={act.busy} onClick={() => run(() => api(`migrations/${d.id}/cancel`, {}))}><XCircle size={14} aria-hidden="true" /> Cancel migration</Button>}
+          {!over && <Button kind="danger" disabled={act.busy} onClick={() => run(() => api(`migrations/${migPath(d)}/cancel`, {}))}><XCircle size={14} aria-hidden="true" /> Cancel migration</Button>}
         </div>
       </div>
       <ActionResult act={act} />
@@ -396,16 +397,16 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
 
           {stage === 'verify' && (verify ? (
             <div>
-              <StageHead title="Verify">{verify.tables.length - verify.mismatched_tables} of {verify.tables.length} tables match</StageHead>
+              <StageHead title="Verify">{verifyTables.length - verify.mismatched_tables} of {verifyTables.length} tables match</StageHead>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[560px] border-collapse text-[13px]">
                   <thead><tr className="text-xs text-muted"><th className={th}>Table</th><th className={th}>Rows (source / target)</th><th className={th}>Columns</th><th className={th}>Checksum</th><th className={th}>Result</th></tr></thead>
                   <tbody>
-                    {verify.tables.map((t: any) => (
+                    {verifyTables.map((t: any) => (
                       <tr key={t.table} className="border-t border-line">
                         <td className={cx(td, 'font-mono text-[12.5px]')}>{t.table}</td>
                         <td className={cx(td, 'font-mono')}>{t.source_rows} / {t.target_rows}</td>
-                        <td className={td}>{t.columns.filter((c: any) => c.match).length}/{t.columns.length}</td>
+                        <td className={td}>{(t.columns ?? []).filter((c: any) => c.match).length}/{(t.columns ?? []).length}</td>
                         <td className={cx(td, 'font-mono text-[11px] break-all')}>{t.checksum}</td>
                         <td className={cx(td, t.match ? 'text-ok' : 'text-bad')}>{t.match ? 'match' : 'differs'}</td>
                       </tr>
@@ -818,7 +819,7 @@ function Trail({ project, id }: { project: string; id: string }) {
 }
 
 function TraceSection({ id }: { id: string }) {
-  const { data, error } = useData<Trace>(`migrations/${id.split('/').map(q).join('/')}/trace`);
+  const { data, error } = useData<Trace>(`migrations/${migPath(id)}/trace`);
   return (
     <Section title="Conversation in Meko" count={data ? plural(data.Turns?.length ?? 0, 'turn') : undefined} summary="the audit record: every stage's turn, as Meko keeps it">
       {error && <Notice tone="bad">{error}</Notice>}
@@ -873,7 +874,7 @@ function TargetPanel({ d }: { d: Detail }) {
   const [copied, setCopied] = useState(false);
   const [connErr, setConnErr] = useState('');
   const show = async () => {
-    try { setConnErr(''); setConn(await api<Connection>(`migrations/${d.id}/connection`)); } catch (e: any) { setConnErr(String(e?.message ?? e)); }
+    try { setConnErr(''); setConn(await api<Connection>(`migrations/${migPath(d)}/connection`)); } catch (e: any) { setConnErr(String(e?.message ?? e)); }
   };
   const copy = async () => {
     try { await navigator.clipboard.writeText(psqlCommand(conn!.url)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* select it by hand */ }
