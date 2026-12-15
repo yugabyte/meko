@@ -5,8 +5,8 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/signature"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // The assessment's objects are the rows translate and test show: every table, then every code

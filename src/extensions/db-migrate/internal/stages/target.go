@@ -17,15 +17,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/scratch"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/source"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/scratch"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/source"
 )
 
 // TargetDBName is the name a migration's database gets in its fleet's cluster, when no other
-// migration has it: voyager_<fleet>_<name>.
-func TargetDBName(m *Migration) string { return scratch.DBName("voyager", m.Fleet, m.Name) }
+// migration has it: db_migrate_<fleet>_<name>.
+func TargetDBName(m *Migration) string { return scratch.DBName("db-migrate", m.Fleet, m.Name) }
 
 // idHash is 8 hex characters of a migration id's hash: what keeps two database names apart.
 func idHash(id string) string {
@@ -44,7 +44,7 @@ func withHash(name, id string) string {
 // scratchDBName names one of a test run's throwaway databases: <kind>_<fleet>_<name>, built from
 // the migration's own database name, so runs that share a test branch never share a database.
 func scratchDBName(kind string, m *Migration) string {
-	base := strings.TrimPrefix(m.TargetDB, "voyager_")
+	base := strings.TrimPrefix(m.TargetDB, "db_migrate_")
 	if base == "" {
 		return scratch.DBName(kind, m.Fleet, m.Name)
 	}

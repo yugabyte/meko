@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // Category groups signatures by how a miss is resolved.

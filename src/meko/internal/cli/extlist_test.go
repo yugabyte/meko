@@ -18,7 +18,7 @@ func TestExtensionListShowsEachExtension(t *testing.T) {
 	noRealExtensions(t)
 	code, out, errs := run("extension", "list", "--data-dir", dir)
 	want(t, "nothing installed", code, 0, out+errs, "EXTENSION   STATE           VERSION   UPDATES\n"+
-		"Kode        not installed\nPresent     not installed\nVoyager     not installed\n")
+		"Kode        not installed\nPresent     not installed\nDB Migrate     not installed\n")
 
 	const version = "0.20261030.0"
 	installedAgentK(t, dir, version)

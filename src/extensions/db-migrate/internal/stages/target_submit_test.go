@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/amp"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/testdb"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/amp"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/testdb"
 )
 
 func targetEnv(t *testing.T) (*mf.Env, *meko.Fake) {
 	t.Helper()
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.4/32")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.4/32")
 	cfg, st, rdb := testdb.Open(t)
 	f, err := meko.NewFake(filepath.Join(cfg.Home, "meko-fake.json"))
 	if err != nil {
@@ -95,7 +95,7 @@ func TestProvisionTargetInTargetsDatapack(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := LoadMigration(ctx, e, m.ID)
-	if !got.Target.Provisioned() || got.Target.Space != tp.ID || got.Target.Cluster != "voyager-demo" || got.Target.Cores != 0.25 {
+	if !got.Target.Provisioned() || got.Target.Space != tp.ID || got.Target.Cluster != "db-migrate-demo" || got.Target.Cores != 0.25 {
 		t.Fatalf("stored target %+v (targets datapack %s)", got.Target, tp.ID)
 	}
 	var where string
@@ -179,13 +179,13 @@ func TestDatabaseNamesAreUniqueInAFleet(t *testing.T) {
 		t.Fatalf("the two names should clash: %s %s", TargetDBName(a), TargetDBName(b))
 	}
 	first, err := freeTargetDB(ctx, e, a)
-	if err != nil || first != "voyager_demo_sales_eu" {
+	if err != nil || first != "db_migrate_demo_sales_eu" {
 		t.Fatalf("first %q %v", first, err)
 	}
 	_, _ = e.Store.DB.Exec(ctx, "update migrations set target_db=$2 where id=$1", a.ID, first)
 	a.TargetDB = first
 	second, err := freeTargetDB(ctx, e, b)
-	if err != nil || second == first || second != "voyager_demo_sales_eu_"+idHash(b.ID) {
+	if err != nil || second == first || second != "db_migrate_demo_sales_eu_"+idHash(b.ID) {
 		t.Fatalf("second %q %v", second, err)
 	}
 	b.TargetDB = second
@@ -227,7 +227,7 @@ func TestResubmitKeepsTheCluster(t *testing.T) {
 	if err := provisionTarget(ctx, e, m); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store.DB.Exec(ctx, "update migrations set target_db='voyager_demo_inventory', status=$2 where id=$1", m.ID, Verified); err != nil {
+	if _, err := e.Store.DB.Exec(ctx, "update migrations set target_db='db_migrate_demo_inventory', status=$2 where id=$1", m.ID, Verified); err != nil {
 		t.Fatal(err)
 	}
 	again, err := Submit(ctx, e, SubmitReq{Fleet: "demo", Dir: sample})

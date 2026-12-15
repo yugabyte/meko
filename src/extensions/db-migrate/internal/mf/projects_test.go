@@ -6,11 +6,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/testdb"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/testdb"
 )
 
-// A Voyager project's Meko project is "Voyager <name>": a Meko project the user named <name> is
+// A DB Migrate project's Meko project is "DB Migrate <name>": a Meko project the user named <name> is
 // neither used for it nor deleted with it.
 func TestUsersOwnMekoProjectSurvives(t *testing.T) {
 	ctx := context.Background()
@@ -25,14 +25,14 @@ func TestUsersOwnMekoProjectSurvives(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := e.Pack(ctx, e.PolicyPack("demo"))
-	if proj, _ := f.Placement(p.ID); proj != "Voyager demo" {
+	if proj, _ := f.Placement(p.ID); proj != "DB Migrate demo" {
 		t.Fatalf("the policy datapack is filed in %q", proj)
 	}
 	if _, err := e.DeleteProjectPacks(ctx, "demo"); err != nil {
 		t.Fatal(err)
 	}
 	names := f.ProjectNames()
-	if !slices.Contains(names, "demo") || slices.Contains(names, "Voyager demo") {
+	if !slices.Contains(names, "demo") || slices.Contains(names, "DB Migrate demo") {
 		t.Fatalf("Meko projects after the delete: %v", names)
 	}
 }

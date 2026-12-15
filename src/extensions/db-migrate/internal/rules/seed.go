@@ -1,6 +1,6 @@
 package rules
 
-// Seed returns the built-in translation rules `voyager seed` writes to voyager/translations/sqlserver:
+// Seed returns the built-in translation rules `db-migrate seed` writes to db-migrate/translations/sqlserver:
 // standard mappings for common SQL Server types, functions, features and simple code patterns.
 // Anything they don't cover is learned per migration (agent tasks, tests, review).
 func Seed() []Rule {

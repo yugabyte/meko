@@ -12,7 +12,7 @@ import (
 
 // TestConversationGetLive parses conversation_get as Meko returns it: the
 // tool result wrapped in {"result": "<json>"}, metadata echoed back as the
-// JSON string Voyager sent, and messages paged by offset.
+// JSON string DB Migrate sent, and messages paged by offset.
 func TestConversationGetLive(t *testing.T) {
 	var offsets []float64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

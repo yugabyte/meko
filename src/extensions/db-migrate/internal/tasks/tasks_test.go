@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
 )
 
 // A server stopped mid-answer leaves its answerers' claims; the next start hands them back at

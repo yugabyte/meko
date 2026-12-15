@@ -9,8 +9,8 @@ import (
 
 // guard is what every response goes through, as Present's server does it: a change (any method
 // but GET and HEAD) only from this origin's own pages, no framing, and nothing under /api/ kept by
-// a cache. Meko's proxy at /ext/voyager/ passes the browser's Host and Origin on, so the check
-// holds there and on VOYAGER_ADDR alike. The CLI and the MCP send no Origin and pass.
+// a cache. Meko's proxy at /ext/db-migrate/ passes the browser's Host and Origin on, so the check
+// holds there and on DB_MIGRATE_ADDR alike. The CLI and the MCP send no Origin and pass.
 func guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -32,7 +32,7 @@ func guard(next http.Handler) http.Handler {
 
 // sameSite reports whether a browser's request came from no other site's page: Sec-Fetch-Site,
 // when sent, is same-origin or none, and an Origin, when sent, is this host. Meko's own check
-// (SameSite in src/meko/internal/server/local.go), here since Voyager is a module of its own.
+// (SameSite in src/meko/internal/server/local.go), here since DB Migrate is a module of its own.
 func sameSite(r *http.Request) bool {
 	if site := r.Header.Values("Sec-Fetch-Site"); len(site) > 0 && site[0] != "same-origin" && site[0] != "none" {
 		return false
@@ -51,7 +51,7 @@ func sameSite(r *http.Request) bool {
 func loopbackOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !loopbackHost(r.Host) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Voyager answers only at localhost, 127.0.0.1 or [::1]."})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "DB Migrate answers only at localhost, 127.0.0.1 or [::1]."})
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/testdb"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/testdb"
 )
 
 // testEnv opens throwaway queue and rule databases on the local Postgres
@@ -57,9 +57,9 @@ func TestOpsLogReusedAcrossCommands(t *testing.T) {
 
 	// Operations-log turns go to one conversation in the project's context-gaps, never
 	// into the datapack they describe (Meko would extract them as memories).
-	e.Command = "voyager seed --level 1"
+	e.Command = "db-migrate seed --level 1"
 	e.LogOp(ctx, e.PolicyPack("acme"), "Seeded the project's context.", nil)
-	e2.Command = "voyager context set --scope project concurrency.vcpu_budget 4"
+	e2.Command = "db-migrate context set --scope project concurrency.vcpu_budget 4"
 	e2.LogOp(ctx, e.PolicyPack("acme"), "Set concurrency.vcpu_budget = 4.", nil)
 	if c, _ := f.ConversationGet(ctx, org.ID, org.Conv); c != nil && len(c.Turns) > 0 {
 		t.Fatalf("ops turns written into the policy datapack: %+v", c.Turns)
@@ -76,7 +76,7 @@ func TestOpsLogReusedAcrossCommands(t *testing.T) {
 		t.Fatalf("ops log %q with %d turns", conv.Title, len(conv.Turns))
 	}
 	last := conv.Turns[1]
-	if !strings.HasPrefix(last.Input, "["+e.PolicyPack("acme")+"] voyager context set") || last.Metadata["kind"] != "ops" || last.Metadata["datapack"] != e.PolicyPack("acme") {
+	if !strings.HasPrefix(last.Input, "["+e.PolicyPack("acme")+"] db-migrate context set") || last.Metadata["kind"] != "ops" || last.Metadata["datapack"] != e.PolicyPack("acme") {
 		t.Fatalf("ops turn %+v", last)
 	}
 
@@ -94,7 +94,7 @@ func TestEnsureFleetCreatesAndRemembersPack(t *testing.T) {
 	e, _ := testEnv(t)
 	project(t, e)
 	p, created, err := e.EnsureFleet(ctx, "acme", "retail")
-	if err != nil || !created || p.Name != "voyager/acme/fleet/retail" || p.Name != e.FleetPack("retail") || p.Conv == "" {
+	if err != nil || !created || p.Name != "db-migrate/acme/fleet/retail" || p.Name != e.FleetPack("retail") || p.Conv == "" {
 		t.Fatalf("EnsureFleet: %+v created=%v err=%v", p, created, err)
 	}
 	// The project can be left out for a fleet that exists; another project's name is refused.
@@ -134,9 +134,9 @@ func TestProjectDatapacksAreFiledInMeko(t *testing.T) {
 		t.Fatal(err)
 	}
 	for pack, want := range map[string][2]string{
-		e.PolicyPack("acme"):     {"Voyager acme", FolderPolicy},
-		e.GapsPack("acme"):       {"Voyager acme", FolderGaps},
-		e.FleetPack("retail"):    {"Voyager acme", FolderFleets},
+		e.PolicyPack("acme"):     {"DB Migrate acme", FolderPolicy},
+		e.GapsPack("acme"):       {"DB Migrate acme", FolderGaps},
+		e.FleetPack("retail"):    {"DB Migrate acme", FolderFleets},
 		e.Cfg.TranslationsPack(): {SharedProject, "sqlserver"},
 	} {
 		p, err := e.Pack(ctx, pack)
@@ -157,7 +157,7 @@ func TestProjectDatapacksAreFiledInMeko(t *testing.T) {
 		t.Fatalf("the shared rules went with the project: %v", err)
 	}
 	for _, n := range f.ProjectNames() {
-		if n == "Voyager acme" {
+		if n == "DB Migrate acme" {
 			t.Fatal("the Meko project outlived the factory's")
 		}
 	}
@@ -204,7 +204,7 @@ func TestProjectAndFleetNeedNoLink(t *testing.T) {
 	if strings.Contains(strings.Join(local, " "), tp.ID) {
 		t.Fatal("the targets datapack was made on this computer")
 	}
-	if proj, folder := f.Placement(tp.ID); proj != "Voyager acme" || folder != FolderTargets {
+	if proj, folder := f.Placement(tp.ID); proj != "DB Migrate acme" || folder != FolderTargets {
 		t.Fatalf("the targets datapack is filed in %q/%q", proj, folder)
 	}
 	if again, made, err := e.EnsureTargets(ctx, "demo"); err != nil || made || again.ID != tp.ID {
@@ -218,7 +218,7 @@ func TestProjectAndFleetNeedNoLink(t *testing.T) {
 	if err := CheckName("project", "a/b"); err == nil {
 		t.Fatal("a project name with a slash passed")
 	}
-	// A project called translations would own voyager/translations/, where the global rules live.
+	// A project called translations would own db-migrate/translations/, where the global rules live.
 	if err := CheckName("project", "translations"); err == nil {
 		t.Fatal("the project name translations passed")
 	}

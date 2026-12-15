@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
 )
 
 // Match classes for a context_search.
@@ -78,7 +78,7 @@ func gapKey(purpose, key string) string { return purpose + "|" + key }
 // Search runs and records one context_search.
 func (m *Monitor) Search(ctx context.Context, r SearchReq) (SearchOut, error) {
 	if strings.HasSuffix(r.Pack.Name, "/context-gaps") && r.MigrationID != "" {
-		return SearchOut{}, fmt.Errorf("voyager does not search context-gaps during a migration")
+		return SearchOut{}, fmt.Errorf("db-migrate does not search context-gaps during a migration")
 	}
 	if r.Limit == 0 {
 		r.Limit = 10

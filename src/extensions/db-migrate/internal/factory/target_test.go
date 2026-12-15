@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/amp"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/testdb"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/amp"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/testdb"
 )
 
 func targetFactory(t *testing.T) (*Factory, *meko.Fake) {
 	t.Helper()
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.4/32")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.4/32")
 	cfg, st, rdb := testdb.Open(t)
 	f, err := meko.NewFake(filepath.Join(cfg.Home, "meko-fake.json"))
 	if err != nil {
@@ -58,7 +58,7 @@ func plannedIn(t *testing.T, f *Factory, sample, cluster, status string) string 
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(m.Target)
-	if _, err := f.Env.Store.DB.Exec(ctx, "update migrations set target=$2, target_db=$4, status=$3 where id=$1", m.ID, string(b), status, "voyager_demo_"+sample); err != nil {
+	if _, err := f.Env.Store.DB.Exec(ctx, "update migrations set target=$2, target_db=$4, status=$3 where id=$1", m.ID, string(b), status, "db_migrate_demo_"+sample); err != nil {
 		t.Fatal(err)
 	}
 	return m.ID
@@ -83,7 +83,7 @@ func TestTargetStatus(t *testing.T) {
 // linked, names the project's datapacks still on this computer when Meko can move them.
 func TestTargetStatusWaitsAndLocalPacks(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.4/32")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.4/32")
 	cfg, st, rdb := testdb.Open(t)
 	fake, err := meko.NewFake(filepath.Join(cfg.Home, "meko-fake.json"))
 	if err != nil {
@@ -193,13 +193,13 @@ func TestConnectionIsAPersonsOnly(t *testing.T) {
 		t.Fatalf("an agent got the connection: %v", err)
 	}
 	c, err := f.Connection(mf.WithActor(context.Background(), "person:alice"), id)
-	if err != nil || c.Database != "voyager_demo_inventory" || c.Password == "" || c.User != "admin" {
+	if err != nil || c.Database != "db_migrate_demo_inventory" || c.Password == "" || c.User != "admin" {
 		t.Fatalf("connection %+v %v", c, err)
 	}
 	// Listings name the cluster and its address, never the password.
 	ms, _ := f.Migrations(context.Background(), "", "")
 	b, _ := json.Marshal(ms)
-	if strings.Contains(string(b), c.Password) || ms[0].Target == nil || ms[0].Target.Cluster != "voyager-demo" || ms[0].Target.Cores != 0.25 {
+	if strings.Contains(string(b), c.Password) || ms[0].Target == nil || ms[0].Target.Cluster != "db-migrate-demo" || ms[0].Target.Cores != 0.25 {
 		t.Fatalf("listing: %s", b)
 	}
 }
@@ -210,12 +210,12 @@ func TestConnectionIsAPersonsOnly(t *testing.T) {
 func TestDeleteCluster(t *testing.T) {
 	ctx := mf.WithActor(context.Background(), "person:alice")
 	f, _ := targetFactory(t)
-	tested := plannedIn(t, f, "inventory", "voyager-demo", stages.Tested)
-	verified := plannedIn(t, f, "billing", "voyager-demo", stages.Verified)
+	tested := plannedIn(t, f, "inventory", "db-migrate-demo", stages.Tested)
+	verified := plannedIn(t, f, "billing", "db-migrate-demo", stages.Verified)
 	// Read from schema files and applied: finished there.
-	applied := plannedIn(t, f, "hr_lite", "voyager-demo", stages.Applied)
+	applied := plannedIn(t, f, "hr_lite", "db-migrate-demo", stages.Applied)
 	// A database tested before clusters were per fleet has a cluster of its own.
-	old := plannedIn(t, f, "shipping", "voyager-demo-shipping", stages.Migrated)
+	old := plannedIn(t, f, "shipping", "db-migrate-demo-shipping", stages.Migrated)
 	if st := f.TargetStatus(ctx, ""); st.CoresUsed != 0.5 {
 		t.Fatalf("two clusters should hold 0.5 cores: %+v", st)
 	}
@@ -225,7 +225,7 @@ func TestDeleteCluster(t *testing.T) {
 		t.Fatalf("fleets %+v %v", fleets, err)
 	}
 	for _, c := range fleets[0].Clusters {
-		if want := map[string]int{"voyager-demo": 3, "voyager-demo-shipping": 1}[c.Name]; len(c.Databases) != want || c.Cores != 0.25 {
+		if want := map[string]int{"db-migrate-demo": 3, "db-migrate-demo-shipping": 1}[c.Name]; len(c.Databases) != want || c.Cores != 0.25 {
 			t.Fatalf("cluster %+v, want %d databases", c, want)
 		}
 	}
@@ -237,7 +237,7 @@ func TestDeleteCluster(t *testing.T) {
 		t.Fatalf("a fleet without a cluster: %v", err)
 	}
 	msg, err := f.DeleteCluster(ctx, "demo")
-	if err != nil || msg != "Deleted target cluster voyager-demo, voyager-demo-shipping of fleet demo, with 4 database(s)" {
+	if err != nil || msg != "Deleted target cluster db-migrate-demo, db-migrate-demo-shipping of fleet demo, with 4 database(s)" {
 		t.Fatalf("%q %v", msg, err)
 	}
 	for id, want := range map[string]string{tested: stages.Translated, old: stages.Translated, verified: stages.Verified, applied: stages.Applied} {
@@ -278,13 +278,13 @@ func TestDeleteCluster(t *testing.T) {
 func TestDeleteTargetsOncePerCluster(t *testing.T) {
 	ctx := mf.WithActor(context.Background(), "person:alice")
 	f, fake := targetFactory(t)
-	plannedIn(t, f, "inventory", "voyager-demo", stages.Tested)
-	plannedIn(t, f, "billing", "voyager-demo", stages.Verified)
+	plannedIn(t, f, "inventory", "db-migrate-demo", stages.Tested)
+	plannedIn(t, f, "billing", "db-migrate-demo", stages.Verified)
 	var out strings.Builder
 	if err := f.deleteTargets(ctx, "", &out); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(out.String(), "deleted target cluster voyager-demo"); got != 1 {
+	if got := strings.Count(out.String(), "deleted target cluster db-migrate-demo"); got != 1 {
 		t.Fatalf("output %q", out.String())
 	}
 	deletes := 0

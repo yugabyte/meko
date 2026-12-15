@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
 )
 
 // Resolved is the effective policy for one fleet plus where it came from.
@@ -74,7 +74,7 @@ func (e *Env) ResolveContext(ctx context.Context, fleet, migrationID, stage stri
 	lkg := e.Cfg.Path("context", project, "org.json")
 
 	out, err := e.Monitor.Search(ctx, SearchReq{Pack: org, Purpose: "run_context", Key: project,
-		Query: "[mf:run_context scope=org] Voyager run context policy", Kind: "run_context",
+		Query: "[mf:run_context scope=org] DB Migrate run context policy", Kind: "run_context",
 		Match:    func(m meko.Marker) bool { return m.Attrs["scope"] == "org" },
 		RaiseGap: true, SuggestedPack: org.Name, MigrationID: migrationID, Fleet: fleet, Stage: stage})
 	if err != nil {
@@ -230,7 +230,7 @@ func (e *Env) SetContext(ctx context.Context, scope, fleet string, path []string
 		}
 	}
 	mk.Attrs["v"] = strconv.Itoa(v)
-	mk.Summary = fmt.Sprintf("Voyager run context %s v%d (set %s)", scope, v, joinPath(path))
+	mk.Summary = fmt.Sprintf("DB Migrate run context %s v%d (set %s)", scope, v, joinPath(path))
 	if _, _, err := e.WritePointer(ctx, p, "", mk, "run_context.json", doc); err != nil {
 		return 0, err
 	}

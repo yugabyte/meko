@@ -11,13 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/rules"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/source"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/rules"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/signature"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/source"
 )
 
 // SigStatus is one signature's assessment.
@@ -332,7 +332,7 @@ func Assess(ctx context.Context, env *mf.Env, m *Migration) error {
 			m.Name, a.Tables, a.CodeObjects, a.Known, a.Total, rate*100, class, strings.Join(reasons, "; "), strings.Join(misses, ", "))
 		// A narrative task never holds the stage: unanswered, the assessment goes without prose.
 		if resp, err := complete(ctx, env, m, "assess", llm.Request{Kind: llm.KindNarrative, Purpose: "assessment narrative", Model: rc.Models.Classify,
-			System: "You are Voyager's assessment agent for SQL Server to PostgreSQL migrations. Be concise and factual.", Prompt: prompt}); err == nil {
+			System: "You are DB Migrate's assessment agent for SQL Server to PostgreSQL migrations. Be concise and factual.", Prompt: prompt}); err == nil {
 			a.Narrative = strings.TrimSpace(resp.Text)
 		}
 	}
@@ -361,7 +361,7 @@ func Assess(ctx context.Context, env *mf.Env, m *Migration) error {
 		Output: fmt.Sprintf("Classified %s. %d/%d constructs known (hit rate %.0f%%). %s%s\n%s", strings.ToUpper(class), a.Known, a.Total, rate*100, strings.Join(reasons, "; "), learnedText(m, a), a.Narrative),
 		Reasoning: fmt.Sprintf("Classification policy from org run context v%d%s: easy >= %.2f, medium >= %.2f, hard_if_any=%v, hard_if_unknown=%v.",
 			res.OrgVersion, fleetNote(res), rc.Classification.EasyMinHitRate, rc.Classification.MediumMinHitRate, rc.Classification.HardIfAny, rc.Classification.HardIfUnknown),
-		Plan: []string{"Parse the exported schema into objects and signatures", "Look up every signature in the fleet datapack, then voyager/translations/sqlserver",
+		Plan: []string{"Parse the exported schema into objects and signatures", "Look up every signature in the fleet datapack, then db-migrate/translations/sqlserver",
 			"Classify by rule hit rate and hard features", "Store the assessment artifact"},
 		Meta: map[string]any{"artifacts": map[string]string{"assessment": art}, "class": class, "hit_rate": rate, "unknown": misses,
 			"context_sources": res.Sources, "extracted": extracted, "previous": a.Previous, "fleet_learned": fleetLearned(m, a)},

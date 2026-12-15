@@ -12,9 +12,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/amp"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/amp"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 func noWait(context.Context, string, time.Duration) error { return nil }
@@ -29,7 +29,7 @@ func fakeSandbox(t *testing.T, maxCores float64) (*AMP, *amp.Client, *meko.Fake,
 	f.SetCloud(true, true, maxCores)
 	pack, _ := f.DatapackCreate(ctx, "", "fleet")
 	p := &amp.Client{Meko: f, CIDRs: func(context.Context) ([]string, error) { return []string{"203.0.113.4/32"}, nil }}
-	cl, err := p.CreateCluster(ctx, pack, "voyager-demo", "password-1", 0.25)
+	cl, err := p.CreateCluster(ctx, pack, "db-migrate-demo", "password-1", 0.25)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestAcquireAndRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(b.Name, "voyager-demo-") || !strings.HasPrefix(b.DSN, "postgres://admin:password-1@") || !strings.Contains(b.DSN, "/postgres?sslmode=require") {
+	if !strings.HasPrefix(b.Name, "db-migrate-demo-") || !strings.HasPrefix(b.DSN, "postgres://admin:password-1@") || !strings.Contains(b.DSN, "/postgres?sslmode=require") {
 		t.Fatalf("branch %+v dsn %s", b, b.DSN)
 	}
 	if a.InUse() != 0.25 {
@@ -149,7 +149,7 @@ func TestRunsShareOneBranch(t *testing.T) {
 func TestLeftoversDroppedOnFirstUse(t *testing.T) {
 	ctx := context.Background()
 	a, p, _, pack := fakeSandbox(t, 0.5)
-	if _, err := p.CreateBranch(ctx, pack, a.Cluster, "voyager-demo-1700000000000", 0.25); err != nil {
+	if _, err := p.CreateBranch(ctx, pack, a.Cluster, "db-migrate-demo-1700000000000", 0.25); err != nil {
 		t.Fatal(err)
 	}
 	// The account is full now: without the cleanup this would wait for the sweeper's hour.
@@ -246,7 +246,7 @@ func TestFailedCreateFreesCoresAndBranch(t *testing.T) {
 func TestSweep(t *testing.T) {
 	ctx := context.Background()
 	a, p, _, pack := fakeSandbox(t, 4)
-	if _, err := p.CreateBranch(ctx, pack, a.Cluster, "voyager-orphan-1", 0.25); err != nil {
+	if _, err := p.CreateBranch(ctx, pack, a.Cluster, "db-migrate-orphan-1", 0.25); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.CreateBranch(ctx, pack, a.Cluster, "someone-elses-branch", 0.25); err != nil {
@@ -278,27 +278,27 @@ func TestSweep(t *testing.T) {
 
 // TestLive makes a cluster in Meko Cloud, creates a sandbox branch of it, checks the branch sees the
 // parent's data and that its writes don't reach the parent, drops it and deletes the cluster. It
-// needs VOYAGER_LIVE_AMP=1, a Meko linked to Meko Cloud, and VOYAGER_LIVE_DATAPACK: the id of a datapack in
+// needs DB_MIGRATE_LIVE_AMP=1, a Meko linked to Meko Cloud, and DB_MIGRATE_LIVE_DATAPACK: the id of a datapack in
 // that Meko Cloud to make the test cluster in. It uses 0.5 cores for about two minutes: a 0.25
 // cluster and a 0.25 branch, which a free-tier account holds.
 func TestLive(t *testing.T) {
-	if os.Getenv("VOYAGER_LIVE_AMP") != "1" {
-		t.Skip("set VOYAGER_LIVE_AMP=1 and VOYAGER_LIVE_DATAPACK (a Meko Cloud datapack id)")
+	if os.Getenv("DB_MIGRATE_LIVE_AMP") != "1" {
+		t.Skip("set DB_MIGRATE_LIVE_AMP=1 and DB_MIGRATE_LIVE_DATAPACK (a Meko Cloud datapack id)")
 	}
 	ctx := context.Background()
 	mc, err := meko.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	space := os.Getenv("VOYAGER_LIVE_DATAPACK")
+	space := os.Getenv("DB_MIGRATE_LIVE_DATAPACK")
 	const password = "sandbox-test-0123456789"
-	cidr := os.Getenv("VOYAGER_ALLOWED_CIDRS")
+	cidr := os.Getenv("DB_MIGRATE_ALLOWED_CIDRS")
 	p := &amp.Client{Meko: mc, CIDRs: func(context.Context) ([]string, error) { return []string{cidr}, nil }}
 	if err := p.Check(ctx, 0.5); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := p.Budget(ctx)
-	cl, err := p.CreateCluster(ctx, space, "voyager-sandbox-test", password, 0.25)
+	cl, err := p.CreateCluster(ctx, space, "db-migrate-sandbox-test", password, 0.25)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer parent.Close(ctx)
-	if _, err := parent.Exec(ctx, "drop table if exists voyager_probe; create table voyager_probe(a int); insert into voyager_probe values (42)"); err != nil {
+	if _, err := parent.Exec(ctx, "drop table if exists db_migrate_probe; create table db_migrate_probe(a int); insert into db_migrate_probe values (42)"); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
@@ -334,15 +334,15 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v int
-	if err := c.QueryRow(ctx, "select a from voyager_probe").Scan(&v); err != nil || v != 42 {
+	if err := c.QueryRow(ctx, "select a from db_migrate_probe").Scan(&v); err != nil || v != 42 {
 		t.Fatalf("branch should see the parent's row: %v %d", err, v)
 	}
-	if _, err := c.Exec(ctx, "insert into voyager_probe values (7)"); err != nil {
+	if _, err := c.Exec(ctx, "insert into db_migrate_probe values (7)"); err != nil {
 		t.Fatal(err)
 	}
 	c.Close(ctx)
 	var n int
-	_ = parent.QueryRow(ctx, "select count(*) from voyager_probe").Scan(&n)
+	_ = parent.QueryRow(ctx, "select count(*) from db_migrate_probe").Scan(&n)
 	if n != 1 {
 		t.Fatalf("branch write reached the parent: %d rows", n)
 	}

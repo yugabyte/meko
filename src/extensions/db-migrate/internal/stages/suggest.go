@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/signature"
 )
 
 // Suggest drafts the "add this context" text for a context request. Types,

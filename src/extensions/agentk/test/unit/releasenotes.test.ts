@@ -45,9 +45,9 @@ describe('releaseNotes', () => {
     'feat(meko,present/web): ship Present and its Meko side',
     // `presenter` was Present's component before it was `present`.
     'fix(presenter/web): a Present fix',
-    // Voyager's subjects release nothing of Kode's.
-    'feat(voyager/install): check for Claude Code',
-    'fix(meko,voyager): a catalog fix',
+    // DB Migrate's subjects release nothing of Kode's.
+    'feat(db-migrate/install): check for Claude Code',
+    'fix(meko,db-migrate): a catalog fix',
   ])('leaves out %j', (message) => {
     expect(releaseNotes([commit(message)], 'o/r')).toEqual([]);
   });

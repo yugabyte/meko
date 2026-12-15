@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/rules"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/rules"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // Namer renders identifiers per the run context's naming policy.

@@ -1,5 +1,5 @@
 // Package runctx defines the factory's run context (the policy document read from
-// voyager/<project>/policy, optionally overridden per fleet) and its merge rules.
+// db-migrate/<project>/policy, optionally overridden per fleet) and its merge rules.
 package runctx
 
 import (
@@ -170,7 +170,7 @@ type Estimators struct {
 	CDCThresholdGB float64            `json:"cdc_threshold_gb"`
 }
 
-// Default is the org run context `voyager init` writes (the solution sketch's document plus
+// Default is the org run context `db-migrate init` writes (the solution sketch's document plus
 // classification, collation, naming, models, quality, agent tasks and the sandbox budget).
 func Default() RunContext {
 	rc := RunContext{

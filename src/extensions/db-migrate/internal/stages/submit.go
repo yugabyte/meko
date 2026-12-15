@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/samples"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/samples"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // Submission describes an exported database for its migration conversation,

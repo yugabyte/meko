@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tasks"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tasks"
 )
 
 // A shared policy may point the provider key only at an ANTHROPIC_* variable.

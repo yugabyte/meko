@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/testdb"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/testdb"
 )
 
 // A run with an interrupted assess (no summary) still reports, and a fleet's counts don't take in

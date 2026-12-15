@@ -4,8 +4,8 @@ package testdb
 import (
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
 )
 
 // Open returns a config whose home is a temp folder, the factory store in it, and its rule index.

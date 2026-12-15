@@ -20,7 +20,7 @@ export default function App() {
     <div className="flex min-h-screen flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-5 py-3">
         <a href="#/" className="flex items-center gap-2 font-semibold">
-          <Gauge size={18} className="text-accent" aria-hidden="true" /> Voyager
+          <Gauge size={18} className="text-accent" aria-hidden="true" /> DB Migrate
         </a>
         <span className="text-xs text-muted">learning through Meko</span>
         <span className={cx('ml-auto flex items-center gap-1.5 font-mono text-xs', live ? 'text-ok' : 'text-muted')}>

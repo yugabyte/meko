@@ -1,4 +1,4 @@
-// Package factory is Voyager's operations: everything the UI, the CLI and the factory
+// Package factory is DB Migrate's operations: everything the UI, the CLI and the factory
 // MCP can do goes through here, so the three agree. Writes record who acted (mf.Actor): a person
 // decides (review_decide, rule_promote, migration_release, policy_set); agents read, test on
 // sandbox branches, answer agent tasks and propose.
@@ -18,17 +18,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/kpi"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/orchestrator"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/review"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/rules"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tasks"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/kpi"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/orchestrator"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/review"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/rules"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tasks"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 type Factory struct {
@@ -106,7 +106,7 @@ func (f *Factory) init(ctx context.Context) (string, error) {
 	return out.String(), err
 }
 
-// seedRules writes the built-in translation rules into voyager/translations/sqlserver (those not there yet).
+// seedRules writes the built-in translation rules into db-migrate/translations/sqlserver (those not there yet).
 func (f *Factory) seedRules(ctx context.Context) (string, error) {
 	e := f.Env
 	existing, err := rules.ListLearned(ctx, e, "source='seed'")

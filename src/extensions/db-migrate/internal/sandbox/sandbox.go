@@ -7,7 +7,7 @@
 // sandbox: the worker runs every test itself.
 //
 // The target (package mf) is where a fleet's migrations land; the sandbox only borrows its cluster.
-// Branches are named voyager-<tag>-<suffix>. The ones an earlier factory process left are dropped the
+// Branches are named db-migrate-<tag>-<suffix>. The ones an earlier factory process left are dropped the
 // first time a cluster's sandbox is used, and the sweeper drops any older than branch_ttl_minutes
 // that isn't in use. Two limits hold a sandbox back: a Budget shared by every cluster keeps the
 // cores of the factory's live sandboxes under sandbox.core_cap, and the provider's own budget (the
@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 // AMP is the sandbox on one cluster: one live branch that every test run on the cluster shares,
@@ -78,13 +78,13 @@ type Branch struct {
 
 var unsafe = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// Name builds a sandbox branch name: voyager-<tag>-<unix ms>.
+// Name builds a sandbox branch name: db-migrate-<tag>-<unix ms>.
 func Name(tag string) string {
 	t := strings.Trim(unsafe.ReplaceAllString(strings.ToLower(tag), "-"), "-")
 	if len(t) > 40 {
 		t = t[:40]
 	}
-	return fmt.Sprintf("voyager-%s-%d", t, time.Now().UnixNano()/1e6)
+	return fmt.Sprintf("db-migrate-%s-%d", t, time.Now().UnixNano()/1e6)
 }
 
 // reserve waits until a sandbox's cores (cost) fit under CoreCap. One sandbox is always let through,
@@ -236,7 +236,7 @@ func (a *AMP) Release(ctx context.Context, b *Branch) error {
 	return err
 }
 
-// dropLeftovers deletes the factory's branches (voyager-*) that are on the cluster while none is in
+// dropLeftovers deletes the factory's branches (db-migrate-*) that are on the cluster while none is in
 // use: before this process made any (a crashed or restarted factory left them), and after a
 // branch's delete failed. Test runs live in the factory's process and the caller holds the
 // sandbox, so none of them is in use, and each holds cores a small account needs to test at all.
@@ -248,7 +248,7 @@ func (a *AMP) dropLeftovers(ctx context.Context) bool {
 	}
 	ok := true
 	for _, b := range list {
-		if strings.HasPrefix(b.Name, "voyager-") {
+		if strings.HasPrefix(b.Name, "db-migrate-") {
 			if a.P.DeleteBranch(ctx, a.Space, a.Cluster, b.ID) != nil {
 				ok = false
 			}
@@ -329,7 +329,7 @@ func (a *AMP) create(ctx context.Context, name string, cost float64, wait func(s
 	return b, nil
 }
 
-// Sweep drops factory branches (voyager-*) older than ttl that a crashed worker left behind. The branch
+// Sweep drops factory branches (db-migrate-*) older than ttl that a crashed worker left behind. The branch
 // in use is never one of them.
 func (a *AMP) Sweep(ctx context.Context, ttl time.Duration) (int, error) {
 	list, err := a.P.ListBranches(ctx, a.Space, a.Cluster)
@@ -348,7 +348,7 @@ func (a *AMP) Sweep(ctx context.Context, ttl time.Duration) (int, error) {
 	}
 	n := 0
 	for _, b := range list {
-		if b.ID != live && strings.HasPrefix(b.Name, "voyager-") && time.Since(b.CreatedAt) > ttl {
+		if b.ID != live && strings.HasPrefix(b.Name, "db-migrate-") && time.Since(b.CreatedAt) > ttl {
 			if a.P.DeleteBranch(ctx, a.Space, a.Cluster, b.ID) == nil {
 				n++
 			}

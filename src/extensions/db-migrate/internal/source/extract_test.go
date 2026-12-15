@@ -7,18 +7,18 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/signature"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // TestLiveMatchesExport extracts every demo database live and checks it yields the same
 // signatures, tables and code objects as its SSMS export. Needs the demo SQL Server
-// (VOYAGER_MSSQL_DSN, VOYAGER_FLEET_DIR).
+// (DB_MIGRATE_MSSQL_DSN, DB_MIGRATE_FLEET_DIR).
 func TestLiveMatchesExport(t *testing.T) {
-	dsn, fleet := os.Getenv("VOYAGER_MSSQL_DSN"), os.Getenv("VOYAGER_FLEET_DIR")
+	dsn, fleet := os.Getenv("DB_MIGRATE_MSSQL_DSN"), os.Getenv("DB_MIGRATE_FLEET_DIR")
 	if dsn == "" || fleet == "" {
-		t.Skip("set VOYAGER_MSSQL_DSN and VOYAGER_FLEET_DIR")
+		t.Skip("set DB_MIGRATE_MSSQL_DSN and DB_MIGRATE_FLEET_DIR")
 	}
 	dirs, _ := filepath.Glob(filepath.Join(fleet, "*", "*", "*"))
 	for _, dir := range dirs {

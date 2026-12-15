@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/samples"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/samples"
 )
 
 // writePolicy writes project acme's run context and plan estimators, as factory.CreateProject

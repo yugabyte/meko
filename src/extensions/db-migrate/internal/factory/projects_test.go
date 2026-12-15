@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
 )
 
 const sampleDir = "../../demo/fleet/inventory"
@@ -68,7 +68,7 @@ func TestProjectsKeepTheirOwn(t *testing.T) {
 		t.Fatalf("project copy sees %d migrations of retail", len(ms))
 	}
 	d, err := f.Project(alice, "retail")
-	if err != nil || len(d.FleetList) != 1 || d.FleetList[0].Count != 2 || len(d.Packs) != 3 || d.Packs[1].Name != "voyager/retail/fleet/stores" {
+	if err != nil || len(d.FleetList) != 1 || d.FleetList[0].Count != 2 || len(d.Packs) != 3 || d.Packs[1].Name != "db-migrate/retail/fleet/stores" {
 		t.Fatalf("project retail: %+v %v", d, err)
 	}
 
@@ -90,7 +90,7 @@ func TestProjectsKeepTheirOwn(t *testing.T) {
 		t.Fatalf("project copy lost its policy: %v", err)
 	}
 	for _, n := range fake.ProjectNames() {
-		if n == "Voyager retail" {
+		if n == "DB Migrate retail" {
 			t.Fatal("the Meko project outlived the factory's")
 		}
 	}

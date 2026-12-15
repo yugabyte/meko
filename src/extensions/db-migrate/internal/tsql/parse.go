@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
 )
 
 // Parse extracts a schema model from an SSMS-style export.

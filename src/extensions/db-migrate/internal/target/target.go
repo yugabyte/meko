@@ -132,7 +132,7 @@ func WaitReady(ctx context.Context, dsn string, within time.Duration) error {
 				return fmt.Errorf("this computer's DNS resolver still doesn't know the endpoint's name: %w", err)
 			}
 		} else if time.Now().After(deadline) {
-			return fmt.Errorf("postgres never answered (if this computer's public address changed, the endpoint no longer admits it: set VOYAGER_ALLOWED_CIDRS and make the cluster again): %w", err)
+			return fmt.Errorf("postgres never answered (if this computer's public address changed, the endpoint no longer admits it: set DB_MIGRATE_ALLOWED_CIDRS and make the cluster again): %w", err)
 		}
 		select {
 		case <-ctx.Done():

@@ -101,7 +101,7 @@ func (s *Store) Close() { s.DB.Close() }
 // Rules returns the rule index, which lives in the same database.
 func (s *Store) Rules() *RuleDB { return &RuleDB{DB: s.DB} }
 
-// Reset drops all queue state and the rule index (used by `voyager reset`, after the datapacks
+// Reset drops all queue state and the rule index (used by `db-migrate reset`, after the datapacks
 // they point into are deleted). keepPacks keeps the datapack ids.
 func (s *Store) Reset(ctx context.Context, keepPacks bool) error {
 	tables := []string{"runs", "migrations", "stage_runs", "objects", "reviews", "search_log", "gaps", "llm_usage", "agent_tasks", "events", "rules"}

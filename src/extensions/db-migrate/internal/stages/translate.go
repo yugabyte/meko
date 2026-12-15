@@ -18,16 +18,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/rules"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/sandbox"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/scratch"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/source"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/rules"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/sandbox"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/scratch"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/signature"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/source"
 )
 
 // Object statuses.
@@ -527,7 +527,7 @@ func (t *translator) usages(sig string) []string {
 }
 
 // createDDLSystem is the create_ddl agent's system prompt; %s is the target's available extensions.
-const createDDLSystem = `You are Voyager's create_ddl agent. You translate one SQL Server construct to PostgreSQL 18 and propose a reusable translation rule. The target is a Postgres cluster in Meko Cloud; extensions available there: %s (no others can be created). The factory tests your rule itself as soon as you reply (and sends any failure back as the next attempt): don't test it beforehand. Reply with a single JSON object and nothing else.`
+const createDDLSystem = `You are DB Migrate's create_ddl agent. You translate one SQL Server construct to PostgreSQL 18 and propose a reusable translation rule. The target is a Postgres cluster in Meko Cloud; extensions available there: %s (no others can be created). The factory tests your rule itself as soon as you reply (and sends any failure back as the next attempt): don't test it beforehand. Reply with a single JSON object and nothing else.`
 
 // usefulExtensions are the extensions a translation might reach for; the prompt names the ones the
 // target actually has.
@@ -683,11 +683,11 @@ func (t *translator) testConstruct(ctx context.Context, s SigStatus, r *rules.Ru
 			}
 		}
 		pgType := r.RenderType(args)
-		stmts = append(stmts, "CREATE TEMP TABLE voyager_rt (v "+pgType+")")
+		stmts = append(stmts, "CREATE TEMP TABLE db_migrate_rt (v "+pgType+")")
 		for _, smp := range samples {
-			stmts = append(stmts, "INSERT INTO voyager_rt VALUES ("+smp+")")
+			stmts = append(stmts, "INSERT INTO db_migrate_rt VALUES ("+smp+")")
 		}
-		stmts = append(stmts, "SELECT v FROM voyager_rt")
+		stmts = append(stmts, "SELECT v FROM db_migrate_rt")
 		if err := db.Try(ctx, stmts...); err != nil {
 			return err, "the drafted samples failed"
 		}
@@ -756,17 +756,17 @@ func (t *translator) roundTrip(ctx context.Context, db *scratch.DB, srcType, pgT
 			return err, ""
 		}
 	}
-	if _, err := tx.Exec(ctx, "CREATE TEMP TABLE voyager_src (i int, v "+pgType+")"); err != nil {
+	if _, err := tx.Exec(ctx, "CREATE TEMP TABLE db_migrate_src (i int, v "+pgType+")"); err != nil {
 		return err, ""
 	}
 	var bad []string
 	for i, smp := range samples {
-		if _, err := tx.Exec(ctx, "INSERT INTO voyager_src VALUES ($1, $2::text::"+pgType+")", i, smp.Literal); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO db_migrate_src VALUES ($1, $2::text::"+pgType+")", i, smp.Literal); err != nil {
 			bad = append(bad, fmt.Sprintf("sample %d (%s) rejected: %s", i+1, valueShape(smp.Literal), errCode(err)))
 			break
 		}
 		var got string
-		if err := tx.QueryRow(ctx, "SELECT "+source.PGProbe(srcType, "v")+" FROM voyager_src WHERE i=$1", i).Scan(&got); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT "+source.PGProbe(srcType, "v")+" FROM db_migrate_src WHERE i=$1", i).Scan(&got); err != nil {
 			bad = append(bad, fmt.Sprintf("sample %d (%s) read back: %s", i+1, valueShape(smp.Literal), errCode(err)))
 			break
 		}
@@ -958,7 +958,7 @@ func (t *translator) translateObject(ctx context.Context, o model.CodeObject, se
 		if prev == nil || prev.Status == "rejected" {
 			t.opened++
 			id, err := openReview(ctx, t.env, t.m, name, escalationSig(o), ReviewEscalate, map[string]any{
-				"notes": "Guardrail: " + escalationReason(o) + ". The factory does not attempt this; provide a hand-written PostgreSQL version with `meko voyager review edit`.",
+				"notes": "Guardrail: " + escalationReason(o) + ". The factory does not attempt this; provide a hand-written PostgreSQL version with `meko db-migrate review edit`.",
 				"tsql":  o.Source})
 			if err != nil {
 				return "", err
@@ -1167,7 +1167,7 @@ func testsScript(tests []scratch.Test) string {
 	return strings.TrimSpace(b.String())
 }
 
-const implementSystem = `You are Voyager's translate agent. You translate one SQL Server object to PostgreSQL 18 (SQL or PL/pgSQL) so that it behaves the same.
+const implementSystem = `You are DB Migrate's translate agent. You translate one SQL Server object to PostgreSQL 18 (SQL or PL/pgSQL) so that it behaves the same.
 Rules you are given are validated organizational knowledge: follow them.
 Requirements:
 - "sql" creates exactly this object with CREATE OR REPLACE, schema-qualified, using the exact identifiers from the target DDL (lower-case, unquoted unless reserved).
@@ -1382,7 +1382,7 @@ func (t *translator) provenance(ctx context.Context, ddl DDLResult) Provenance {
 
 func assemble(m *Migration, res mf.Resolved, ddl DDLResult, tables, code []string, draft bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "-- PostgreSQL schema for %s, generated by Voyager\n-- run context org v%d", m.ID, res.OrgVersion)
+	fmt.Fprintf(&b, "-- PostgreSQL schema for %s, generated by DB Migrate\n-- run context org v%d", m.ID, res.OrgVersion)
 	if res.FleetVersion > 0 {
 		fmt.Fprintf(&b, ", fleet override v%d", res.FleetVersion)
 	}

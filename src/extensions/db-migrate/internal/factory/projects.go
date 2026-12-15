@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/orchestrator"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/orchestrator"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
 )
 
 // CreateProject makes a project: its Meko project and datapacks, and its policy (the default run
@@ -49,7 +49,7 @@ func (f *Factory) CreateProject(ctx context.Context, name, dialect, copyFrom str
 	}
 	rc.Version = 1
 	mk := meko.Marker{Kind: "run_context", Attrs: map[string]string{"v": "1", "scope": "org"},
-		Summary: "Voyager run context of project " + name + " v1 (concurrency, ordering, classification, unknown-translation policy, agent tasks, target)"}
+		Summary: "DB Migrate run context of project " + name + " v1 (concurrency, ordering, classification, unknown-translation policy, agent tasks, target)"}
 	if _, _, err := e.WritePointer(ctx, pol, "", mk, "run_context.json", rc); err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ type FleetView struct {
 	PackID    string         `json:"pack_id"`    // and id
 	Override  int            `json:"override_v"` // version of its policy override; 0 for none
 	Open      int            `json:"open_reviews"`
-	// Clusters are the target clusters the fleet's databases are in: one, named voyager-<fleet>, plus
+	// Clusters are the target clusters the fleet's databases are in: one, named db-migrate-<fleet>, plus
 	// the cluster of each database tested before clusters were per fleet.
 	Clusters []FleetCluster `json:"clusters,omitempty"`
 }

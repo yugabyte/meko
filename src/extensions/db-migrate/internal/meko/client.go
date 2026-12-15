@@ -21,7 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
 )
 
 // DefaultURL is Meko Local's MCP endpoint on its default port, used only when neither MEKO_URL
@@ -52,7 +52,7 @@ func tokenFromHome() string {
 }
 
 // AgentID is the agent identity the factory writes under.
-const AgentID = "voyager"
+const AgentID = "db-migrate"
 
 type Client struct {
 	URL     string

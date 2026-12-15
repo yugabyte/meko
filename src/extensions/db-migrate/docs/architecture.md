@@ -1,15 +1,15 @@
-# Voyager: how the pieces talk
+# DB Migrate: how the pieces talk
 
-One Go binary, `me_voyager` (people run it as `meko voyager`), in three roles. Only the daemon holds state. The CLI and the MCP server
+One Go binary, `me_db_migrate` (people run it as `meko db-migrate`), in three roles. Only the daemon holds state. The CLI and the MCP server
 are thin clients of its API, and the daemon reaches Meko as an ordinary MCP client.
 
 ```mermaid
 flowchart LR
   subgraph users["Who uses it"]
     browser["Person, browser<br/>the factory UI"]
-    cli["Person, terminal<br/>meko voyager review, promote, ..."]
+    cli["Person, terminal<br/>meko db-migrate review, promote, ..."]
     session["Claude Code session"]
-    mcp["meko voyager mcp<br/>stdio MCP server, 8 tools"]
+    mcp["meko db-migrate mcp<br/>stdio MCP server, 8 tools"]
   end
 
   subgraph meko["Meko Local (meko serve), linked to Meko Cloud from the test stage on"]
@@ -18,14 +18,14 @@ flowchart LR
     packs[("Datapacks<br/>memories, artifacts, turns")]
   end
 
-  subgraph daemon["me_voyager serve, the factory daemon"]
+  subgraph daemon["me_db_migrate serve, the factory daemon"]
     api["HTTP API on a unix socket<br/>run/server.sock<br/>serves the embedded UI, pushes live updates"]
     client["Meko client<br/>internal/meko"]
     orch["Orchestrator and stage workers<br/>assess, plan, translate, test, apply, migrate, verify"]
     tasks["Agent tasks and headless answerer"]
   end
 
-  subgraph home["Extension home: &lt;meko home&gt;/extensions/voyager/"]
+  subgraph home["Extension home: &lt;meko home&gt;/extensions/db-migrate/"]
     db[("factory.db (SQLite)<br/>queue, stage runs, objects, reviews,<br/>agent tasks, search log, events,<br/>rules index: exact signature to rule")]
     env["secret (0600): derives each cluster's password<br/>sources/ out/ logs/"]
   end
@@ -37,12 +37,12 @@ flowchart LR
     claude["claude -p<br/>headless, no tools, no MCP"]
   end
 
-  browser -->|"/ext/voyager/"| web
+  browser -->|"/ext/db-migrate/"| web
   web -->|"reverse proxy to the socket"| api
   cli -->|"HTTP over the socket, actor person:&lt;user&gt;"| api
   session -->|"spawns, stdio"| mcp
   mcp -->|"HTTP over the socket, actor agent:&lt;name&gt;"| api
-  meko -.->|"lifecycle: meko voyager start, stop, status"| daemon
+  meko -.->|"lifecycle: meko db-migrate start, stop, status"| daemon
   client ==>|"MCP tools/call: JSON-RPC over loopback HTTP, Meko's client token"| endpoint
   endpoint ==> packs
   orch -->|"read-only login"| mssql
@@ -60,8 +60,8 @@ Meko, and the dashed arrow is Meko's extension lifecycle.
 
 ## How people use it
 
-There are three ways in: the web UI, the `meko voyager` CLI, and a Claude session that spawns
-`meko voyager mcp` over stdio. The MCP server and the CLI hold no logic: each forwards the call to the
+There are three ways in: the web UI, the `meko db-migrate` CLI, and a Claude session that spawns
+`meko db-migrate mcp` over stdio. The MCP server and the CLI hold no logic: each forwards the call to the
 daemon's HTTP API. They differ only in the actor they send (`person:<user>` or `agent:<name>`),
 which the daemon uses to refuse an agent the actions only a person may take: deciding a review,
 promoting a rule, releasing a held migration, reading a database's connection string, deleting a
@@ -74,26 +74,26 @@ they run under and what the factory learns from them. Under a project are fleets
 a group of source databases that learn from each other. There is nothing below a fleet. A fleet's
 name is unique in the factory, so a migration's id stays `fleet/name`.
 
-A project is also a project in Meko, named "Voyager <project>", with four folders that hold its
+A project is also a project in Meko, named "DB Migrate <project>", with four folders that hold its
 datapacks. The prefix keeps a Meko project the user named `<project>` from being taken for it, or
 deleted with it: the factory deletes only Meko projects it named.
 
 | Meko folder | Datapack | Holds | Made |
 |---|---|---|---|
-| `policy` | `voyager/<project>/policy` | the run context and plan estimators, as versions | with the project |
-| `fleets` | `voyager/<project>/fleet/<fleet>` | the fleet's rules and each migration's trail | with the fleet's first database |
-| `targets` | `voyager/<project>/targets/<fleet>` | the fleet's target cluster | when the fleet's first database reaches test |
-| `context-gaps` | `voyager/<project>/context-gaps` | context requests and the operations log | with the project |
+| `policy` | `db-migrate/<project>/policy` | the run context and plan estimators, as versions | with the project |
+| `fleets` | `db-migrate/<project>/fleet/<fleet>` | the fleet's rules and each migration's trail | with the fleet's first database |
+| `targets` | `db-migrate/<project>/targets/<fleet>` | the fleet's target cluster | when the fleet's first database reaches test |
+| `context-gaps` | `db-migrate/<project>/context-gaps` | context requests and the operations log | with the project |
 
 The global translation rules are not a project's. They live in one datapack per source database
-type (`voyager/translations/sqlserver`), filed in a Meko project of its own, "Voyager translations",
+type (`db-migrate/translations/sqlserver`), filed in a Meko project of its own, "DB Migrate translations",
 because a datapack sits in one Meko project at most and every project reads them. The UI doesn't
 show that project: a user sees "global" rules.
 
 - **Names.** A Meko project doesn't namespace datapack names, which are unique across Meko, so
-  the `voyager/<project>/` prefix stays (and `VOYAGER_PACK_PREFIX` in front of it, for test isolation).
-  Every datapack the extension makes starts with `voyager/`, which is how `voyager reset` finds
-  them. No project may be called `translations`: it would own `voyager/translations/`, where the
+  the `db-migrate/<project>/` prefix stays (and `DB_MIGRATE_PACK_PREFIX` in front of it, for test isolation).
+  Every datapack the extension makes starts with `db-migrate/`, which is how `db-migrate reset` finds
+  them. No project may be called `translations`: it would own `db-migrate/translations/`, where the
   global rules live, and deleting it would delete them.
 - **A Meko without projects.** The project tools (`project_create`, `project_add_datapack`, ...)
   are missing on some deployments. The factory then makes the same datapacks unfiled, and
@@ -116,19 +116,19 @@ show that project: a user sees "global" rules.
   After the link the board recommends moving the earlier datapacks with Meko's Cloud Sync, when
   this Meko has it. Nothing waits on that.
 - **Two Meko projects.** A project made before the link has its Meko project on this computer.
-  Datapacks made after the link are filed in a Meko project of the same name ("Voyager <project>")
+  Datapacks made after the link are filed in a Meko project of the same name ("DB Migrate <project>")
   in Meko Cloud, which the factory makes then. Deleting the project deletes the one Meko's tools
   reach at that moment.
 
 ## UI and backend
 
-`meko voyager start` detaches `me_voyager serve`, which runs the API, the orchestrator and the answerer in
+`meko db-migrate start` detaches `me_db_migrate serve`, which runs the API, the orchestrator and the answerer in
 one process. The React UI is embedded in the binary, so there is no separate web server. The
 daemon listens on a unix socket because that is how Meko hosts an extension's UI: Meko's web
 listener proxies `/ext/<name>/` to the socket the extension names. Every response refuses framing
 and every `/api/` response is `no-store`; a request that changes something (any method but GET and
 HEAD) is refused when its `Origin` or `Sec-Fetch-Site` says another site sent it (Meko passes the
-browser's on), and the `VOYAGER_ADDR` port refuses a `Host` that isn't a loopback name. An `/api/`
+browser's on), and the `DB_MIGRATE_ADDR` port refuses a `Host` that isn't a loopback name. An `/api/`
 path no route takes is a JSON 404.
 
 ## What runs in the daemon
@@ -195,7 +195,7 @@ and verify need live rows, so for such a database the migration finishes at appl
 - **No new status.** It stays `APPLIED`. "Finished" is derived: `VERIFIED`, or `APPLIED` from
   files (`factory.Finished`). The board row carries `finished`, its migrate and verify pips are
   `skipped` from the start, and fleet and project summaries count it in `finished`. A separate
-  status was rejected: it would touch the orchestrator, the KPIs, `meko voyager wait` and every status
+  status was rejected: it would touch the orchestrator, the KPIs, `meko db-migrate wait` and every status
   switch for a difference that only the display needs. The orchestrator still skips migrate and
   verify for a migration with no live source (`orchestrator/run.go`), as before.
 - **One input shape.** Submit copies `schema.sql` (and `stats.json`, if any) into
@@ -241,13 +241,13 @@ without touching the stages.
 - **No credential.** `amp` calls Meko's `amp_*` tools on the same `/mcp` endpoint as everything
   else. A Meko linked to Meko Cloud passes them on with its own key. An unlinked Meko has no such
   tools, which is why test waits for the link.
-- **Clusters.** The test stage of a fleet's first database makes the cluster (`voyager-<fleet>`), with
+- **Clusters.** The test stage of a fleet's first database makes the cluster (`db-migrate-<fleet>`), with
   a public endpoint that admits only the factory's address. Databases of the fleet that reach test
   at the same time take turns, so it is made once; each records the cluster in its own row. The
   password is derived from the factory's `secret` file and the cluster's name, so none is stored,
   and the fleet's databases share the one `admin` login. A database submitted again keeps the
   cluster and gets a new, empty database.
-- **Databases.** Each migration gets an empty database, `voyager_<fleet>_<name>`. Two names of a fleet
+- **Databases.** Each migration gets an empty database, `db_migrate_<fleet>_<name>`. Two names of a fleet
   can come to the same database name (`sales-eu` and `sales_eu`): the second one gets 8 characters
   of its id's hash at the end, so test never drops another migration's database.
 - **The test branch.** Tests run on a copy-on-write branch of the cluster with its own endpoint.
@@ -264,24 +264,24 @@ without touching the stages.
   share for test branches) and the account's own budget, which also counts the clusters. A new
   fleet's cluster is admitted only when it fits with one test endpoint to spare, so the clusters
   can never take every core and leave nothing to test on. Admission counts by fleet, not by
-  cluster name (fleets `sales_eu` and `sales-eu` both have a cluster called `voyager-sales-eu`, each in
+  cluster name (fleets `sales_eu` and `sales-eu` both have a cluster called `db-migrate-sales-eu`, each in
   its own datapack), and with the fleet's own policy. A fleet that doesn't fit waits at test, and
   the board says why and which clusters hold the cores. A cluster keeps the size it was made
   with.
 - **Cleanup.** A cluster stays until a person deletes it, or its project. Deleting it is the
-  fleet's action (Settings with the fleet chosen, or `meko voyager delete-cluster --yes FLEET`; no MCP
+  fleet's action (Settings with the fleet chosen, or `meko db-migrate delete-cluster --yes FLEET`; no MCP
   tool): it takes every database of the fleet, is refused while one of them runs a stage, and none starts
   one until the delete is over. A
   migration that hadn't finished goes back to translated, and test makes the fleet a new cluster.
-  `meko voyager reset` deletes them all.
+  `meko db-migrate reset` deletes them all.
 - **Clusters made per migration.** Before this layout each migration had a cluster of its own
-  (`voyager-<fleet>-<name>`). Such a migration keeps it, and the fleet's delete removes it too.
+  (`db-migrate-<fleet>-<name>`). Such a migration keeps it, and the fleet's delete removes it too.
 
 ## How it talks to Meko
 
 Over Meko's MCP endpoint, like any agent: JSON-RPC `tools/call` on loopback HTTP with Meko's client
-token. Being an extension adds only two things: the lifecycle (Meko runs `meko voyager start`, `stop`
+token. Being an extension adds only two things: the lifecycle (Meko runs `meko db-migrate start`, `stop`
 and `status`) and the UI proxy. There is no private API.
 
 Meko's endpoint does not route an extension's tools, so a Claude session that works with the
-factory has two MCP servers configured side by side: `meko voyager mcp` and Meko's own.
+factory has two MCP servers configured side by side: `meko db-migrate mcp` and Meko's own.

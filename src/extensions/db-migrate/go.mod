@@ -1,4 +1,4 @@
-module github.com/yugabyte/meko/src/extensions/voyager
+module github.com/yugabyte/meko/src/extensions/db-migrate
 
 go 1.26.2
 

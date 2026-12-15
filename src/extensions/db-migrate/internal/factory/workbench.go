@@ -7,9 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/signature"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/signature"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // ObjectInfo is one parsed source object with its translation state (object_get).

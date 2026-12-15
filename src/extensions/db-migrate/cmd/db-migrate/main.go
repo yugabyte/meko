@@ -1,10 +1,10 @@
-// me_voyager is Voyager, a Meko extension: it migrates fleets of SQL Server databases
+// me_db_migrate is DB Migrate, a Meko extension: it migrates fleets of SQL Server databases
 // to Postgres in Meko Cloud, assess → plan → translate → test → apply → migrate → verify, within a slot budget and
 // simplest first, and learns through Meko datapacks so each migration makes the next cheaper.
 //
 // Meko runs it through its extension contract (start, stop, status, install, uninstall,
-// version --json, _handoff --json) and serves its UI at /ext/voyager/. People run it
-// as `meko voyager <command>`. `meko voyager mcp` is the factory MCP for agents; the other commands
+// version --json, _handoff --json) and serves its UI at /ext/db-migrate/. People run it
+// as `meko db-migrate <command>`. `meko db-migrate mcp` is the factory MCP for agents; the other commands
 // are a person's (the CLI is a client of the server).
 package main
 
@@ -26,18 +26,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/answer"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/factory"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/orchestrator"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/samples"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/server"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tasks"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/answer"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/factory"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/orchestrator"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/samples"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/server"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tasks"
 )
 
 // Version is stamped at build time.
@@ -46,7 +46,7 @@ var Version = "0.1.0-dev"
 //go:embed all:web
 var webFS embed.FS
 
-const title = "Voyager"
+const title = "DB Migrate"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -60,9 +60,9 @@ func main() {
 	switch cmd {
 	case "version", "selftest", "help", "-h", "--help":
 	default:
-		if os.Getenv("MEKO_HOME") == "" && os.Getenv("VOYAGER_HOME") == "" {
-			fmt.Fprintln(os.Stderr, "voyager: MEKO_HOME isn't set, so it's unclear which Meko this factory belongs to.\n"+
-				"  Run it as meko voyager <command>, which sets it, or set MEKO_HOME to that Meko's data folder.")
+		if os.Getenv("MEKO_HOME") == "" && os.Getenv("DB_MIGRATE_HOME") == "" {
+			fmt.Fprintln(os.Stderr, "db-migrate: MEKO_HOME isn't set, so it's unclear which Meko this factory belongs to.\n"+
+				"  Run it as meko db-migrate <command>, which sets it, or set MEKO_HOME to that Meko's data folder.")
 			os.Exit(2)
 		}
 	}
@@ -87,9 +87,9 @@ func main() {
 		err = uninstall(cfg, args)
 	case "version":
 		if len(args) > 0 && args[0] == "--json" {
-			err = json.NewEncoder(os.Stdout).Encode(map[string]string{"version": Version, "name": "voyager", "command": "voyager"})
+			err = json.NewEncoder(os.Stdout).Encode(map[string]string{"version": Version, "name": "db-migrate", "command": "db-migrate"})
 		} else {
-			fmt.Println("voyager", Version)
+			fmt.Println("db-migrate", Version)
 		}
 	case "_handoff":
 		err = json.NewEncoder(os.Stdout).Encode(map[string]any{"socket": cfg.Socket(), "legacy": nil})
@@ -98,7 +98,7 @@ func main() {
 	case "ui":
 		urls := uiURLs(cfg)
 		if len(urls) == 0 {
-			err = errors.New("Meko's web UI isn't running, and the factory has no port of its own (VOYAGER_ADDR): start Meko (meko start)")
+			err = errors.New("Meko's web UI isn't running, and the factory has no port of its own (DB_MIGRATE_ADDR): start Meko (meko start)")
 			break
 		}
 		fmt.Printf("%s: %s\n", title, strings.Join(urls, "  ·  "))
@@ -110,14 +110,14 @@ func main() {
 		err = runClient(cfg, cmd, args)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "voyager:", err)
+		fmt.Fprintln(os.Stderr, "db-migrate:", err)
 		os.Exit(1)
 	}
 }
 
-const usage = `meko voyager: Voyager (a Meko extension)
+const usage = `meko db-migrate: DB Migrate (a Meko extension)
 
-Run every command as meko voyager <command>.
+Run every command as meko db-migrate <command>.
 
 Extension contract (Meko runs these):
   start | stop | restart | status [--json] | serve
@@ -125,7 +125,7 @@ Extension contract (Meko runs these):
   version [--json] | _handoff --json | selftest | ui
 
 Agents:
-  mcp                                   the factory MCP over stdio (claude mcp add voyager -- meko voyager mcp)
+  mcp                                   the factory MCP over stdio (claude mcp add db-migrate -- meko db-migrate mcp)
 
 A person's commands (clients of the running server). --project names the project a command is
 about; with one project it can be left out:
@@ -173,7 +173,7 @@ func newLogger(cfg config.Config) (*slog.Logger, *os.File, error) {
 func serve(cfg config.Config) error {
 	// A second server would run a second orchestrator on the same database.
 	if socketAnswers(cfg) {
-		return fmt.Errorf("another Voyager is serving %s", cfg.Socket())
+		return fmt.Errorf("another DB Migrate is serving %s", cfg.Socket())
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
@@ -196,7 +196,7 @@ func serve(cfg config.Config) error {
 	env := mf.NewEnv(cfg, st, mc, lc)
 	env.Rules = st.Rules()
 	env.Tasks = ts
-	env.Command = "meko voyager"
+	env.Command = "meko db-migrate"
 	env.Warn = func(format string, a ...any) { log.Warn(fmt.Sprintf(format, a...)) }
 	lc.OnUsage = stages.RecordUsage(env)
 	env.Monitor.Suggest = stages.Suggest(env)
@@ -250,9 +250,9 @@ func pid(cfg config.Config) int {
 	return p
 }
 
-var serveArgs = regexp.MustCompile(`voyager serve(\s|$)`)
+var serveArgs = regexp.MustCompile(`db-migrate serve(\s|$)`)
 
-// isServer is whether process p is a Voyager server: one that crashed or was killed leaves its pid
+// isServer is whether process p is a DB Migrate server: one that crashed or was killed leaves its pid
 // file, and the pid can belong to another process by now.
 func isServer(p int) bool {
 	out, err := exec.Command("ps", "-p", strconv.Itoa(p), "-o", "args=").Output()

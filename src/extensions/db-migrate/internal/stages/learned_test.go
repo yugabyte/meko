@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/rules"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/rules"
 )
 
 func taught(sig, source string, ev map[string]any) rules.Taught {

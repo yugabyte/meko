@@ -16,7 +16,7 @@ body:
         - Meko
         - Kode
         - Present
-        - Voyager
+        - DB Migrate
         - The repo (CI, scripts, docs)
   - type: textarea
     id: context

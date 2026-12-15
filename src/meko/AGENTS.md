@@ -125,7 +125,7 @@ Markdown only people read, such as this file and `REVIEW.md`, doesn't run it; `d
 - Tests use temporary data folders (short `/tmp` paths: unix sockets have a length limit) and free
   ports, never `~/.meko` or port 7777 (the CLI's tests set `MEKO_PORT` to a free port). They never touch the user's own service, Keychain or
   extensions: the CLI's tests set `HOME`, `MEKO_SECRETS=file`, a fake service manager and a PATH
-  without the machine's `me_kode` (or `me_koder`, `agentk` and `agent-k-local`, its old names), `me_present` and `me_voyager`, and never read or change the
+  without the machine's `me_kode` (or `me_koder`, `agentk` and `agent-k-local`, its old names), `me_present` and `me_db_migrate`, and never read or change the
   machine's agents: `agents.SystemFolders` and `agents.Applications` are empty, `agents.LoginShell` is `""` (or the user's
   interactive login shell runs and finds their agents), `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `KIRO_HOME`
   and `XDG_CONFIG_HOME` are unset, and the agent commands are fakes on the test's PATH. Tests that need no model start the context engine with the

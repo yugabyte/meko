@@ -11,8 +11,8 @@ import (
 )
 
 func TestDSN(t *testing.T) {
-	got := DSN("ep-1.db.example.com:20011", "admin", "p@ss/w#rd", "voyager_demo_orders")
-	if got != "postgres://admin:p%40ss%2Fw%23rd@ep-1.db.example.com:20011/voyager_demo_orders?sslmode=require&sslrootcert=&sslcert=&sslkey=" {
+	got := DSN("ep-1.db.example.com:20011", "admin", "p@ss/w#rd", "db_migrate_demo_orders")
+	if got != "postgres://admin:p%40ss%2Fw%23rd@ep-1.db.example.com:20011/db_migrate_demo_orders?sslmode=require&sslrootcert=&sslcert=&sslkey=" {
 		t.Fatal(got)
 	}
 	// Whatever is in this computer's ~/.postgresql: TLS on, the private CA's certificate not checked,

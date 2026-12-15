@@ -19,10 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/sandbox"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/source"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/sandbox"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/source"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 // Target is where a migration lands. The user doesn't give one: the factory's provider
@@ -62,9 +62,9 @@ func (t Target) Describe() string {
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// ClusterName is the target cluster a fleet's migrations land in: voyager-<fleet>.
+// ClusterName is the target cluster a fleet's migrations land in: db-migrate-<fleet>.
 func ClusterName(fleet string) string {
-	n := strings.Trim(unsafeName.ReplaceAllString(strings.ToLower("voyager-"+fleet), "-"), "-")
+	n := strings.Trim(unsafeName.ReplaceAllString(strings.ToLower("db-migrate-"+fleet), "-"), "-")
 	if len(n) > 60 {
 		n = n[:60]
 	}

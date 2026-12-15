@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/factory"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/orchestrator"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tasks"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/testdb"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/factory"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/orchestrator"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tasks"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/testdb"
 )
 
 // answer gives every open agent task a well-formed answer, as an agent would.
@@ -45,7 +45,7 @@ func answer(ctx context.Context, t *testing.T, ts *tasks.Store) {
 // the database waits again instead of failing.
 func TestFleetTranslatesUnlinkedThenWaitsForTheLink(t *testing.T) {
 	ctx := mf.WithActor(context.Background(), "person:alice")
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.4/32")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.4/32")
 	cfg, st, rdb := testdb.Open(t)
 	fake, err := meko.NewFake(filepath.Join(cfg.Home, "meko-fake.json"))
 	if err != nil {
@@ -204,7 +204,7 @@ func TestFleetTranslatesUnlinkedThenWaitsForTheLink(t *testing.T) {
 	}
 	for _, db := range dbs {
 		m, err := stages.LoadMigration(ctx, e, "demo/"+db)
-		if err != nil || m.Target.Cluster != "voyager-demo" || !m.Target.Provisioned() {
+		if err != nil || m.Target.Cluster != "db-migrate-demo" || !m.Target.Provisioned() {
 			t.Fatalf("%s's target: %+v %v (rows %v)", db, m.Target, err, got)
 		}
 	}
@@ -262,7 +262,7 @@ func fakeClusters(f *meko.Fake) []string {
 // (0.25 + 0.25), its 0.5 cluster would take every core and leave nothing to test on.
 func TestAdmissionUsesTheFleetsOwnSizes(t *testing.T) {
 	ctx := mf.WithActor(context.Background(), "person:alice")
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.4/32")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.4/32")
 	cfg, st, rdb := testdb.Open(t)
 	fake, err := meko.NewFake(filepath.Join(cfg.Home, "meko-fake.json"))
 	if err != nil {

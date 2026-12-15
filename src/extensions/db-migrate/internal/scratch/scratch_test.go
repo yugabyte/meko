@@ -10,22 +10,22 @@ import (
 )
 
 func TestWithDB(t *testing.T) {
-	got, err := WithDB("postgres://u:p%23ss@h:5432/postgres?sslmode=disable", "voyager_demo_x")
-	if err != nil || got != "postgres://u:p%23ss@h:5432/voyager_demo_x?sslmode=disable" {
+	got, err := WithDB("postgres://u:p%23ss@h:5432/postgres?sslmode=disable", "db_migrate_demo_x")
+	if err != nil || got != "postgres://u:p%23ss@h:5432/db_migrate_demo_x?sslmode=disable" {
 		t.Fatalf("encoded password: %q %v", got, err)
 	}
 	// An unescaped '#' starts a URL fragment: refuse instead of staying on the original database.
-	if got, err := WithDB("postgres://u:p#ss@h:5432/postgres?sslmode=disable", "voyager_demo_x"); err == nil {
+	if got, err := WithDB("postgres://u:p#ss@h:5432/postgres?sslmode=disable", "db_migrate_demo_x"); err == nil {
 		t.Fatalf("an unescaped # must be an error, got %q", got)
 	}
 }
 
 // Each test runs on the candidate alone: a passing test's rows don't reach the next one, and a
-// test that runs no SQL fails. Needs a Postgres (VOYAGER_TEST_PG, a connection URL).
+// test that runs no SQL fails. Needs a Postgres (DB_MIGRATE_TEST_PG, a connection URL).
 func TestTryEachIsolatesTests(t *testing.T) {
-	url := os.Getenv("VOYAGER_TEST_PG")
+	url := os.Getenv("DB_MIGRATE_TEST_PG")
 	if url == "" {
-		t.Skip("set VOYAGER_TEST_PG")
+		t.Skip("set DB_MIGRATE_TEST_PG")
 	}
 	ctx := context.Background()
 	c, err := pgx.Connect(ctx, url)
@@ -33,10 +33,10 @@ func TestTryEachIsolatesTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close(ctx)
-	r := (&DB{Conn: c}).TryEach(ctx, "create table voyager_tt(i int primary key)", []Test{
-		{Name: "one", SQL: "insert into voyager_tt values (1)"},
-		{Name: "two", SQL: "insert into voyager_tt values (1)"},
-		{Name: "count", SQL: "do $$ begin if (select count(*) from voyager_tt) <> 0 then raise exception 'rows leaked'; end if; end $$"},
+	r := (&DB{Conn: c}).TryEach(ctx, "create table db_migrate_tt(i int primary key)", []Test{
+		{Name: "one", SQL: "insert into db_migrate_tt values (1)"},
+		{Name: "two", SQL: "insert into db_migrate_tt values (1)"},
+		{Name: "count", SQL: "do $$ begin if (select count(*) from db_migrate_tt) <> 0 then raise exception 'rows leaked'; end if; end $$"},
 		{Name: "empty", SQL: "   "},
 		{Name: "comment", SQL: "-- nothing"},
 	})

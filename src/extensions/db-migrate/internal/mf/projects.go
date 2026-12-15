@@ -11,16 +11,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
 )
 
 // A project is one migration effort. It owns three kinds of datapack, filed in the folders of a
 // Meko project of the same name:
 //
-//	policy        <prefix>voyager/<project>/policy          the run context and its versions
-//	fleets        <prefix>voyager/<project>/fleet/<fleet>   one per fleet: its rules and trails
-//	targets       <prefix>voyager/<project>/targets/<fleet> one per fleet: its target clusters
-//	context-gaps  <prefix>voyager/<project>/context-gaps    context requests and the operations log
+//	policy        <prefix>db-migrate/<project>/policy          the run context and its versions
+//	fleets        <prefix>db-migrate/<project>/fleet/<fleet>   one per fleet: its rules and trails
+//	targets       <prefix>db-migrate/<project>/targets/<fleet> one per fleet: its target clusters
+//	context-gaps  <prefix>db-migrate/<project>/context-gaps    context requests and the operations log
 //
 // A fleet's target clusters get a datapack of their own because Meko Cloud makes a cluster only in
 // a datapack it holds. A project and its fleets can be made before Meko is linked to Meko Cloud,
@@ -29,7 +29,7 @@ import (
 // Meko Cloud. Every fleet has one, linked first or not.
 //
 // The global translation rules are not a project's: they live in one datapack per source dialect
-// (<prefix>voyager/translations/sqlserver), filed in the Meko project "Voyager translations", because a
+// (<prefix>db-migrate/translations/sqlserver), filed in the Meko project "DB Migrate translations", because a
 // datapack sits in one Meko project at most and every project reads them.
 type Project struct {
 	Name          string            `json:"name"`
@@ -49,13 +49,13 @@ const (
 )
 
 // SharedProject is the Meko project that holds the global translation rules.
-const SharedProject = "Voyager translations"
+const SharedProject = "DB Migrate translations"
 
-// MekoProjectName is the Meko project a Voyager project's datapacks are filed in: "Voyager <name>",
+// MekoProjectName is the Meko project a DB Migrate project's datapacks are filed in: "DB Migrate <name>",
 // as the shared one is, so a Meko project the user named <name> is never taken for it (or deleted
-// with it). No Voyager project may be called translations (CheckName).
+// with it). No DB Migrate project may be called translations (CheckName).
 func (e *Env) MekoProjectName(project string) string {
-	return e.Cfg.PackPrefix + "Voyager " + project
+	return e.Cfg.PackPrefix + "DB Migrate " + project
 }
 
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{1,29}$`)
@@ -72,12 +72,12 @@ func CheckName(kind, name string) error {
 	return nil
 }
 
-// sharedPrefix is the folder of voyager/ that holds the global datapacks
-// (voyager/translations/sqlserver), so no project may have that name: deleting it would delete them.
+// sharedPrefix is the folder of db-migrate/ that holds the global datapacks
+// (db-migrate/translations/sqlserver), so no project may have that name: deleting it would delete them.
 const sharedPrefix = "translations"
 
 // ErrNoProject is returned when something needs a project and none was named.
-var ErrNoProject = errors.New("no project: create one with `meko voyager project create NAME`, or name it with --project")
+var ErrNoProject = errors.New("no project: create one with `meko db-migrate project create NAME`, or name it with --project")
 
 type projectKey struct{}
 
@@ -97,18 +97,18 @@ func ProjectFrom(ctx context.Context) string {
 
 // PolicyPack, GapsPack and FleetPackIn name a project's datapacks.
 func (e *Env) PolicyPack(project string) string {
-	return e.Cfg.PackPrefix + "voyager/" + project + "/policy"
+	return e.Cfg.PackPrefix + "db-migrate/" + project + "/policy"
 }
 func (e *Env) GapsPack(project string) string {
-	return e.Cfg.PackPrefix + "voyager/" + project + "/context-gaps"
+	return e.Cfg.PackPrefix + "db-migrate/" + project + "/context-gaps"
 }
 func (e *Env) FleetPackIn(project, fleet string) string {
-	return e.Cfg.PackPrefix + "voyager/" + project + "/fleet/" + fleet
+	return e.Cfg.PackPrefix + "db-migrate/" + project + "/fleet/" + fleet
 }
 
 // TargetsPackIn names the datapack that holds a fleet's target clusters.
 func (e *Env) TargetsPackIn(project, fleet string) string {
-	return e.Cfg.PackPrefix + "voyager/" + project + "/targets/" + fleet
+	return e.Cfg.PackPrefix + "db-migrate/" + project + "/targets/" + fleet
 }
 
 // FleetPack names a fleet's datapack. A fleet nobody has submitted to has none: the name it
@@ -344,7 +344,7 @@ func (e *Env) file(ctx context.Context, conv, packID, folderID string) {
 }
 
 func (e *Env) bootConv(ctx context.Context) (string, error) {
-	return e.Meko.ConversationCreate(ctx, "", "Voyager bootstrap", "voyager-bootstrap", nil)
+	return e.Meko.ConversationCreate(ctx, "", "DB Migrate bootstrap", "db-migrate-bootstrap", nil)
 }
 
 // ensurePack resolves the datapack name (creating it when create is set), files a new one in
@@ -358,7 +358,7 @@ func (e *Env) ensurePack(ctx context.Context, boot string, byName map[string]str
 		}
 		var err error
 		if id, err = e.Meko.DatapackCreate(ctx, boot, name); err != nil {
-			return false, fmt.Errorf("create datapack %s (if the name is taken by another account, set VOYAGER_PACK_PREFIX): %w", name, err)
+			return false, fmt.Errorf("create datapack %s (if the name is taken by another account, set DB_MIGRATE_PACK_PREFIX): %w", name, err)
 		}
 		byName[name] = id
 		made = true
@@ -373,7 +373,7 @@ func (e *Env) ensurePack(ctx context.Context, boot string, byName map[string]str
 		// refuses its first conversation until then ("No Langfuse project found for datapack").
 		var err error
 		for try := 0; ; try++ {
-			conv, err = e.Meko.ConversationCreate(ctx, id, "Voyager memory writes · "+name, "voyager-ops-"+id,
+			conv, err = e.Meko.ConversationCreate(ctx, id, "DB Migrate memory writes · "+name, "db-migrate-ops-"+id,
 				map[string]any{"purpose": "memory_writes", "datapack": name})
 			if err == nil || !made || try >= 9 || !strings.Contains(err.Error(), "No Langfuse project") {
 				break
@@ -441,7 +441,7 @@ func (e *Env) EnsureShared(ctx context.Context, create bool) ([]string, error) {
 	folder := ""
 	if byName[name] == "" && create {
 		_, ids, _, err := e.mekoProject(ctx, boot, e.Cfg.PackPrefix+SharedProject,
-			"Translation rules every Voyager project reads: one datapack per source database type.", []string{"sqlserver"})
+			"Translation rules every DB Migrate project reads: one datapack per source database type.", []string{"sqlserver"})
 		if err != nil {
 			return nil, err
 		}
@@ -530,7 +530,7 @@ func (e *Env) CreateProject(ctx context.Context, name, dialect string) (*Project
 	}
 	p := &Project{Name: name, Dialect: dialect, Folders: map[string]string{}, CreatedBy: Name(Actor(ctx)), CreatedAt: time.Now().UTC()}
 	id, ids, ok, err := e.mekoProject(ctx, boot, e.MekoProjectName(name),
-		"Voyager project "+name+": its migration policy, its fleets' rules and trails, and its context requests.",
+		"DB Migrate project "+name+": its migration policy, its fleets' rules and trails, and its context requests.",
 		[]string{FolderPolicy, FolderFleets, FolderGaps})
 	if err != nil {
 		return nil, nil, err
@@ -620,7 +620,7 @@ func (e *Env) EnsureFleet(ctx context.Context, project, fleet string) (Pack, boo
 // Cloud. "" leaves the datapack unfiled, which works the same.
 func (e *Env) projectFolder(ctx context.Context, boot string, p *Project, folder string) string {
 	_, ids, ok, err := e.mekoProject(ctx, boot, e.MekoProjectName(p.Name),
-		"Voyager project "+p.Name+": its migration policy, its fleets' rules and trails, and its context requests.", []string{folder})
+		"DB Migrate project "+p.Name+": its migration policy, its fleets' rules and trails, and its context requests.", []string{folder})
 	if err != nil || !ok {
 		if err != nil && e.Warn != nil {
 			e.Warn("the Meko folder %s of project %s: %v", folder, p.Name, err)
@@ -714,10 +714,10 @@ func (e *Env) deleteMekoProject(ctx context.Context, id string) {
 	}
 }
 
-// deleteMekoProjectNamed deletes the Meko project of Voyager project project (MekoProjectName) on
+// deleteMekoProjectNamed deletes the Meko project of DB Migrate project project (MekoProjectName) on
 // the side Meko's project tools act on now, if there is one: a project made before Meko was linked
 // gets a second Meko project, in Meko Cloud, for the datapacks made after the link. skip is an id
-// already deleted. Only a project with Voyager's name is deleted, never one the user named.
+// already deleted. Only a project with DB Migrate's name is deleted, never one the user named.
 func (e *Env) deleteMekoProjectNamed(ctx context.Context, project, skip string) {
 	name := e.MekoProjectName(project)
 	boot, err := e.bootConv(ctx)
@@ -749,7 +749,7 @@ func (e *Env) DeleteProjectPacks(ctx context.Context, project string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	prefix := e.Cfg.PackPrefix + "voyager/" + project + "/"
+	prefix := e.Cfg.PackPrefix + "db-migrate/" + project + "/"
 	deleted, err := e.deletePacks(ctx, func(n string) bool { return strings.HasPrefix(n, prefix) })
 	if err != nil {
 		return deleted, err
@@ -773,11 +773,11 @@ func (e *Env) DeleteProjectPacks(ctx context.Context, project string) ([]string,
 }
 
 // DeletePacks deletes every datapack the factory manages (every project's and the global
-// translations, all named voyager/…), the Meko projects they were filed in, and
+// translations, all named db-migrate/…), the Meko projects they were filed in, and
 // forgets them here. Other datapacks are not touched. It returns the names deleted.
 func (e *Env) DeletePacks(ctx context.Context) ([]string, error) {
 	ps, _ := e.ListProjects(ctx)
-	prefix := e.Cfg.PackPrefix + "voyager/"
+	prefix := e.Cfg.PackPrefix + "db-migrate/"
 	deleted, err := e.deletePacks(ctx, func(n string) bool { return strings.HasPrefix(n, prefix) })
 	if err != nil {
 		return deleted, err

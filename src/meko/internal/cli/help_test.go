@@ -176,7 +176,7 @@ func TestExtensionCommands(t *testing.T) {
 	want(t, "one word with a space", code, exitUsage, errs, `unknown command "extension list"`)
 	code, _, errs = run("extension", "delete", "--data-dir", t.TempDir())
 	want(t, "extension delete with no name", code, exitUsage, errs,
-		"name the extension (kode, present, voyager)")
+		"name the extension (kode, present, db-migrate)")
 	code, _, errs = run("extension", "delete", "frob", "--data-dir", t.TempDir())
 	want(t, "extension delete frob", code, exitUsage, errs, `no extension called "frob"`)
 }

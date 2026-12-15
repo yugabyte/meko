@@ -3,7 +3,7 @@ package mf
 import (
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
 )
 
 func TestCheckPolicy(t *testing.T) {

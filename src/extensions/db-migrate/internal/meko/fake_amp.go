@@ -67,7 +67,7 @@ func (f *Fake) AddEndpoint(name string) {
 	f.newCluster("other", name, "x", nil, fakeEndpointCores)
 }
 
-// CloudLinked says whether the fake is linked. A server run on the fake (VOYAGER_FAKE_MEKO) can be
+// CloudLinked says whether the fake is linked. A server run on the fake (DB_MIGRATE_FAKE_MEKO) can be
 // linked and unlinked while it runs, as a person links a Meko: a file beside the fake's state,
 // <state>.link, holding "on" or "off", decides when it is there.
 func (f *Fake) CloudLinked(ctx context.Context) (bool, error) {
@@ -85,11 +85,11 @@ func (f *Fake) CloudLinked(ctx context.Context) (bool, error) {
 }
 
 // fakeEndpoint is the address of a branch's endpoint. Nothing listens at the fake's own; with
-// VOYAGER_FAKE_PG=host:port every endpoint is that one real Postgres, so a server run on the fake can
+// DB_MIGRATE_FAKE_PG=host:port every endpoint is that one real Postgres, so a server run on the fake can
 // take a database through every stage on this computer (its branches are then not copies: the
 // factory only makes scratch databases on them).
 func fakeEndpoint(branchID string) string {
-	if a := os.Getenv("VOYAGER_FAKE_PG"); a != "" {
+	if a := os.Getenv("DB_MIGRATE_FAKE_PG"); a != "" {
 		return a
 	}
 	return "ep-" + branchID[:8] + ".fake.invalid:5432"

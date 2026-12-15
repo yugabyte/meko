@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 // Kind is the provider's name in a migration's stored target.
@@ -46,7 +46,7 @@ func (c *Client) call(ctx context.Context, tool, space string, args map[string]a
 	c.mu.Unlock()
 	if conv == "" {
 		var err error
-		if conv, err = c.Meko.ConversationCreate(ctx, "", "Voyager target operations", "voyager-target", nil); err != nil {
+		if conv, err = c.Meko.ConversationCreate(ctx, "", "DB Migrate target operations", "db-migrate-target", nil); err != nil {
 			return err
 		}
 		c.mu.Lock()

@@ -1,9 +1,9 @@
-# Voyager: the overview
+# DB Migrate: the overview
 
-One Go binary, `me_voyager` (people run it as `meko voyager`), in three roles. Only the daemon holds state. The CLI and the MCP server
+One Go binary, `me_db_migrate` (people run it as `meko db-migrate`), in three roles. Only the daemon holds state. The CLI and the MCP server
 are thin clients of its API, and the daemon reaches Meko as an ordinary MCP client.
 
-![The factory's pieces: people reach the voyager daemon through the UI, the CLI or meko voyager mcp; the daemon keeps its state in SQLite, calls Meko's MCP endpoint for datapacks and targets, reads SQL Server and writes to Postgres clusters in Meko Cloud](overview.svg)
+![The factory's pieces: people reach the db-migrate daemon through the UI, the CLI or meko db-migrate mcp; the daemon keeps its state in SQLite, calls Meko's MCP endpoint for datapacks and targets, reads SQL Server and writes to Postgres clusters in Meko Cloud](overview.svg)
 
 Every client lands on the same HTTP API in the daemon, and the daemon alone touches SQLite, Meko,
 the sources and the target. Nobody configures the target: the daemon asks Meko for a cluster, Meko
@@ -16,15 +16,15 @@ data each part keeps.
 
 ## How people use it
 
-Three ways in: the web UI, the `voyager` CLI, and a Claude session that spawns `meko voyager mcp` over
-stdio. `meko voyager mcp` is not a separate program: it is the same CLI, with a subcommand that speaks
+Three ways in: the web UI, the `db-migrate` CLI, and a Claude session that spawns `meko db-migrate mcp` over
+stdio. `meko db-migrate mcp` is not a separate program: it is the same CLI, with a subcommand that speaks
 MCP over stdin and stdout instead of printing to a terminal. Neither holds any logic. Each turns a
 command or a tool call into a REST call on the daemon's HTTP API, over the unix socket, and prints
 or returns the JSON it gets back.
 
 ## UI and backend
 
-`meko voyager start` detaches `me_voyager serve`, which runs the API, the orchestrator and the answerer in
+`meko db-migrate start` detaches `me_db_migrate serve`, which runs the API, the orchestrator and the answerer in
 one process. The React UI is embedded in the binary, so there is no separate web server. It
 listens on a unix socket because that is how Meko hosts an extension's UI: Meko's web listener
 proxies `/ext/<name>/` to the socket the extension names.
@@ -40,7 +40,7 @@ read the table.
 ## How it talks to Meko
 
 Over Meko's MCP endpoint, like any agent: JSON-RPC `tools/call` on loopback HTTP with Meko's
-client token. Being an extension adds only two things: the lifecycle (Meko runs `meko voyager start`,
+client token. Being an extension adds only two things: the lifecycle (Meko runs `meko db-migrate start`,
 `stop` and `status`) and the UI proxy. There is no private API.
 
 ## Where migrations go
@@ -54,7 +54,7 @@ planned and translated, and wait at test, where the board says to link it.
 ## How it reaches a cluster
 
 With a normal Postgres connection over TLS. Each endpoint is public but admits only this
-computer's public address, which the daemon finds once per run (or takes from `VOYAGER_ALLOWED_CIDRS`).
+computer's public address, which the daemon finds once per run (or takes from `DB_MIGRATE_ALLOWED_CIDRS`).
 The password is derived from the `secret` file and the cluster's name, so none is stored; the UI
 shows the connection string to a person on request, and no agent tool does.
 

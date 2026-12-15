@@ -1,4 +1,4 @@
-// Package mf is the Voyager extension's runtime: datapack resolution, pointer
+// Package mf is the DB Migrate extension's runtime: datapack resolution, pointer
 // memories, the instrumented context_search monitor, context gaps, and the
 // run-context resolver. Every Meko read goes through Monitor.Search.
 package mf
@@ -14,14 +14,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/amp"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/sandbox"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/amp"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/sandbox"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 // Pack is a resolved datapack and the conversation the factory's memory writes
@@ -47,7 +47,7 @@ type Env struct {
 	// between looks; tests replace them.
 	Ready func(ctx context.Context, dsn string, within time.Duration) error
 	Poll  time.Duration
-	// Command is the voyager command line being run, recorded in ops logs.
+	// Command is the db-migrate command line being run, recorded in ops logs.
 	Command string
 	// Warn receives best-effort failures (ops-log writes); nil discards them.
 	Warn func(format string, a ...any)
@@ -111,7 +111,7 @@ func (e *Env) Pack(ctx context.Context, name string) (Pack, error) {
 }
 
 // OpsLogTitle names the operations-log conversation.
-const OpsLogTitle = "Voyager operations log"
+const OpsLogTitle = "DB Migrate operations log"
 
 // LogOp appends a turn to a project's operations log: who ran which command and what it wrote
 // to which datapack. The log lives in the project's context-gaps datapack because Meko turns
@@ -147,7 +147,7 @@ func (e *Env) logOp(ctx context.Context, pack, summary string, meta map[string]a
 	e.mu.Unlock()
 	if conv == "" {
 		// The session id makes Meko return the same conversation every time.
-		conv, err = e.Meko.ConversationCreate(ctx, gaps.ID, OpsLogTitle, "voyager-ops-log-"+gaps.ID, map[string]any{"purpose": "ops_log"})
+		conv, err = e.Meko.ConversationCreate(ctx, gaps.ID, OpsLogTitle, "db-migrate-ops-log-"+gaps.ID, map[string]any{"purpose": "ops_log"})
 		if err != nil {
 			return err
 		}
@@ -158,7 +158,7 @@ func (e *Env) logOp(ctx context.Context, pack, summary string, meta map[string]a
 	by := Name(Actor(ctx))
 	cmd := e.Command
 	if cmd == "" {
-		cmd = "voyager"
+		cmd = "db-migrate"
 	}
 	if meta == nil {
 		meta = map[string]any{}
@@ -321,9 +321,9 @@ func Name(actor string) string {
 	return n
 }
 
-// Approver names the person running the factory (VOYAGER_APPROVER, else the OS user).
+// Approver names the person running the factory (DB_MIGRATE_APPROVER, else the OS user).
 func Approver() string {
-	if v := os.Getenv("VOYAGER_APPROVER"); v != "" {
+	if v := os.Getenv("DB_MIGRATE_APPROVER"); v != "" {
 		return v
 	}
 	if u, err := user.Current(); err == nil {

@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
 )
 
 func ids(cs []Candidate) []string {

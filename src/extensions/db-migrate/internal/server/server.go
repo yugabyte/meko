@@ -1,6 +1,6 @@
 // Package server is the factory's API and UI: JSON over HTTP on a unix socket (Meko's web listener
-// serves it at /ext/voyager/) and on 127.0.0.1 (VOYAGER_ADDR), plus Server-Sent Events for live updates.
-// The UI, the voyager CLI and the factory MCP are all clients of this API. Each request names
+// serves it at /ext/db-migrate/) and on 127.0.0.1 (DB_MIGRATE_ADDR), plus Server-Sent Events for live updates.
+// The UI, the db-migrate CLI and the factory MCP are all clients of this API. Each request names
 // who acts in X-MF-Actor (person:<name> from the UI and CLI, agent:<name> from the MCP); person-only
 // decisions refuse an agent actor.
 package server
@@ -20,12 +20,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/answer"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/factory"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/review"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tasks"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/answer"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/factory"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/review"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tasks"
 )
 
 type Server struct {
@@ -483,7 +483,7 @@ func (s *Server) static() http.Handler {
 	if s.Web == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
-			fmt.Fprint(w, "<!doctype html><title>Voyager</title><p>The UI isn't built: run make web in src/extensions/voyager.</p>")
+			fmt.Fprint(w, "<!doctype html><title>DB Migrate</title><p>The UI isn't built: run make web in src/extensions/db-migrate.</p>")
 		})
 	}
 	files := http.FileServer(http.FS(s.Web))

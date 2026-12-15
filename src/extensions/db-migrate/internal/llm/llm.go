@@ -155,7 +155,7 @@ func RunCLI(ctx context.Context, r Request) (Response, error) {
 func runCLI(ctx context.Context, r Request, command string) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	dir, err := os.MkdirTemp("", "voyager-claude-")
+	dir, err := os.MkdirTemp("", "db-migrate-claude-")
 	if err != nil {
 		return Response{}, err
 	}

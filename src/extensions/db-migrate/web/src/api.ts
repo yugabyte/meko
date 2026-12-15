@@ -1,5 +1,5 @@
 // The factory API client. URLs are relative ("api/…"), so the page works at the factory's own
-// address and behind Meko at /ext/voyager/. Everything the UI does is a person's action.
+// address and behind Meko at /ext/db-migrate/. Everything the UI does is a person's action.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 // skipped: a stage that never runs for this database (migrate and verify of one read from schema files).

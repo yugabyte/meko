@@ -176,7 +176,7 @@ function Target({ t, o }: { t: TargetStatus; o?: Status['orchestrator'] }) {
 // Nothing waits on moving them: the target clusters have a datapack of their own in Meko Cloud.
 // The board recommends the move, once, and remembers a "Not now" in this browser.
 function SyncAdvice({ project, t }: { project: string; t: TargetStatus }) {
-  const key = `voyager-sync-advice:${project}`;
+  const key = `db-migrate-sync-advice:${project}`;
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(key) === 'off'; } catch { return false; } });
   const packs = t.local_packs ?? [];
   if (!t.linked || packs.length === 0 || hidden) return null;

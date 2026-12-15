@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/samples"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/stages"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/samples"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/stages"
 )
 
 // A batch is checked whole before any of it is queued: one bad folder queues nothing.

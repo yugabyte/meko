@@ -52,7 +52,7 @@ func Extract(ctx context.Context, db *sql.DB, dir string) error {
 		return fmt.Errorf("source: %w", err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "/* Extracted live by voyager from database [%s] over a read-only login */\nUSE %s\nGO\n", dbName, Quote(dbName))
+	fmt.Fprintf(&b, "/* Extracted live by db-migrate from database [%s] over a read-only login */\nUSE %s\nGO\n", dbName, Quote(dbName))
 	steps := []func(context.Context, *sql.DB, *strings.Builder, string) error{
 		assemblies, aliasTypes, tables, defaults, foreignKeys, checks, indexes, modules, synonyms,
 	}
@@ -512,7 +512,7 @@ func Stats(ctx context.Context, db *sql.DB) ([]byte, error) {
 	out := struct {
 		Source string `json:"source"`
 		Tables []ts   `json:"tables"`
-	}{Source: "voyager live extraction (sys.dm_db_partition_stats)", Tables: []ts{}}
+	}{Source: "db-migrate live extraction (sys.dm_db_partition_stats)", Tables: []ts{}}
 	for rows.Next() {
 		var t ts
 		if err := rows.Scan(&t.Table, &t.Rows, &t.DataKB, &t.IndexKB); err != nil {

@@ -10,10 +10,10 @@ import (
 )
 
 // TestContract runs against live Meko in a throwaway datapack. It is skipped
-// unless VOYAGER_CONTRACT=1, and deletes the datapack when done.
+// unless DB_MIGRATE_CONTRACT=1, and deletes the datapack when done.
 func TestContract(t *testing.T) {
-	if os.Getenv("VOYAGER_CONTRACT") != "1" {
-		t.Skip("set VOYAGER_CONTRACT=1 to run live Meko contract tests")
+	if os.Getenv("DB_MIGRATE_CONTRACT") != "1" {
+		t.Skip("set DB_MIGRATE_CONTRACT=1 to run live Meko contract tests")
 	}
 	c, err := New()
 	if err != nil {
@@ -22,11 +22,11 @@ func TestContract(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
-	boot, err := c.ConversationCreate(ctx, "", "voyager bootstrap", "voyager-bootstrap", nil)
+	boot, err := c.ConversationCreate(ctx, "", "db-migrate bootstrap", "db-migrate-bootstrap", nil)
 	if err != nil {
 		t.Fatalf("bootstrap conversation: %v", err)
 	}
-	name := fmt.Sprintf("voyager/test/contract-%d", time.Now().Unix())
+	name := fmt.Sprintf("db-migrate/test/contract-%d", time.Now().Unix())
 	pack, err := c.DatapackCreate(ctx, boot, name)
 	if err != nil {
 		t.Fatalf("datapack_create: %v", err)
@@ -141,12 +141,12 @@ func TestContract(t *testing.T) {
 
 // TestContractConversation checks the conversation calls behind the Meko
 // trail against live Meko: a turn written with conversation_add_message reads
-// back through conversation_get (used by `voyager log`), and whether
+// back through conversation_get (used by `db-migrate log`), and whether
 // conversation_create reuses a session id (EnsurePacks keeps its own record
 // of each pack's operations log either way).
 func TestContractConversation(t *testing.T) {
-	if os.Getenv("VOYAGER_CONTRACT") != "1" {
-		t.Skip("set VOYAGER_CONTRACT=1 to run live Meko contract tests")
+	if os.Getenv("DB_MIGRATE_CONTRACT") != "1" {
+		t.Skip("set DB_MIGRATE_CONTRACT=1 to run live Meko contract tests")
 	}
 	c, err := New()
 	if err != nil {
@@ -154,11 +154,11 @@ func TestContractConversation(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	boot, err := c.ConversationCreate(ctx, "", "voyager bootstrap", "voyager-bootstrap", nil)
+	boot, err := c.ConversationCreate(ctx, "", "db-migrate bootstrap", "db-migrate-bootstrap", nil)
 	if err != nil {
 		t.Fatalf("bootstrap conversation: %v", err)
 	}
-	name := fmt.Sprintf("voyager/test/conversation-%d", time.Now().Unix())
+	name := fmt.Sprintf("db-migrate/test/conversation-%d", time.Now().Unix())
 	pack, err := c.DatapackCreate(ctx, boot, name)
 	if err != nil {
 		t.Fatalf("datapack_create: %v", err)
@@ -169,7 +169,7 @@ func TestContractConversation(t *testing.T) {
 		}
 	}()
 
-	session := "voyager-contract-" + pack
+	session := "db-migrate-contract-" + pack
 	conv, err := c.ConversationCreate(ctx, pack, "Migrate Bookstore (SQL Server) → PostgreSQL · retail/bookstore", session,
 		map[string]any{"fleet": "retail", "source_database": "Bookstore"})
 	if err != nil {

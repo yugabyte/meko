@@ -16,9 +16,9 @@ place to go and **Show** is what to point at.
 |---|---|---|
 | Factory | `http://127.0.0.1:17790/` | left rail: your projects and **New project**. A project's page has tabs: Overview · Fleet board · Review inbox · Rules · Context gaps · Agent tasks · Settings. Click a database on the fleet board for the **database page**: its seven stages in a row, each one a button that shows what that stage did |
 | Meko | `http://127.0.0.1:17777/` (`meko ui` prints it) | left rail: Status · Extensions · Projects · **Datapacks** (click one for its tabs: Overview, Metrics, Conversations, Memories, Knowledge, Artifacts, Search, Gaps) |
-| Meko Cloud | `https://cloud.mekodata.ai/` (your account) | **Datapacks** → a fleet's targets datapack (`voyager/<project>/targets/<fleet>`) → **Clusters**: the migration targets, their branches and endpoints |
+| Meko Cloud | `https://cloud.mekodata.ai/` (your account) | **Datapacks** → a fleet's targets datapack (`db-migrate/<project>/targets/<fleet>`) → **Clusters**: the migration targets, their branches and endpoints |
 
-With remote access (`VOYAGER_ADDR`, `MEKO_ACCESS=remote` in `demo/README.md`) the first two are on this
+With remote access (`DB_MIGRATE_ADDR`, `MEKO_ACCESS=remote` in `demo/README.md`) the first two are on this
 machine's address instead, and Meko's is HTTPS with a self-signed certificate.
 
 ## The demo at a glance
@@ -28,7 +28,7 @@ join the fleet, one easy, one medium and one hard; what the medium one teaches, 
 rules, turns the hard one easy.
 
 1. **Set up** (*Before you start*, steps 1–2). `demo/setup/up.sh` starts SQL Server, Meko (not
-   linked to Meko Cloud) and the extension. `meko voyager reset` and `meko voyager project create acme`
+   linked to Meko Cloud) and the extension. `meko db-migrate reset` and `meko db-migrate project create acme`
    give a clean project whose policy lets headless `claude -p` answer agent tasks.
 2. **Look around** (steps 3–5). The three UIs (nothing in Meko Cloud yet), the 57 built-in global
    rules, and the two sources: the sample database in the factory and a live SQL Server. Nobody
@@ -67,7 +67,7 @@ rules, turns the hard one easy.
 `go.mod`), `jq`, `curl`, and a logged-in Claude Code CLI (`claude`), which answers the factory's
 agent tasks. It must reach the internet: the target clusters are in Meko Cloud, and each admits
 only this machine's public address (the factory finds it by asking `https://checkip.amazonaws.com`;
-set `VOYAGER_ALLOWED_CIDRS` on a machine behind a NAT pool or a proxy).
+set `DB_MIGRATE_ALLOWED_CIDRS` on a machine behind a NAT pool or a proxy).
 
 **What your Meko Cloud account needs.** 0.5 free Postgres cores, which is a free account's cap. A
 fleet's cluster holds 0.25, and its test branch 0.25 more while its databases are tested. The demo
@@ -91,20 +91,20 @@ linked: steps 7 to 11 then show a database that never waits, and you skip step 1
 
 ```bash
 source demo/env.sh
-make && meko voyager restart
+make && meko db-migrate restart
 ```
 
 **After you change Meko.** Rebuild in `../../meko` (`make build context_engine web_ui`) and run
 `meko stop && meko start`.
 
 This Meko is a source build, separate from an installed Meko on this host (`~/.meko`, port 7777),
-which nothing here touches. `demo/env.sh` gives it its own data folder, `~/.meko-voyager-demo`
+which nothing here touches. `demo/env.sh` gives it its own data folder, `~/.meko-db-migrate-demo`
 (`MEKO_HOME`), and its own ports: Meko 17777 (web UI, MCP and API), factory 17790. Run every
-`meko`, `meko-cli` and `meko voyager` command from a shell that sourced `demo/env.sh`, which
+`meko`, `meko-cli` and `meko db-migrate` command from a shell that sourced `demo/env.sh`, which
 sets `MEKO_HOME` to this Meko.
 
 ```bash
-cd src/extensions/voyager   # in your meko checkout
+cd src/extensions/db-migrate   # in your meko checkout
 demo/setup/up.sh               # idempotent: SQL Server, Meko and the extension
 source demo/env.sh
 ```
@@ -116,48 +116,48 @@ Open the three UIs in three browser tabs.
 ## 1. Meko, and the extension installed
 
 ```bash
-cd src/extensions/voyager
-source demo/env.sh             # meko, meko-cli and me_voyager on PATH
+cd src/extensions/db-migrate
+source demo/env.sh             # meko, meko-cli and me_db_migrate on PATH
 meko status                    # Meko Local: web UI, Cloud: not linked, the context engine, its extensions
-meko extension list            # Voyager: installed, running
-meko-cli datapacks             # the factory's datapacks: voyager/<project>/* for each project, and voyager/translations/sqlserver
+meko extension list            # DB Migrate: installed, running
+meko-cli datapacks             # the factory's datapacks: db-migrate/<project>/* for each project, and db-migrate/translations/sqlserver
 ```
 
 ## 2. The factory's CLI: reset everything
 
 ```bash
-meko voyager status
-meko voyager reset --yes         # deletes every project: the target clusters the factory made, its datapacks in
+meko db-migrate status
+meko db-migrate reset --yes         # deletes every project: the target clusters the factory made, its datapacks in
                                # Meko (memories, conversations, artifacts, knowledge) and its queue. The
                                # built-in SQL Server translation rules, which projects share, are made again
-meko voyager project create acme # the demo's project: a Meko project "acme" with its policy and context-gaps
+meko db-migrate project create acme # the demo's project: a Meko project "acme" with its policy and context-gaps
                                # datapacks. With one project, no command below needs --project.
                                # It needs no Meko Cloud: unlinked, the project is on this computer
                                # Its policy is the default one: the factory answers agent tasks itself,
                                # up to 10 at once, with claude-opus-5-5
 
-meko voyager label first-database   # KPIs are grouped by run label
-meko voyager board; meko voyager rules | head
+meko db-migrate label first-database   # KPIs are grouped by run label
+meko db-migrate board; meko db-migrate rules | head
 ```
 
 Headless means the factory runs your Claude Code CLI once per agent task: `claude -p` with no tools and
 no MCP, in an empty folder, with your Claude Code login (no API key). The model is the task's hint:
 `models.translate`, or `models.novel` for code whose pattern has no rule yet (both `claude-opus-5-5`
 by default), so every task here is answered by Opus. A new project starts with this policy; change it
-with `meko voyager policy set PATH VALUE` (each change is a new version of the project's run context in
+with `meko db-migrate policy set PATH VALUE` (each change is a new version of the project's run context in
 Meko and applies within seconds), e.g. `agent_tasks.headless.enabled false` to answer every task from
 your own agent sessions, or `agent_tasks.headless.max_concurrent` (default 10 `claude -p` at once).
 Related: `agent_tasks.headless.daily_cap`
 (default 200 answers a day; several full runs in a day can reach it, and tasks then stay open: raise it
-with `meko voyager policy set agent_tasks.headless.daily_cap 1000`), `agent_tasks.headless.claim_after_seconds`
+with `meko db-migrate policy set agent_tasks.headless.daily_cap 1000`), `agent_tasks.headless.claim_after_seconds`
 (default 0: claim at once).
 
 ## 3. The three UIs
 
-- **Meko**. *Where:* left rail → **Extensions**. *Show:* Voyager, running → **Open**: the
-  factory's own UI, served by Meko (`/ext/voyager/`). Then left rail → **Projects** → `acme`.
-  *Show:* its folders `policy`, `fleets` and `context-gaps`, with `voyager/acme/policy` and
-  `voyager/acme/context-gaps` filed in them and no fleet datapack yet. (`voyager/translations/sqlserver`, the
+- **Meko**. *Where:* left rail → **Extensions**. *Show:* DB Migrate, running → **Open**: the
+  factory's own UI, served by Meko (`/ext/db-migrate/`). Then left rail → **Projects** → `acme`.
+  *Show:* its folders `policy`, `fleets` and `context-gaps`, with `db-migrate/acme/policy` and
+  `db-migrate/acme/context-gaps` filed in them and no fleet datapack yet. (`db-migrate/translations/sqlserver`, the
   rules every project shares, is in a project of its own.) They are on this computer: this Meko
   isn't linked.
 - **Factory**. *Where:* the rail → **acme** → tab **Fleet board**. *Show:* empty, and the line at the
@@ -186,7 +186,7 @@ on **This project**: *No learned rules yet* (no private or fleet rules).
 - **A live SQL Server.** Setup started it with the sample databases and made a read-only login:
 
 ```bash
-echo "$VOYAGER_MSSQL_DSN"           # sqlserver://voyager_reader:…@127.0.0.1:14333: you paste it in step 16
+echo "$DB_MIGRATE_MSSQL_DSN"           # sqlserver://db_migrate_reader:…@127.0.0.1:14333: you paste it in step 16
 ```
 
 The factory keeps the connection in its local database and shows only the host anywhere else (UI,
@@ -204,7 +204,7 @@ yet, so the dialog opens with **The sample database** chosen and the fleet `samp
   schema, and finishes there.
 - **Target databases**: *Postgres in Meko Cloud. The factory makes one target database for each
   source database, so there is nothing to set up or choose here.*
-- **In Meko**: a new datapack, `voyager/acme/fleet/sample`, for the fleet's rules and each migration's
+- **In Meko**: a new datapack, `db-migrate/acme/fleet/sample`, for the fleet's rules and each migration's
   trail.
 
 Click **Submit the sample database**. The fleet board opens. Meko isn't linked to Meko Cloud yet,
@@ -282,10 +282,10 @@ with nobody touching the factory and no restart:
 - subscriptions' row goes blue: **testing** (`4 of 7 · test`)
 
 *Where:* the database page → **Target database**. *Show:* *Type* Postgres in Meko Cloud, *Cluster*
-`voyager-sample` (the fleet's, which every database of the fleet shares), its *Endpoint* and *Database*
-`voyager_sample_subscriptions`. *Where:* Meko Cloud → **Datapacks** → `voyager/acme/targets/sample` →
+`db-migrate-sample` (the fleet's, which every database of the fleet shares), its *Endpoint* and *Database*
+`db_migrate_sample_subscriptions`. *Where:* Meko Cloud → **Datapacks** → `db-migrate/acme/targets/sample` →
 **Clusters**. *Show:* the same cluster, which nobody created by hand, and while subscriptions is
-testing, a throwaway branch `voyager-sample-…` with its own endpoint, which appears and goes.
+testing, a throwaway branch `db-migrate-sample-…` with its own endpoint, which appears and goes.
 
 ## 12. Test: a rule learned by its tests
 
@@ -305,7 +305,7 @@ it is new code, and new code never applies on its own (policy).
 ## 14. You approve the translation
 
 *Where:* Factory → acme → tab **Review inbox** (**Open**) → `subs.fn_RenewalsDue`. *Show:* the
-**Confidence** band, the notice **Tests on a test branch of the target (`voyager-…`): n / n tests
+**Confidence** band, the notice **Tests on a test branch of the target (`db-migrate-…`): n / n tests
 passed**, **T-SQL (source)** beside **PostgreSQL — proposed**, the **Notes**, and **Tests**.
 Click **Accept**.
 *Where:* **Rules**. *Show:* a second **private** rule, written by **a person, in review**, from
@@ -318,7 +318,7 @@ What the sample learned is private: a private rule applies only to the database 
 Before more databases join the fleet, decide what the fleet keeps.
 
 ```bash
-meko voyager label fleet
+meko db-migrate label fleet
 ```
 
 *Where:* tab **Rules** → card **Private** → **Promote 2 to fleet sample**. *Show:* both rules
@@ -330,7 +330,7 @@ approved and promoted it.
 
 *Where:* Factory → acme → tab **Fleet board** → the table **Fleet sample** → **Open fleet** →
 **Add source databases**. Choose **A live SQL Server** → *Connection string*: paste
-`$VOYAGER_MSSQL_DSN` (step 5) → **Test and list databases** → tick `HRLite`, `OrdersCore` and
+`$DB_MIGRATE_MSSQL_DSN` (step 5) → **Test and list databases** → tick `HRLite`, `OrdersCore` and
 `Fulfillment` → **Submit 3 source databases**.
 
 *Show*, on the **Fleet board** once they are assessed:
@@ -359,18 +359,18 @@ approved and promoted it.
 one of these constructs; a rule that stays private to orderscore would not help it.
 
 ```bash
-meko voyager label release
+meko db-migrate label release
 ```
 
 ## 19. Release the hard one
 
-*Where:* **Fleet board** → fulfillment's row → **Release** (or `meko voyager release --fleet sample`).
+*Where:* **Fleet board** → fulfillment's row → **Release** (or `meko db-migrate release --fleet sample`).
 *Show:* it is assessed again before it goes on: **1 · Assess** now says **easy**, every construct
 covered by a fleet rule, two learned in sample/subscriptions and six in sample/orderscore, and
 **Previous assessments** shows the hard one. Its procedure, trigger and function are written *by
 an agent, following a rule*; no reviews; its data is copied and verified.
 
-*Where:* a terminal: `meko voyager kpis`. *Show:* row `release`, **Prompts 0**, against
+*Where:* a terminal: `meko db-migrate kpis`. *Show:* row `release`, **Prompts 0**, against
 `first-database`'s and `fleet`'s.
 
 ---
@@ -378,24 +378,24 @@ an agent, following a rule*; no reviews; its data is copied and verified.
 ## Notes
 
 - **Decisions are yours.** You accept reviews and promote rules in the factory UI (or with
-  `meko voyager review …` and `meko voyager promote …` in a terminal). The factory refuses them from an agent.
+  `meko db-migrate review …` and `meko db-migrate promote …` in a terminal). The factory refuses them from an agent.
 - **If nothing happens after you link**, look at `meko status` (the Cloud row) and the fleet board's
   top line. The factory asks Meko every few seconds; a database that still says *Test: waiting for
   Meko Cloud* a minute later is in the factory's log.
 - A database showing amber "n tasks" is waiting for an answer; headless claims tasks within seconds, up to 10
   at a time. If one stays open, `claude -p` failed: the task carries the error (**Agent tasks** → the
-  task), and the factory's log has it (`$MEKO_HOME/extensions/voyager/logs/`). Check `claude -p "hi"` works
+  task), and the factory's log has it (`$MEKO_HOME/extensions/db-migrate/logs/`). Check `claude -p "hi"` works
   in a shell; the task is claimed again on the next try.
-- Terminal views: `meko voyager board`, `meko voyager review`, `meko voyager tasks`,
-  `meko voyager log sample/fulfillment`; `meko voyager retry sample/<name>` re-runs a failed stage.
+- Terminal views: `meko db-migrate board`, `meko db-migrate review`, `meko db-migrate tasks`,
+  `meko db-migrate log sample/fulfillment`; `meko db-migrate retry sample/<name>` re-runs a failed stage.
 - A real model's answers vary from run to run; a weak answer ends in the inbox, never on a target.
 - **Cores.** The account's Postgres cores are shared by everything in it. Every fleet's cluster
   holds 0.25 for as long as it exists, and its test branch 0.25 while it lives (policy:
   `target.cluster_cores`, `sandbox.branch_cores`). `reset` deletes
-  the factory's clusters with its datapacks. `sandbox.core_cap` (`meko voyager policy set`) is a project's own
+  the factory's clusters with its datapacks. `sandbox.core_cap` (`meko db-migrate policy set`) is a project's own
   share for test branches. To free the cores after the demo, delete the fleet's cluster with its
-  databases: tab **Settings** with fleet sample chosen, or `meko voyager delete-cluster --yes sample`.
+  databases: tab **Settings** with fleet sample chosen, or `meko db-migrate delete-cluster --yes sample`.
 - **If this machine's public address changes**, the clusters made before stop answering: an
   endpoint's allow-list can't be edited. Delete the cluster and run the migration again.
-- The cluster passwords are derived from `$MEKO_HOME/extensions/voyager/secret`.
+- The cluster passwords are derived from `$MEKO_HOME/extensions/db-migrate/secret`.
   Meko Cloud can't show a password again, so keep that file while the clusters matter.

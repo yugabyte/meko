@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
 )
 
 type Plan struct {
@@ -120,7 +120,7 @@ func PlanStage(ctx context.Context, env *mf.Env, m *Migration) error {
 		prompt := fmt.Sprintf("Plan for %s (class %s): %s, translation effort %.1f h (%v), strategy %s (%s). Unknown constructs: %d. Write 2-3 sentences on the main risks and what to do first. No preamble.",
 			m.ID, a.Class, size, p.TranslationHours, countsText(p.EffortByCategory), p.Strategy, p.StrategyReason, a.Total-a.Known)
 		if resp, err := complete(ctx, env, m, "plan", llm.Request{Kind: llm.KindNarrative, Purpose: "plan narrative", Model: res.RC.Models.Classify,
-			System: "You are Voyager's planning agent for SQL Server to PostgreSQL migrations. Be concise and factual.", Prompt: prompt}); err == nil {
+			System: "You are DB Migrate's planning agent for SQL Server to PostgreSQL migrations. Be concise and factual.", Prompt: prompt}); err == nil {
 			p.Narrative = strings.TrimSpace(resp.Text)
 		}
 	}

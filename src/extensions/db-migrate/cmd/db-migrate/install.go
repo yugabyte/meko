@@ -11,18 +11,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
 )
 
 // extPath is where Meko's web UI serves the factory.
-const extPath = "/ext/voyager/"
+const extPath = "/ext/db-migrate/"
 
 // claudeInstaller is Anthropic's installer for Claude Code, which puts claude in ~/.local/bin.
 const claudeInstaller = "curl -fsSL https://claude.ai/install.sh | bash"
 
-// install is what `meko extension install voyager` runs once the program is in
+// install is what `meko extension install db-migrate` runs once the program is in
 // place. It accepts --meko-url and --meko-key but keeps neither: the server reads the live port
 // and token from MEKO_HOME each time, so a port change or a new token doesn't strand it. It checks the Claude Code CLI that answers agent tasks
 // (offering Anthropic's installer when it's missing), starts the server and says where to open it.
@@ -74,19 +74,19 @@ func install(cfg config.Config, args []string) error {
 			fmt.Println("  Opened it in your browser.")
 		}
 	case running:
-		fmt.Printf("  Done. %s is running. Meko's web UI is off or not running: open the factory with meko voyager ui once it is.\n\n", title)
+		fmt.Printf("  Done. %s is running. Meko's web UI is off or not running: open the factory with meko db-migrate ui once it is.\n\n", title)
 	default:
-		fmt.Printf("  Done. Start it with meko voyager start.\n\n")
+		fmt.Printf("  Done. Start it with meko db-migrate start.\n\n")
 	}
-	row(" ", "Open", "meko voyager ui")
-	row(" ", "Try", "meko voyager project create demo && meko voyager submit --fleet sample --sample subscriptions")
-	row(" ", "Agents", "claude mcp add voyager -- meko voyager mcp")
-	row(" ", "Status", "meko voyager status")
+	row(" ", "Open", "meko db-migrate ui")
+	row(" ", "Try", "meko db-migrate project create demo && meko db-migrate submit --fleet sample --sample subscriptions")
+	row(" ", "Agents", "claude mcp add db-migrate -- meko db-migrate mcp")
+	row(" ", "Status", "meko db-migrate status")
 	fmt.Println()
 	return nil
 }
 
-// forgetOldKey removes the Meko URL and key an older Voyager kept in config.json, rather than
+// forgetOldKey removes the Meko URL and key an older DB Migrate kept in config.json, rather than
 // leave a key behind that nothing reads.
 func forgetOldKey(cfg config.Config) {
 	p := cfg.Path("config.json")
@@ -224,7 +224,7 @@ func openBrowser(url string) bool {
 }
 
 // uiURLs are where a person opens the factory: Meko's web UI, and the factory's own port when
-// VOYAGER_ADDR turned it on.
+// DB_MIGRATE_ADDR turned it on.
 func uiURLs(cfg config.Config) []string {
 	var urls []string
 	if mk := localMeko(); mk != nil && mk.WebURL != "" {

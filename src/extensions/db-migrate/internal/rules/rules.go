@@ -1,7 +1,7 @@
 // Package rules stores, finds and promotes translation rules. A rule is a
 // pointer memory ([mf:rule sig=... scope=...]) plus an exact JSON payload in
 // an artifact. Scopes: private (one migration, fleet datapack), fleet
-// (fleet datapack), global (voyager/translations/sqlserver).
+// (fleet datapack), global (db-migrate/translations/sqlserver).
 package rules
 
 import (
@@ -14,9 +14,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
 )
 
 // Actions.
@@ -498,7 +498,7 @@ func Promote(ctx context.Context, env *mf.Env, memoryID, to string, idents []str
 		return "", err
 	}
 	if len(ls) == 0 {
-		return "", fmt.Errorf("no learned rule with memory id %s (see `meko voyager rules`)", memoryID)
+		return "", fmt.Errorf("no learned rule with memory id %s (see `meko db-migrate rules`)", memoryID)
 	}
 	l := ls[0]
 	if l.Superseded != "" {

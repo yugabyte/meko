@@ -18,12 +18,12 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/store"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/tsql"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/store"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/tsql"
 )
 
 // Migration statuses.
@@ -229,7 +229,7 @@ func finishStage(ctx context.Context, env *mf.Env, m *Migration, runID int64, t 
 		t.Meta["trace"] = "not stored in Meko"
 	}
 	if in+out > 0 {
-		_ = env.Meko.TrackTokens(ctx, fp.ID, m.Conv, "mixed", "Voyager "+t.Stage, in, out)
+		_ = env.Meko.TrackTokens(ctx, fp.ID, m.Conv, "mixed", "DB Migrate "+t.Stage, in, out)
 	}
 	summary, _ := json.Marshal(t.Meta)
 	_, err = env.Store.DB.Exec(ctx, `update stage_runs set finished_at=now(), status=$2, message_id=$3, artifact_hash=$4, summary=$5 where id=$1`,
@@ -321,7 +321,7 @@ func openReview(ctx context.Context, env *mf.Env, m *Migration, object, sig, kin
 	if v, ok := proposal["sql"]; ok {
 		fmt.Fprintf(&out, "\nProposed PostgreSQL:\n%v\n", v)
 	}
-	out.WriteString("\nDecide in the factory's review inbox, or with: meko voyager review accept|edit|reject " + fmt.Sprint(id))
+	out.WriteString("\nDecide in the factory's review inbox, or with: meko db-migrate review accept|edit|reject " + fmt.Sprint(id))
 	msgID := traceTurn(ctx, env, m, fp.ID, fmt.Sprintf("review prompt #%d", id), meko.Turn{
 		Input:  TurnHeader(m, fmt.Sprintf("Review prompt #%d", id), env.RunLabel) + "\nThe factory asks the migration lead to review " + object + ".",
 		Output: out.String(),

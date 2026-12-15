@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 func client(t *testing.T) (*Client, *meko.Fake, string) {
@@ -66,7 +66,7 @@ func TestCheck(t *testing.T) {
 func TestClusterLifecycle(t *testing.T) {
 	ctx := context.Background()
 	c, f, pack := client(t)
-	cl, err := c.CreateCluster(ctx, pack, "voyager-demo-orders", "s3cret-password", 0.25)
+	cl, err := c.CreateCluster(ctx, pack, "db-migrate-demo-orders", "s3cret-password", 0.25)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestClusterLifecycle(t *testing.T) {
 		t.Fatalf("allowed_cidrs %v", create["allowed_cidrs"])
 	}
 	// Again: the same cluster, not a second one.
-	again, err := c.CreateCluster(ctx, pack, "voyager-demo-orders", "s3cret-password", 0.25)
+	again, err := c.CreateCluster(ctx, pack, "db-migrate-demo-orders", "s3cret-password", 0.25)
 	if err != nil || again.ID != cl.ID {
 		t.Fatalf("second create: %+v %v", again, err)
 	}
@@ -97,7 +97,7 @@ func TestClusterLifecycle(t *testing.T) {
 		t.Fatalf("budget %+v", b)
 	}
 
-	br, err := c.CreateBranch(ctx, pack, cl.ID, "voyager-test-1", 0.25)
+	br, err := c.CreateBranch(ctx, pack, cl.ID, "db-migrate-test-1", 0.25)
 	if err != nil || br.Address == "" || br.User != "admin" || br.Cores != 0.25 {
 		t.Fatalf("branch %+v %v", br, err)
 	}
@@ -106,7 +106,7 @@ func TestClusterLifecycle(t *testing.T) {
 		t.Fatalf("budget with a test branch %+v", b)
 	}
 	list, _ := c.ListBranches(ctx, pack, cl.ID)
-	if len(list) != 1 || list[0].Name != "voyager-test-1" || list[0].CreatedAt.IsZero() {
+	if len(list) != 1 || list[0].Name != "db-migrate-test-1" || list[0].CreatedAt.IsZero() {
 		t.Fatalf("branches (the default one left out) %+v", list)
 	}
 	if err := c.DeleteBranch(ctx, pack, cl.ID, br.ID); err != nil {
@@ -115,7 +115,7 @@ func TestClusterLifecycle(t *testing.T) {
 	if err := c.DeleteCluster(ctx, pack, cl.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := c.FindCluster(ctx, pack, "voyager-demo-orders"); got != nil {
+	if got, _ := c.FindCluster(ctx, pack, "db-migrate-demo-orders"); got != nil {
 		t.Fatalf("still there: %+v", got)
 	}
 	if b, _ := c.Budget(ctx); b.Used != 0 {
@@ -131,13 +131,13 @@ func TestFullBudgetIsErrNoCores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.CreateBranch(ctx, pack, cl.ID, "voyager-b1", 0.5); err != nil {
+	if _, err := c.CreateBranch(ctx, pack, cl.ID, "db-migrate-b1", 0.5); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.CreateCluster(ctx, pack, "b", "password-b", 0.25); !errors.Is(err, target.ErrNoCores) {
 		t.Fatalf("cluster past the cap: %v", err)
 	}
-	if _, err := c.CreateBranch(ctx, pack, cl.ID, "voyager-b2", 0.25); !errors.Is(err, target.ErrNoCores) {
+	if _, err := c.CreateBranch(ctx, pack, cl.ID, "db-migrate-b2", 0.25); !errors.Is(err, target.ErrNoCores) {
 		t.Fatalf("branch past the cap: %v", err)
 	}
 	// The branch whose endpoint didn't fit isn't left behind.

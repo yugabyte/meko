@@ -71,7 +71,7 @@ func TestUnknownAPIRoute(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/databases/x", nil))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>Voyager</title>") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>DB Migrate</title>") {
 		t.Errorf("a UI route: %d %q", w.Code, w.Body.String())
 	}
 }

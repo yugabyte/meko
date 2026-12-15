@@ -1,5 +1,5 @@
 {
-  "name": "voyager-web",
+  "name": "db-migrate-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",

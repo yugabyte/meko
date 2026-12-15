@@ -229,12 +229,12 @@ export default function Submit({ p, fleet: preset }: ProjectProps & { fleet?: st
 
       <div className="flex flex-col gap-2.5">
         <div className="font-semibold">In Meko</div>
-        <MekoBox title={<>The Meko project <span className="font-semibold">Voyager {p.name}</span></>} rows={[{
+        <MekoBox title={<>The Meko project <span className="font-semibold">DB Migrate {p.name}</span></>} rows={[{
           folder: 'fleets',
           text: !name ? 'The fleet gets a datapack of its own: its rules and each migration\'s trail.'
             : elsewhere ? <>No datapack: the fleet <span className="font-mono text-[12.5px] text-ink">{name}</span> belongs to the project {elsewhere}.</>
-            : existing ? <>The fleet already has its datapack, <span className="font-mono text-[12.5px] text-ink">{existing.pack || `voyager/${p.name}/fleet/${name}`}</span>. <span className="text-ink">Nothing new is made.</span></>
-            : <>A new datapack, <span className="font-mono text-[12.5px] text-ink">voyager/{p.name}/fleet/{name}</span>: the fleet's rules and each migration's trail. <span className="text-ink">Made now.</span></>,
+            : existing ? <>The fleet already has its datapack, <span className="font-mono text-[12.5px] text-ink">{existing.pack || `db-migrate/${p.name}/fleet/${name}`}</span>. <span className="text-ink">Nothing new is made.</span></>
+            : <>A new datapack, <span className="font-mono text-[12.5px] text-ink">db-migrate/{p.name}/fleet/{name}</span>: the fleet's rules and each migration's trail. <span className="text-ink">Made now.</span></>,
         }]} />
         <span className="text-xs text-muted">
           {existing ? 'This makes no datapack: the fleet has been used before.' : 'This makes 1 datapack, out of your Meko plan\'s datapacks. A fleet you\'ve used before makes none.'}

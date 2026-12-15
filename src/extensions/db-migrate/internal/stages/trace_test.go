@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
 )
 
 // A turn Meko doesn't take (Meko Cloud turns away a message quoting SQL it reads as an attack) is

@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/amp"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/amp"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
 )
 
 // targetEnv is a test Env whose Meko Cloud has a core cap, with a fleet datapack to make clusters in.
 func targetEnv(t *testing.T, maxCores float64) (*Env, string) {
 	t.Helper()
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.4/32")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.4/32")
 	e, f := testEnv(t)
 	f.SetCloud(true, true, maxCores)
 	e.Ready = func(context.Context, string, time.Duration) error { return nil }
@@ -36,7 +36,7 @@ func TestProvisionConnectDelete(t *testing.T) {
 	ctx := context.Background()
 	e, space := targetEnv(t, 2)
 	var tg Target
-	if got := ClusterName("Demo_Fleet"); got != "voyager-demo-fleet" {
+	if got := ClusterName("Demo_Fleet"); got != "db-migrate-demo-fleet" {
 		t.Fatalf("cluster name %q", got)
 	}
 	if err := e.ProvisionTarget(ctx, &tg, space, ClusterName("demo"), 0.25, nil); err != nil {
@@ -45,21 +45,21 @@ func TestProvisionConnectDelete(t *testing.T) {
 	if b, _ := e.TargetBudget(ctx); b.Used != 0.25 || tg.Cores != 0.25 {
 		t.Fatalf("a cluster should hold 0.25 cores: budget %+v, target %+v", b, tg)
 	}
-	if tg.Kind != amp.Kind || tg.Cluster != "voyager-demo" || !tg.Provisioned() || tg.User != "admin" || tg.Space != space {
+	if tg.Kind != amp.Kind || tg.Cluster != "db-migrate-demo" || !tg.Provisioned() || tg.User != "admin" || tg.Space != space {
 		t.Fatalf("target %+v", tg)
 	}
 	dsn, err := e.TargetDSN(tg)
 	if err != nil || !strings.HasPrefix(dsn, "postgres://admin:") || !strings.Contains(dsn, "sslmode=require") {
 		t.Fatalf("dsn %q %v", dsn, err)
 	}
-	c, err := e.ConnectionInfo(tg, "voyager_demo_orders_core")
-	if err != nil || c.User != "admin" || c.Database != "voyager_demo_orders_core" || len(c.Password) != 32 || c.Port != "5432" ||
-		!strings.Contains(c.URL, c.Password) || !strings.HasSuffix(c.URL, "/voyager_demo_orders_core?sslmode=require") {
+	c, err := e.ConnectionInfo(tg, "db_migrate_demo_orders_core")
+	if err != nil || c.User != "admin" || c.Database != "db_migrate_demo_orders_core" || len(c.Password) != 32 || c.Port != "5432" ||
+		!strings.Contains(c.URL, c.Password) || !strings.HasSuffix(c.URL, "/db_migrate_demo_orders_core?sslmode=require") {
 		t.Fatalf("connection %+v %v", c, err)
 	}
 	// The same cluster again: reused, same password.
 	var again Target
-	if err := e.ProvisionTarget(ctx, &again, space, "voyager-demo", 0.25, nil); err != nil || again.ClusterID != tg.ClusterID {
+	if err := e.ProvisionTarget(ctx, &again, space, "db-migrate-demo", 0.25, nil); err != nil || again.ClusterID != tg.ClusterID {
 		t.Fatalf("second provision %+v %v", again, err)
 	}
 	if err := e.DeleteTarget(ctx, &tg); err != nil {
@@ -128,7 +128,7 @@ func TestAdmitClusterOnePerFleet(t *testing.T) {
 	// The second fleet still waits, and is told which cluster holds the cores, once.
 	addMigration(t, e, "demo", "b", tg)
 	ok, reason = e.AdmitCluster(ctx, "other/x", "other", Target{}, quarter)
-	if ok || !strings.Contains(reason, "0.25 of 0.5 in use") || !strings.Contains(reason, "Clusters holding cores: voyager-demo. Delete") {
+	if ok || !strings.Contains(reason, "0.25 of 0.5 in use") || !strings.Contains(reason, "Clusters holding cores: db-migrate-demo. Delete") {
 		t.Fatalf("second fleet with the first one's cluster made: %v %q", ok, reason)
 	}
 	// Deleting the cluster frees the place.
@@ -204,14 +204,14 @@ func TestProvisionWaitsOnFullBudget(t *testing.T) {
 	ctx := context.Background()
 	e, space := targetEnv(t, 0.25)
 	var a Target
-	if err := e.ProvisionTarget(ctx, &a, space, "voyager-a", 0.25, nil); err != nil {
+	if err := e.ProvisionTarget(ctx, &a, space, "db-migrate-a", 0.25, nil); err != nil {
 		t.Fatal(err)
 	}
 	reasons := make(chan string, 100)
 	done := make(chan error, 1)
 	go func() {
 		var b Target
-		done <- e.ProvisionTarget(ctx, &b, space, "voyager-b", 0.25, func(r string) { reasons <- r })
+		done <- e.ProvisionTarget(ctx, &b, space, "db-migrate-b", 0.25, func(r string) { reasons <- r })
 	}()
 	select {
 	case r := <-reasons:
@@ -257,8 +257,8 @@ func TestAllowedCIDRs(t *testing.T) {
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("198.51.100.7\n")) }))
 	defer srv.Close()
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "")
-	t.Setenv("VOYAGER_EGRESS_IP_URL", srv.URL)
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "")
+	t.Setenv("DB_MIGRATE_EGRESS_IP_URL", srv.URL)
 	e, _ := testEnv(t)
 	got, err := e.AllowedCIDRs(ctx)
 	if err != nil || len(got) != 1 || got[0] != "198.51.100.7/32" {
@@ -270,7 +270,7 @@ func TestAllowedCIDRs(t *testing.T) {
 		t.Fatalf("cached %v %v", got, err)
 	}
 	// The override wins.
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "203.0.113.0/24, 2001:db8::/48")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "203.0.113.0/24, 2001:db8::/48")
 	if got, err := e.AllowedCIDRs(ctx); err != nil || len(got) != 2 || got[0] != "203.0.113.0/24" {
 		t.Fatalf("override %v %v", got, err)
 	}
@@ -280,9 +280,9 @@ func TestAllowedCIDRs(t *testing.T) {
 		}
 	}
 	// No answer and no override: say what to set.
-	t.Setenv("VOYAGER_ALLOWED_CIDRS", "")
+	t.Setenv("DB_MIGRATE_ALLOWED_CIDRS", "")
 	e2, _ := testEnv(t)
-	if _, err := e2.AllowedCIDRs(ctx); err == nil || !strings.Contains(err.Error(), "VOYAGER_ALLOWED_CIDRS") {
+	if _, err := e2.AllowedCIDRs(ctx); err == nil || !strings.Contains(err.Error(), "DB_MIGRATE_ALLOWED_CIDRS") {
 		t.Fatalf("unreachable service: %v", err)
 	}
 }
@@ -293,9 +293,9 @@ func mustJSONString(v any) string {
 }
 
 // Admission is per fleet, not per cluster name. Two fleets can come to one cluster name
-// (sales_eu and sales-eu are both voyager-sales-eu), each in its own targets datapack, and a cluster a
+// (sales_eu and sales-eu are both db-migrate-sales-eu), each in its own targets datapack, and a cluster a
 // migration got before clusters were per fleet can carry the name of another fleet's
-// (voyager-demo-shipping). Each fleet needs cores of its own: on 0.5 cores the second one waits, or
+// (db-migrate-demo-shipping). Each fleet needs cores of its own: on 0.5 cores the second one waits, or
 // its cluster would take the cores the first one tests on.
 func TestAdmitClusterIsPerFleetNotPerName(t *testing.T) {
 	ctx := context.Background()
@@ -324,17 +324,17 @@ func TestAdmitClusterIsPerFleetNotPerName(t *testing.T) {
 		t.Fatalf("the fleet that has the cluster: %s", reason)
 	}
 
-	// Fleet demo's database shipping has an old cluster of its own, voyager-demo-shipping: fleet
+	// Fleet demo's database shipping has an old cluster of its own, db-migrate-demo-shipping: fleet
 	// demo-shipping, whose cluster would have that name, has no cluster, and neither has demo.
 	e2, space2 := targetEnv(t, 0.5)
 	var old Target
-	if err := e2.ProvisionTarget(ctx, &old, space2, "voyager-demo-shipping", 0.25, nil); err != nil {
+	if err := e2.ProvisionTarget(ctx, &old, space2, "db-migrate-demo-shipping", 0.25, nil); err != nil {
 		t.Fatal(err)
 	}
 	addMigration(t, e2, "demo", "shipping", old)
 	for _, fleet := range []string{"demo-shipping", "demo"} {
 		if ok, reason := e2.AdmitCluster(ctx, fleet+"/x", fleet, Target{}, quarter); ok || !strings.Contains(reason, "waiting for Postgres cores") {
-			t.Fatalf("fleet %s beside an old cluster named voyager-demo-shipping: %v %q", fleet, ok, reason)
+			t.Fatalf("fleet %s beside an old cluster named db-migrate-demo-shipping: %v %q", fleet, ok, reason)
 		}
 	}
 }

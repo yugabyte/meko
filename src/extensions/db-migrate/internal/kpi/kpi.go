@@ -1,11 +1,11 @@
-// Package kpi computes the Voyager pilot KPIs per run label
+// Package kpi computes the DB Migrate pilot KPIs per run label
 // from the local queue database.
 package kpi
 
 import (
 	"context"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
 )
 
 type Row struct {

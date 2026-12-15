@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/model"
 )
 
 func TestTimeCopiesAtStyle121(t *testing.T) {

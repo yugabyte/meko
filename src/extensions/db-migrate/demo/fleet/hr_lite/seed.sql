@@ -1,4 +1,4 @@
--- Deterministic seed for HRLite (demo data, generated for the Voyager demo).
+-- Deterministic seed for HRLite (demo data, generated for the DB Migrate demo).
 SET NOCOUNT ON;
 DECLARE @n int = 8;
 ;WITH n AS (SELECT TOP (@n) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_objects a CROSS JOIN sys.all_objects b) INSERT dbo.Department(Name, CostCenter, CreatedAt) SELECT CONCAT(N'Dept ', i, CASE WHEN i=3 THEN N' – Zürich' ELSE N'' END), CASE WHEN i%3=0 THEN NULL ELSE CONCAT('CC-', 100+i) END, DATEADD(day, i, '2020-01-01T09:00:00') FROM n;

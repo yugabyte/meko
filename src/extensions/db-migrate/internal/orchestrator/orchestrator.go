@@ -4,7 +4,7 @@ package orchestrator
 import (
 	"sort"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
 )
 
 // Candidate is a migration waiting to translate.

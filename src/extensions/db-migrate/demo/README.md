@@ -1,6 +1,6 @@
-# Voyager: the demo
+# DB Migrate: the demo
 
-The factory (`meko voyager`) migrates SQL Server databases, one or a fleet of them, to Postgres in Meko
+The factory (`meko db-migrate`) migrates SQL Server databases, one or a fleet of them, to Postgres in Meko
 Cloud: assess → plan → translate → test → apply → migrate → verify. What it learns (tested
 translation rules, policy, traces, context requests) lives in Meko datapacks, so every migration
 makes the next one cheaper.
@@ -31,15 +31,15 @@ goes on by itself.
 
 | Piece | Where | Started by |
 |---|---|---|
-| Source: SQL Server 2022 with the sample databases, read-only login `voyager_reader` | Docker container `voyager-mssql`, `127.0.0.1:14333` | `setup/sqlserver-up.sh` |
-| Meko Local, built from this checkout | port 17777 (web UI, MCP and API), data folder `~/.meko-voyager-demo`; apart from an installed Meko in `~/.meko` on 7777 | `meko start`; you link it to Meko Cloud during the demo (`meko cloud-link`) |
-| **Voyager** (`me_voyager`, run as `meko voyager`) | `/ext/voyager/` in the Meko UI, and its own port for the demo, `http://127.0.0.1:17790/` | `meko extension install voyager` |
-| Targets: one Postgres cluster per fleet with a database per migration, and a throwaway branch of it for tests | Meko Cloud, in the fleet's targets datapack, `voyager/<project>/targets/<fleet>` (its **Clusters** page) | the factory, at test |
+| Source: SQL Server 2022 with the sample databases, read-only login `db_migrate_reader` | Docker container `db-migrate-mssql`, `127.0.0.1:14333` | `setup/sqlserver-up.sh` |
+| Meko Local, built from this checkout | port 17777 (web UI, MCP and API), data folder `~/.meko-db-migrate-demo`; apart from an installed Meko in `~/.meko` on 7777 | `meko start`; you link it to Meko Cloud during the demo (`meko cloud-link`) |
+| **DB Migrate** (`me_db_migrate`, run as `meko db-migrate`) | `/ext/db-migrate/` in the Meko UI, and its own port for the demo, `http://127.0.0.1:17790/` | `meko extension install db-migrate` |
+| Targets: one Postgres cluster per fleet with a database per migration, and a throwaway branch of it for tests | Meko Cloud, in the fleet's targets datapack, `db-migrate/<project>/targets/<fleet>` (its **Clusters** page) | the factory, at test |
 
 `env.sh` sets every port, folder and password above; set the variable first to pick another
-(`MEKO_PORT`, `VOYAGER_PORT`, `MSSQL_PORT`, `MSSQL_NAME`, `VOYAGER_MEKO_HOME`, `MSSQL_SA_PASSWORD`,
+(`MEKO_PORT`, `DB_MIGRATE_PORT`, `MSSQL_PORT`, `MSSQL_NAME`, `DB_MIGRATE_MEKO_HOME`, `MSSQL_SA_PASSWORD`,
 `MSSQL_READER_PASSWORD`). Everything listens on this computer only. To watch the demo from another
-computer, set `VOYAGER_ADDR=0.0.0.0:17790` and `MEKO_ACCESS=remote` before setup, only on a network you
+computer, set `DB_MIGRATE_ADDR=0.0.0.0:17790` and `MEKO_ACCESS=remote` before setup, only on a network you
 trust: neither has a login, and the factory shows a migrated database's connection string,
 password included.
 
@@ -51,7 +51,7 @@ which is only in `fleet/`. The sample, `subscriptions`, is built into the factor
 
 ## Run it
 
-From the extension's folder (`src/extensions/voyager`):
+From the extension's folder (`src/extensions/db-migrate`):
 
 ```bash
 demo/setup/up.sh        # idempotent; a few minutes the first time (it builds Meko), seconds after
@@ -63,7 +63,7 @@ A terminal and the three UIs (the factory, Meko and Meko Cloud) are all it takes
 
 ## Useful commands
 
-`meko voyager board` · `wait` · `tasks` · `review` · `log sample/subscriptions` (the Meko trace) · `rules` ·
+`meko db-migrate board` · `wait` · `tasks` · `review` · `log sample/subscriptions` (the Meko trace) · `rules` ·
 `policy --fleet sample` · `gaps report` · `kpis` · `connection ID` (a migrated database's connection
 string) · `delete-cluster --yes FLEET` · `reset --yes` (deletes every project, with the clusters
 the factory made).
@@ -72,7 +72,7 @@ the factory made).
 
 ```bash
 source demo/env.sh
-meko voyager reset --yes          # the factory's clusters in Meko Cloud, its datapacks and its queue
+meko db-migrate reset --yes          # the factory's clusters in Meko Cloud, its datapacks and its queue
 meko stop
 docker rm -f "$MSSQL_NAME"
 rm -rf "$MEKO_HOME"          # this Meko's data folder

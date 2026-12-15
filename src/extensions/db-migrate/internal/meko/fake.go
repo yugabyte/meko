@@ -45,12 +45,12 @@ type API interface {
 
 func (c *Client) Kind() string { return "live " + c.URL }
 
-// Open returns the client for the Meko this extension runs beside. VOYAGER_FAKE_MEKO names a file to
+// Open returns the client for the Meko this extension runs beside. DB_MIGRATE_FAKE_MEKO names a file to
 // run against the offline double instead (developing the UI and trying commands without a Meko:
-// it keeps datapacks and projects). Its Postgres clusters are not real unless VOYAGER_FAKE_PG names a
+// it keeps datapacks and projects). Its Postgres clusters are not real unless DB_MIGRATE_FAKE_PG names a
 // Postgres to stand behind them, and <file>.link ("on" or "off") links and unlinks it while it runs.
 func Open() (API, error) {
-	if p := os.Getenv("VOYAGER_FAKE_MEKO"); p != "" {
+	if p := os.Getenv("DB_MIGRATE_FAKE_MEKO"); p != "" {
 		return NewFake(p)
 	}
 	return New()

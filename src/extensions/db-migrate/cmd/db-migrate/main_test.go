@@ -9,16 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/config"
 )
 
-// A pid file can name a process that isn't a Voyager server (the server crashed and the pid was
+// A pid file can name a process that isn't a DB Migrate server (the server crashed and the pid was
 // reused): stop must not kill it, and start must not take it for a running server.
-func TestPidIsAVoyagerServer(t *testing.T) {
+func TestPidIsADBMigrateServer(t *testing.T) {
 	cfg := config.Config{Home: t.TempDir()}
 	_ = os.MkdirAll(cfg.Path("run"), 0o700)
 	other := exec.Command("sleep", "30")
-	server := exec.Command("sh", "-c", "sleep 30; :", "me_voyager", "serve")
+	server := exec.Command("sh", "-c", "sleep 30; :", "me_db_migrate", "serve")
 	for _, c := range []*exec.Cmd{other, server} {
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
@@ -52,7 +52,7 @@ func TestServeRefusesWhileAnotherServes(t *testing.T) {
 	}
 	defer l.Close()
 	l.(*net.UnixListener).SetUnlinkOnClose(false) // a killed server leaves its socket file
-	if err := serve(cfg); err == nil || !strings.Contains(err.Error(), "another Voyager is serving") {
+	if err := serve(cfg); err == nil || !strings.Contains(err.Error(), "another DB Migrate is serving") {
 		t.Fatalf("serve: %v", err)
 	}
 	if _, err := os.Stat(cfg.DBPath()); !os.IsNotExist(err) {

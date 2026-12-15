@@ -4,8 +4,8 @@ import (
 	"context"
 	"sort"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/mf"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/mf"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 // TargetStatus is where migrations go and what stands between them and it, for the board.

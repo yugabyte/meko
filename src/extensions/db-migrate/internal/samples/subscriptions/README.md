@@ -1,6 +1,6 @@
 # subscriptions: a sample SQL Server database
 
-This folder is a sample source database for Voyager. It ships with the
+This folder is a sample source database for DB Migrate. It ships with the
 factory. Use it to try the factory with nothing to provide, and use it as a worked example of the
 files that a folder of SQL schema files holds.
 
@@ -67,7 +67,7 @@ The factory copies the files when you submit, so you can move or edit this folde
 
 - **The factory UI:** Submit source databases. Select **The sample database**, or select
   **SQL schema files** and type the folders, one for each line.
-- **The CLI:** `meko voyager submit --fleet sample --sample subscriptions`, or
-  `meko voyager submit --fleet F FOLDER...` for your own folders.
+- **The CLI:** `meko db-migrate submit --fleet sample --sample subscriptions`, or
+  `meko db-migrate submit --fleet F FOLDER...` for your own folders.
 - **An agent:** the `migration_submit` tool, with `"sample": "subscriptions"` or `"dir": "<folder>"`
   in an item.

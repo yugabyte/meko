@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/runctx"
-	"github.com/yugabyte/meko/src/extensions/voyager/internal/target"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/runctx"
+	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/target"
 )
 
 // The account's Postgres cores are shared by everything the factory makes: each fleet's cluster
@@ -134,7 +134,7 @@ func (e *Env) forgetBudget() {
 // admitted and not yet made. An admitted migration holds its place until ReleaseCluster.
 //
 // The fleet is the key, not the cluster's name: two fleets can come to one cluster name
-// (sales_eu and sales-eu are both voyager-sales-eu), each in its own targets datapack, and each needs
+// (sales_eu and sales-eu are both db-migrate-sales-eu), each in its own targets datapack, and each needs
 // cores of its own.
 func (e *Env) AdmitCluster(ctx context.Context, id, fleet string, t Target, sz Sizes) (bool, string) {
 	if e.Deleting(fleet) {
@@ -206,7 +206,7 @@ func (e *Env) ReleaseCluster(id string) {
 }
 
 // fleetHasCluster says whether a migration of fleet already holds the fleet's cluster. A cluster
-// one of its migrations got before clusters were per fleet (voyager-<fleet>-<name>) isn't the fleet's.
+// one of its migrations got before clusters were per fleet (db-migrate-<fleet>-<name>) isn't the fleet's.
 func (e *Env) fleetHasCluster(ctx context.Context, fleet string) bool {
 	rows, err := e.Store.DB.Query(ctx, "select coalesce(target,'') from migrations where fleet=$1", fleet)
 	if err != nil {
