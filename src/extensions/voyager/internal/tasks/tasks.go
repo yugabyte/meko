@@ -287,10 +287,17 @@ func (s *Store) Answer(ctx context.Context, id int64, a Answer) error {
 		b, _ := json.Marshal(v)
 		a.Text = string(b)
 	}
-	if _, err := s.St.DB.Exec(ctx, `update agent_tasks set status='answered', answer=$2, answered_by=$3, answered_identity=$4,
-		input_tokens=$5, output_tokens=$6, cost_usd=$7, answered_at=now(), lease_owner=null, lease_until=null where id=$1`,
-		id, a.Text, a.By, a.Identity, a.InputTokens, a.OutputTokens, a.CostUSD); err != nil {
+	// The same checks again in the update: the task may have been cancelled, or claimed by another
+	// owner, since it was read.
+	res, err := s.St.DB.Exec(ctx, `update agent_tasks set status='answered', answer=$2, answered_by=$3, answered_identity=$4,
+		input_tokens=$5, output_tokens=$6, cost_usd=$7, answered_at=now(), lease_owner=null, lease_until=null
+		where id=$1 and (status='open' or (status='claimed' and ($8='' or coalesce(lease_owner,'')='' or lease_owner=$8)))`,
+		id, a.Text, a.By, a.Identity, a.InputTokens, a.OutputTokens, a.CostUSD, a.Owner)
+	if err != nil {
 		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("agent task #%d is no longer open: it was cancelled or claimed by another answerer", id)
 	}
 	s.St.Emit(ctx, "task", t.MigrationID, fmt.Sprintf("agent task #%d answered by %s (%s)", id, a.Identity, a.By))
 	return nil

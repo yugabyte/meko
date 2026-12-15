@@ -11,6 +11,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +53,12 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(on)&_time_format=sqlite"
+	if err := ownerOnly(path); err != nil {
+		return nil, err
+	}
+	// _txlock=immediate: a transaction (Reset's) takes the write lock when it begins, so it waits
+	// out busy_timeout there instead of failing at its first write.
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(on)&_time_format=sqlite&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -72,6 +79,23 @@ func Open(path string) (*Store, error) {
 	return &Store{DB: &DB{db}, Path: path}, nil
 }
 
+// ownerOnly makes the database owner-only before SQLite opens it, as Kode does for its own: it holds
+// source logins. SQLite gives the -wal and -shm files the database's mode; ones made before this
+// are fixed too. A file this user can't chmod (another owner's) is a warning, not a failure.
+func ownerOnly(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	f.Close()
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("factory database not made owner-only", "file", p, "error", err)
+		}
+	}
+	return nil
+}
+
 func (s *Store) Close() { s.DB.Close() }
 
 // Rules returns the rule index, which lives in the same database.
@@ -84,13 +108,18 @@ func (s *Store) Reset(ctx context.Context, keepPacks bool) error {
 	if !keepPacks {
 		tables = append(tables, "packs", "projects", "fleets", "connections")
 	}
-	for _, t := range tables {
-		if _, err := s.DB.Exec(ctx, "delete from "+t); err != nil {
+	// One transaction: a failure part way leaves the database as it was, not half reset.
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, t := range append(tables, "sqlite_sequence") {
+		if _, err := tx.ExecContext(ctx, "delete from "+t); err != nil {
 			return err
 		}
 	}
-	_, err := s.DB.Exec(ctx, "delete from sqlite_sequence")
-	return err
+	return tx.Commit()
 }
 
 // Timestamps are text in ISO form (sortable, and parsed by the driver into time.Time).

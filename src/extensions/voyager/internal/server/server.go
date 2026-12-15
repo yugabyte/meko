@@ -535,7 +535,10 @@ func Listen(ctx context.Context, h http.Handler, socket, addr string, log *slog.
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", socket, err)
 	}
-	_ = os.Chmod(socket, 0o600)
+	if err := os.Chmod(socket, 0o600); err != nil {
+		ul.Close()
+		return fmt.Errorf("make %s owner-only: %w", socket, err)
+	}
 	// Requests live in ctx, so open event streams end when it does instead of holding up Shutdown.
 	base := func(net.Listener) context.Context { return ctx }
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, BaseContext: base}

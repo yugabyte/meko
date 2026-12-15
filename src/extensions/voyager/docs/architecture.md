@@ -149,7 +149,8 @@ path no route takes is a JSON 404.
 One SQLite file, `factory.db`, in the extension's folder inside Meko's data folder. It is separate
 from Meko's own database: the two processes never open each other's files, and the factory reaches
 Meko's data only through MCP calls. It holds the queue, stage state, reviews, agent tasks and the
-rules index. Each rule is also written to a Meko datapack as a memory plus an artifact, which keeps
+rules index, and the source logins, so it and its `-wal` and `-shm` files are owner-only (0600),
+like the socket in `run/`. Each rule is also written to a Meko datapack as a memory plus an artifact, which keeps
 it visible and promotable there, but lookups read the table: a rule is found by its exact
 signature, which a semantic search can't promise among many similar rules.
 

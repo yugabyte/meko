@@ -124,3 +124,31 @@ func TestFileOncePerKey(t *testing.T) {
 		t.Fatalf("second file: %d %v, want 0", id, err)
 	}
 }
+
+// An answer lands only on a task still open, or claimed by the one answering.
+func TestAnswerChecksStatusAndOwner(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "factory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := &Store{St: st}
+	if _, err := s.File(ctx, llm.Request{Kind: llm.KindNarrative, Prompt: "p", MigrationID: "f/m"}, "k"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Next(ctx, "headless@h", nil, 0)
+	if err != nil || c == nil {
+		t.Fatalf("claim: %v %v", c, err)
+	}
+	if err := s.Answer(ctx, c.ID, Answer{Text: "x", By: "session", Owner: "agent:other"}); err == nil {
+		t.Error("answered a task claimed by another owner")
+	}
+	s.CancelFor(ctx, "f/m")
+	if err := s.Answer(ctx, c.ID, Answer{Text: "x", By: "headless", Owner: "headless@h"}); err == nil {
+		t.Error("answered a cancelled task")
+	}
+	if got, _ := s.Get(ctx, c.ID); got.Status != Cancelled {
+		t.Errorf("status %s, want cancelled", got.Status)
+	}
+}
