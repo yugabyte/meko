@@ -1,6 +1,6 @@
 // The factory API client. URLs are relative ("api/…"), so the page works at the factory's own
 // address and behind Meko at /ext/voyager/. Everything the UI does is a person's action.
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 // skipped: a stage that never runs for this database (migrate and verify of one read from schema files).
 export type Pip = 'done' | 'running' | 'waiting' | 'failed' | 'todo' | 'skipped';
@@ -96,8 +96,16 @@ async function send<T>(path: string, init: RequestInit): Promise<T> {
   const res = await fetch('api/' + path, init);
   const text = await res.text();
   let data: any = null;
-  try { data = text ? JSON.parse(text) : null; } catch { /* not JSON: an error page */ }
-  if (!res.ok) throw new ApiError(data?.error ?? (res.statusText || `The factory answered ${res.status}`));
+  let json = true;
+  try { data = text ? JSON.parse(text) : null; } catch { json = false; /* not JSON: an error page */ }
+  if (!res.ok) {
+    // The factory answers { error: "…" }; Meko, in front of it, its own refusals as { error: { code, message } }.
+    const e = data?.error;
+    const msg = typeof e === 'string' ? e : typeof e?.message === 'string' ? e.message : '';
+    throw new ApiError(msg || res.statusText || `The factory answered ${res.status}`);
+  }
+  // A page in place of JSON: the request reached something other than the factory's API.
+  if (!json) throw new ApiError(`The factory didn't answer api/${path}`);
   return data as T;
 }
 
@@ -124,12 +132,25 @@ const recent: FactoryEvent[] = [];
 let source: EventSource | null = null;
 let connected = false;
 
+let retryIn = 1000; // the wait before reopening a closed stream: 1 s, doubling to 30 s
+
 function ensureSource() {
   if (source) return;
-  source = new EventSource('api/events');
-  source.onopen = () => { connected = true; bump(); };
-  source.onerror = () => { connected = false; bump(); };
-  source.onmessage = (m) => {
+  const es = new EventSource('api/events');
+  source = es;
+  es.onopen = () => { connected = true; retryIn = 1000; bump(); };
+  es.onerror = () => {
+    connected = false;
+    // The browser retries by itself unless the stream is CLOSED (a 502 while the factory restarts,
+    // say): then open a new one, after a wait that grows.
+    if (es.readyState === EventSource.CLOSED && source === es) {
+      source = null;
+      setTimeout(ensureSource, retryIn);
+      retryIn = Math.min(retryIn * 2, 30000);
+    }
+    bump();
+  };
+  es.onmessage = (m) => {
     try {
       const ev = JSON.parse(m.data) as FactoryEvent;
       recent.unshift(ev);
@@ -157,11 +178,17 @@ export function useData<T>(path: string | null): { data: T | undefined; error?: 
   const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({ path });
   const [n, setN] = useState(0);
   const reload = useCallback(() => setN((x) => x + 1), []);
-  const [tick, setTick] = useState(0);
+  // tick follows live at most every 250 ms, so a burst of events fetches at its start and its end,
+  // not once per event. It starts at live: mounting fetches once.
+  const [tick, setTick] = useState(live);
+  const last = useRef(0);
   useEffect(() => {
-    const t = setTimeout(() => setTick(live), 250);
+    if (live === tick) return;
+    const wait = last.current + 250 - Date.now();
+    if (wait <= 0) { last.current = Date.now(); setTick(live); return; }
+    const t = setTimeout(() => { last.current = Date.now(); setTick(live); }, wait);
     return () => clearTimeout(t);
-  }, [live]);
+  }, [live, tick]);
   useEffect(() => {
     if (!path) return;
     let stop = false;
