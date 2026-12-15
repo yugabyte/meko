@@ -72,7 +72,7 @@ export default function ProjectPage({ name, route }: { name: string; route: stri
       {tab === 'overview' && <Overview {...props} />}
       {page === 'fleets' && <FleetBoard {...props} />}
       {page === 'fleet' && <FleetPage {...props} fleet={route[1] ?? ''} />}
-      {page === 'm' && <Database {...props} id={`${route[1]}/${route[2]}`} />}
+      {page === 'm' && <Database key={`${route[1]}/${route[2]}`} {...props} id={`${route[1]}/${route[2]}`} />}
       {page === 'reviews' && <Reviews {...props} id={route[1]} />}
       {page === 'rules' && <Rules {...props} />}
       {page === 'gaps' && <Gaps {...props} />}

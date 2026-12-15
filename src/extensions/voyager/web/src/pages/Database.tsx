@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Copy, Play, RotateCcw, XCircle } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api, dbHref, href, migPath, q, useData, type Connection, type FactoryEvent, type Migration, type Pip, type Review, type Task } from '../api';
 import { ActionResult, Button, Chip, ClassChip, Code, LinkButton, LinkMekoCloud, Notice, StatusChip, Toggle, ago, cx, linkCls, pct, plural, useAction } from '../ui';
 import type { ProjectProps } from './Project';
@@ -107,9 +107,9 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
   // The factory sends null for a list with nothing in it yet.
   const d = raw && { ...raw, objects: raw.objects ?? [], reviews: raw.reviews ?? [], tasks: raw.tasks ?? [], pips: raw.pips ?? [], files: raw.files ?? {} };
   const [run, act] = useAction();
-  // The stage whose details show. Nobody picked one: the current stage (see currentStage).
+  // The stage whose details show. Nobody picked one: the current stage (see currentStage). The page
+  // is keyed by its database, so the pick, like the rest of its state, starts over on another one.
   const [picked, setPicked] = useState<number | null>(null);
-  useEffect(() => setPicked(null), [id]);
   if (error && !d) return <Notice tone="bad">{error}. <a href={href('p', p.name, 'fleets')} className="underline">See the fleet board</a></Notice>;
   if (!d) return null;
   if (d.project && d.project !== p.name) {
@@ -191,7 +191,7 @@ export default function Database({ p, id }: ProjectProps & { id: string }) {
           </dl>
         </section>
         <div aria-hidden="true" className="flex-none self-center text-lg text-muted">→</div>
-        <TargetPanel d={d} />
+        <TargetPanel key={d.target?.cluster ?? ''} d={d} />
       </div>
 
       {needs > 0 && (

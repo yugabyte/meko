@@ -68,7 +68,7 @@ export default function Reviews({ p, reload, id }: ProjectProps & { id?: string 
           })}
         </div>
         <div className="min-w-0 flex-[3_1_520px]">
-          {selected ? <ReviewDetail project={p.name} id={selected} onDecided={() => { again(); reload(); }} /> : null}
+          {selected ? <ReviewDetail key={selected} project={p.name} id={selected} onDecided={() => { again(); reload(); }} /> : null}
         </div>
       </div>
     </div>
