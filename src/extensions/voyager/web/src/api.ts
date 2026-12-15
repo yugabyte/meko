@@ -28,6 +28,7 @@ export interface Task {
   id: number; kind: string; cache_key: string; migration_id: string; stage: string; object: string; signature: string;
   purpose: string; model: string; system: string; prompt: string; response_schema: string; status: string;
   lease_owner?: string; answer?: string; answered_by?: string; answered_identity?: string; created_at: string; answered_at?: string;
+  error?: string; attempts?: number; // a failed task: why, and after how many tries
 }
 
 // The factory's status. With ?project= it also has that project's answerers, policy versions and

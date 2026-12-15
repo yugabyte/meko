@@ -139,7 +139,10 @@ path no route takes is a JSON 404.
   before it is used, and the trace records who answered. The headless answerer always runs the
   `claude` on this computer, without the factory's `MEKO_TOKEN` and `MEKO_URL`, and the provider
   answerer reads its key only from an `ANTHROPIC_*` variable: a project's policy is shared through
-  Meko, so it names no program and no other variable.
+  Meko, so it names no program and no other variable. A task an answerer gives back unanswered (a
+  missing or signed-out `claude`, a refused key) waits before anyone can claim it again, 10 s
+  doubling up to 5 minutes; after 8 tries it is failed with the last error, which the Tasks page
+  shows, and its database fails with it until a person retries it.
 
 ## Where data lives
 

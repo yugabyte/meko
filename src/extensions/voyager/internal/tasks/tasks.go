@@ -3,7 +3,9 @@
 // `claude -p`, a provider key, or a client of the factory's tasks API — and the worker runs the same
 // tests on the answer whoever wrote it. Lifecycle:
 // open → claimed → answered → consumed; a claim whose lease runs out goes back to open; cancelled
-// when the migration is cancelled or reset.
+// when the migration is cancelled or reset. An answerer that gives a task back unanswered (Release)
+// counts an attempt, and the task waits before it can be claimed again, 10 s doubling up to 5 min;
+// after MaxAttempts it is failed, with the last error, and the stage that asked for it fails too.
 package tasks
 
 import (
@@ -24,6 +26,17 @@ const (
 	Answered  = "answered"
 	Consumed  = "consumed"
 	Cancelled = "cancelled"
+	Failed    = "failed"
+)
+
+// MaxAttempts is how many times answerers may give a task back unanswered before it fails.
+const MaxAttempts = 8
+
+// The wait before a released task can be claimed again: backoffBase × 2^(attempts so far), at
+// most backoffMax.
+const (
+	backoffBase = 10 * time.Second
+	backoffMax  = 5 * time.Minute
 )
 
 type Task struct {
@@ -49,6 +62,7 @@ type Task struct {
 	OutputTokens     int        `json:"output_tokens,omitempty"`
 	CostUSD          float64    `json:"cost_usd,omitempty"`
 	Error            string     `json:"error,omitempty"`
+	Attempts         int        `json:"attempts,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	AnsweredAt       *time.Time `json:"answered_at,omitempty"`
 }
@@ -62,14 +76,14 @@ type Store struct {
 const cols = `id, kind, cache_key, coalesce(migration_id,''), coalesce(stage,''), coalesce(object,''), coalesce(signature,''),
 	coalesce(purpose,''), model, system, prompt, coalesce(response_schema,''), status, coalesce(lease_owner,''), lease_until,
 	coalesce(answer,''), coalesce(answered_by,''), coalesce(answered_identity,''), coalesce(input_tokens,0), coalesce(output_tokens,0),
-	coalesce(cost_usd,0), coalesce(error,''), created_at, answered_at`
+	coalesce(cost_usd,0), coalesce(error,''), attempts, created_at, answered_at`
 
 func scan(row interface{ Scan(...any) error }) (*Task, error) {
 	t := &Task{}
 	var lease, answered sql.NullTime
 	if err := row.Scan(&t.ID, &t.Kind, &t.CacheKey, &t.MigrationID, &t.Stage, &t.Object, &t.Signature, &t.Purpose, &t.Model,
 		&t.System, &t.Prompt, &t.ResponseSchema, &t.Status, &t.LeaseOwner, &lease, &t.Answer, &t.AnsweredBy, &t.AnsweredIdentity,
-		&t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Error, &t.CreatedAt, &answered); err != nil {
+		&t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Error, &t.Attempts, &t.CreatedAt, &answered); err != nil {
 		return nil, err
 	}
 	if lease.Valid {
@@ -82,7 +96,8 @@ func scan(row interface{ Scan(...any) error }) (*Task, error) {
 }
 
 // Resolve implements llm.Backend: the answer of the newest task with this cache key, or ErrPending
-// after filing a task when none is open.
+// after filing a task when none is open. A failed task is the stage's error the first time it
+// asks; asked again (the migration retried), it files a new task.
 func (s *Store) Resolve(ctx context.Context, r llm.Request, key string) (llm.Response, error) {
 	t, err := scan(s.St.DB.QueryRow(ctx, "select "+cols+" from agent_tasks where cache_key=$1 and status<>'cancelled' order by id desc limit 1", key))
 	switch {
@@ -92,6 +107,14 @@ func (s *Store) Resolve(ctx context.Context, r llm.Request, key string) (llm.Res
 		}
 		return llm.Response{Text: t.Answer, Model: t.Model, InputTokens: t.InputTokens, OutputTokens: t.OutputTokens,
 			CostUSD: t.CostUSD, AnsweredBy: t.AnsweredBy, Cached: t.Status == Consumed}, nil
+	case err == nil && t.Status == Failed:
+		res, err := s.St.DB.Exec(ctx, "update agent_tasks set consumed_at=now() where id=$1 and consumed_at is null", t.ID)
+		if err != nil {
+			return llm.Response{}, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return llm.Response{}, fmt.Errorf("agent task #%d failed after %d attempts: %s", t.ID, t.Attempts, t.Error)
+		}
 	case err == nil:
 		return llm.Response{}, llm.ErrPending // open or claimed
 	case !store.NoRows(err):
@@ -103,7 +126,8 @@ func (s *Store) Resolve(ctx context.Context, r llm.Request, key string) (llm.Res
 	return llm.Response{}, llm.ErrPending
 }
 
-// File records a new open task.
+// File records a new open task, unless one with this key is already open, claimed or answered
+// (two stages asking at once file one task): then it returns 0.
 func (s *Store) File(ctx context.Context, r llm.Request, key string) (int64, error) {
 	kind := r.Kind
 	if kind == "" {
@@ -111,8 +135,12 @@ func (s *Store) File(ctx context.Context, r llm.Request, key string) (int64, err
 	}
 	var id int64
 	err := s.St.DB.QueryRow(ctx, `insert into agent_tasks(kind, cache_key, migration_id, stage, object, signature, purpose, model, system,
-		prompt, response_schema) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+		prompt, response_schema) select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11
+		where not exists (select 1 from agent_tasks where cache_key=$2 and status in ('open','claimed','answered')) returning id`,
 		kind, key, r.MigrationID, r.Stage, r.Object, r.Signature, r.Purpose, r.Model, r.System, r.Prompt, r.Schema).Scan(&id)
+	if store.NoRows(err) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -160,7 +188,8 @@ func (s *Store) ListIn(ctx context.Context, project, status, migrationID string,
 	return out, rows.Err()
 }
 
-// Next claims the oldest open task (one of kinds, when given) older than minAge, for owner.
+// Next claims the oldest open task (one of kinds, when given) older than minAge and not waiting
+// out a backoff, for owner.
 func (s *Store) Next(ctx context.Context, owner string, kinds []string, minAge time.Duration) (*Task, error) {
 	return s.NextIn(ctx, "", owner, kinds, minAge)
 }
@@ -184,7 +213,8 @@ func (s *Store) NextIn(ctx context.Context, project, owner string, kinds []strin
 	// One statement, so two answerers can't claim the same task.
 	t, err := scan(s.St.DB.QueryRow(ctx, `update agent_tasks set status='claimed', lease_owner=$1,
 		lease_until=strftime('%Y-%m-%d %H:%M:%f','now',$2)
-		where id = (select id from agent_tasks where status='open' and created_at <= strftime('%Y-%m-%d %H:%M:%f','now',$3) and `+inProject("$4")+kindCond+`
+		where id = (select id from agent_tasks where status='open' and created_at <= strftime('%Y-%m-%d %H:%M:%f','now',$3)
+			and (lease_until is null or lease_until <= now()) and `+inProject("$4")+kindCond+`
 		order by id limit 1) returning `+cols, args...))
 	if store.NoRows(err) {
 		return nil, nil
@@ -266,15 +296,26 @@ func (s *Store) Answer(ctx context.Context, id int64, a Answer) error {
 	return nil
 }
 
-// Release hands a claimed task back unanswered.
+// Release hands a claimed task back unanswered: an attempt. It is open again once its backoff has
+// passed (lease_until holds when), or failed after MaxAttempts.
 func (s *Store) Release(ctx context.Context, id int64, owner, reason string) error {
-	res, err := s.St.DB.Exec(ctx, `update agent_tasks set status='open', lease_owner=null, lease_until=null, error=nullif($3,'')
-		where id=$1 and status='claimed' and ($2='' or lease_owner=$2)`, id, owner, reason)
+	var status, migration, lastErr string
+	var attempts int
+	err := s.St.DB.QueryRow(ctx, `update agent_tasks set attempts=attempts+1, lease_owner=null, error=coalesce(nullif($3,''), error),
+		status=case when attempts+1 >= $4 then 'failed' else 'open' end,
+		lease_until=case when attempts+1 >= $4 then null
+			else strftime('%Y-%m-%d %H:%M:%f','now','+'||min($5*(1<<min(attempts,20)), $6)||' seconds') end
+		where id=$1 and status='claimed' and ($2='' or lease_owner=$2)
+		returning status, attempts, coalesce(migration_id,''), coalesce(error,'')`,
+		id, owner, reason, MaxAttempts, int(backoffBase.Seconds()), int(backoffMax.Seconds())).Scan(&status, &attempts, &migration, &lastErr)
+	if store.NoRows(err) {
+		return fmt.Errorf("agent task #%d is not claimed by %s", id, owner)
+	}
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("agent task #%d is not claimed by %s", id, owner)
+	if status == Failed {
+		s.St.Emit(ctx, "task", migration, fmt.Sprintf("agent task #%d failed after %d attempts: %s", id, attempts, lastErr))
 	}
 	return nil
 }

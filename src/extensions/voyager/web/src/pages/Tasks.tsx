@@ -3,8 +3,8 @@ import { dbHref, go, href, q, useData, type Status, type Task } from '../api';
 import { Card, Chip, Code, Empty, Notice, Toggle, ago, cx, linkCls } from '../ui';
 import type { ProjectProps } from './Project';
 
-const tone = (s: string) => (s === 'open' ? 'warn' : s === 'claimed' ? 'accent' : s === 'cancelled' ? 'muted' : 'ok') as 'warn' | 'accent' | 'muted' | 'ok';
-const word: Record<string, string> = { open: 'waiting for an agent', claimed: 'being answered', answered: 'answered, being tested', consumed: 'answered and used' };
+const tone = (s: string) => (s === 'open' ? 'warn' : s === 'claimed' ? 'accent' : s === 'cancelled' ? 'muted' : s === 'failed' ? 'bad' : 'ok') as 'warn' | 'accent' | 'muted' | 'bad' | 'ok';
+const word: Record<string, string> = { open: 'waiting for an agent', claimed: 'being answered', answered: 'answered, being tested', consumed: 'answered and used', failed: 'failed' };
 
 // Who answers agent tasks, as the project's policy names them.
 const ANSWERER: Record<string, string> = {
@@ -90,6 +90,9 @@ function TaskDetail({ project, id }: { project: string; id: number }) {
         </div>
         {t.status === 'open' && (
           <Notice tone="warn">Waiting for an agent. If it stays here, check in Settings that a background agent may answer tasks, and that it works on the factory's computer: a failed attempt's error is in the factory's log.</Notice>
+        )}
+        {t.status === 'failed' && (
+          <Notice tone="bad">No agent could answer it after {t.attempts} attempts: {t.error}. Retry the database once that's fixed.</Notice>
         )}
         <div><div className="mb-1 text-[11.5px] font-semibold text-muted">What the agent was asked</div><Code className="max-h-[420px] whitespace-pre-wrap">{t.prompt}</Code></div>
         {t.system && (
