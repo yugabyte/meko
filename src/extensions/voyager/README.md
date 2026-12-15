@@ -119,6 +119,8 @@ trying the whole flow on one computer:
 
 [docs/overview.md](docs/overview.md) is the short version, one picture and how each part works;
 [docs/architecture.md](docs/architecture.md) shows the pieces and how they talk in more detail.
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md) lists the problems we know of in this preview, with the fix
+planned for each.
 
 | Folder | What's there |
 |---|---|

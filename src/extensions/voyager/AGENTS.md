@@ -39,4 +39,5 @@ The demo (`demo/README.md`) runs it end to end against a Meko built from this ch
 
 `README.md` (what it does, sources, targets, build), `docs/overview.md` and `docs/overview.svg`
 (the picture), `docs/architecture.md` (the parts in detail), and `demo/README.md` and
-`demo/RUN.md` when a step of the demo changes.
+`demo/RUN.md` when a step of the demo changes. `KNOWN_ISSUES.md`: remove an entry in the change
+that fixes it, and add one for a problem found and left for later.
