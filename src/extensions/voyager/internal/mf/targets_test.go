@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/amp"
+	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
 )
 
 // targetEnv is a test Env whose Meko Cloud has a core cap, with a fleet datapack to make clusters in.
@@ -358,5 +360,35 @@ func TestAdmitClusterWaitsWhileTheClusterIsDeleted(t *testing.T) {
 	e.SetDeleting("demo", false)
 	if ok, reason := e.AdmitCluster(ctx, "demo/a", "demo", tg, quarter); !ok {
 		t.Fatalf("after the delete: %s", reason)
+	}
+}
+
+// The secret every cluster password comes from is made once, and a secret that can't be read is an
+// error: it is never replaced.
+func TestSecretIsNeverReplaced(t *testing.T) {
+	cfg := config.Config{Home: t.TempDir()}
+	e := &Env{Cfg: cfg}
+	pw, err := e.password("target/x")
+	if err != nil || len(pw) != 32 {
+		t.Fatalf("first password: %q %v", pw, err)
+	}
+	if pw2, err := (&Env{Cfg: cfg}).password("target/x"); err != nil || pw2 != pw {
+		t.Fatalf("a later process derived %q, %v", pw2, err)
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	p := cfg.Path("secret")
+	before, _ := os.ReadFile(p)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(p, 0o600) }()
+	if _, err := (&Env{Cfg: cfg}).password("target/x"); err == nil {
+		t.Fatal("an unreadable secret gave a password")
+	}
+	_ = os.Chmod(p, 0o600)
+	if after, _ := os.ReadFile(p); string(after) != string(before) {
+		t.Fatal("an unreadable secret was replaced")
 	}
 }

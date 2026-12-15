@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -88,7 +89,10 @@ func (e *Env) ProvisionTarget(ctx context.Context, t *Target, space, cluster str
 	e.mu.Unlock()
 	lock.Lock()
 	defer lock.Unlock()
-	password := e.password("target/" + cluster)
+	password, err := e.password("target/" + cluster)
+	if err != nil {
+		return err
+	}
 	var cl *target.Cluster
 	for {
 		var err error
@@ -137,7 +141,11 @@ func (e *Env) TargetDSN(t Target) (string, error) {
 	if !t.Provisioned() {
 		return "", fmt.Errorf("the target cluster isn't made yet (the test stage makes it)")
 	}
-	return target.DSN(t.Address, t.User, e.password("target/"+t.Cluster), "postgres"), nil
+	pw, err := e.password("target/" + t.Cluster)
+	if err != nil {
+		return "", err
+	}
+	return target.DSN(t.Address, t.User, pw, "postgres"), nil
 }
 
 // Connection is how a person connects to a migration's database. It holds the password: it goes to
@@ -163,7 +171,10 @@ func (e *Env) ConnectionInfo(t Target, db string) (*Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	pw := e.password("target/" + t.Cluster)
+	pw, err := e.password("target/" + t.Cluster)
+	if err != nil {
+		return nil, err
+	}
 	// For a person's own client (psql, an app): the plain form, without the settings the factory's
 	// driver needs.
 	u := &url.URL{Scheme: "postgres", User: url.UserPassword(t.User, pw), Host: t.Address, Path: "/" + db, RawQuery: "sslmode=require"}
@@ -192,27 +203,63 @@ func (t *Target) MarkDeleted() { t.ClusterID, t.Address, t.Cores, t.Deleted = ""
 
 // password derives the login password of a cluster the factory provisions from the factory's
 // secret (its home folder's secret file, made on first use), so no password is stored or passed.
-func (e *Env) password(name string) string {
+// A secret that can't be read is an error, never replaced: every cluster's password comes from it.
+func (e *Env) password(name string) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.passwordLocked(name)
 }
 
-func (e *Env) passwordLocked(name string) string {
+func (e *Env) passwordLocked(name string) (string, error) {
 	if e.secret == nil {
-		p := e.Cfg.Path("secret")
-		b, err := os.ReadFile(p)
-		if err != nil || len(b) < 32 {
-			b = make([]byte, 32)
-			_, _ = rand.Read(b)
-			_ = os.MkdirAll(filepath.Dir(p), 0o700)
-			_ = os.WriteFile(p, b, 0o600)
+		b, err := e.loadSecret()
+		if err != nil {
+			return "", err
 		}
 		e.secret = b
 	}
 	m := hmac.New(sha256.New, e.secret)
 	m.Write([]byte(name))
-	return hex.EncodeToString(m.Sum(nil))[:32]
+	return hex.EncodeToString(m.Sum(nil))[:32], nil
+}
+
+// loadSecret reads the factory's secret file, or makes it when there is none.
+func (e *Env) loadSecret() ([]byte, error) {
+	p := e.Cfg.Path("secret")
+	b, err := os.ReadFile(p)
+	if err == nil {
+		if len(b) < 32 {
+			return nil, fmt.Errorf("the factory's secret file %s is damaged: restore it from a backup", p)
+		}
+		return b, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read the factory's secret: %w", err)
+	}
+	b = make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return nil, fmt.Errorf("make the factory's secret: %w", err)
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return e.loadSecret() // another process made it first
+	}
+	if err != nil {
+		return nil, fmt.Errorf("make the factory's secret: %w", err)
+	}
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		_ = os.Remove(p)
+		return nil, fmt.Errorf("make the factory's secret: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(p)
+		return nil, fmt.Errorf("make the factory's secret: %w", err)
+	}
+	return b, nil
 }
 
 // Sandbox returns the sandbox on a migration's target cluster: the throwaway branch the cluster's
@@ -232,7 +279,11 @@ func (e *Env) Sandbox(t Target, budget runctx.Sandbox) (*sandbox.AMP, error) {
 	}
 	a := e.sandboxes[t.ClusterID]
 	if a == nil {
-		a = sandbox.For(e.Target, t.Space, t.ClusterID, e.passwordLocked("target/"+t.Cluster), e.budget)
+		pw, err := e.passwordLocked("target/" + t.Cluster)
+		if err != nil {
+			return nil, err
+		}
+		a = sandbox.For(e.Target, t.Space, t.ClusterID, pw, e.budget)
 		a.Ready, a.Poll = e.ready(), e.Poll
 		e.sandboxes[t.ClusterID] = a
 	}
