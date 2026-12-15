@@ -60,8 +60,9 @@ A database is submitted in one of three ways (the Submit dialog, `meko db-migrat
   nothing to type: it is the dialog's first choice while a project has no databases, or
   `meko db-migrate submit --fleet sample --sample subscriptions`. It is schema files, so it finishes at apply.
 
-Submit checks every item before it queues any: a fleet name that isn't valid or that another
-project has, a missing saved connection, a folder with no `schema.sql`, a `schema.sql` with no
+Submit checks every item before it queues any: a fleet name that isn't valid, that another
+project has, or that is too long for its project (a project's and a fleet's names together get 40
+characters, so each fleet datapack's name fits Meko's 60), a missing saved connection, a folder with no `schema.sql`, a `schema.sql` with no
 CREATE statements, or a `stats.json` that isn't valid JSON refuses the whole batch with a message
 that names the problem. `schema.sql` and `stats.json` may be UTF-8, ANSI or UTF-16 with a
 byte-order mark (SSMS's default "Unicode text"); the copy the factory keeps is UTF-8. A leading `~` is the factory server's home. The files are copied

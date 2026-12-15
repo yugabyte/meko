@@ -232,3 +232,29 @@ func TestSubmitRefusesBadNames(t *testing.T) {
 		t.Fatalf("files written outside the factory: %v", ents)
 	}
 }
+
+// A new fleet whose name would push its datapacks' names past Meko's 60 characters in its project is
+// refused before anything is copied, and the error says how long a fleet name can be there.
+func TestSubmitRefusesAFleetTooLongForItsProject(t *testing.T) {
+	ctx := context.Background()
+	e, _ := targetEnv(t)
+	project := strings.Repeat("p", 30)
+	if _, _, err := e.CreateProject(ctx, project, ""); err != nil {
+		t.Fatal(err)
+	}
+	dir := writeFolder(t, t.TempDir(), "shop", map[string]string{"schema.sql": oneTable})
+	r := SubmitReq{Project: project, Fleet: strings.Repeat("f", 11), Dir: dir}
+	if err := CheckSubmit(ctx, e, r); err == nil || !strings.Contains(err.Error(), "at most 10 characters") {
+		t.Errorf("CheckSubmit: %v", err)
+	}
+	if _, err := Submit(ctx, e, r); err == nil || !strings.Contains(err.Error(), "at most 10 characters") {
+		t.Errorf("Submit: %v", err)
+	}
+	if _, err := os.Stat(e.Cfg.Path("sources", r.Fleet)); !os.IsNotExist(err) {
+		t.Errorf("the schema was copied: %v", err)
+	}
+	r.Fleet = strings.Repeat("f", 10)
+	if _, err := Submit(ctx, e, r); err != nil {
+		t.Errorf("a fleet name that fits: %v", err)
+	}
+}

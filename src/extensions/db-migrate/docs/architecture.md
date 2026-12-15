@@ -95,6 +95,12 @@ show that project: a user sees "global" rules.
   Every datapack the extension makes starts with `db-migrate/`, which is how `db-migrate reset` finds
   them. No project may be called `translations`: it would own `db-migrate/translations/`, where the
   global rules live, and deleting it would delete them.
+- **Name lengths.** Meko takes datapack names of 60 characters at most. Project and fleet names are
+  2 to 30 characters each, so a project's own datapacks always fit, but the longest name a fleet
+  gets, `db-migrate/<project>/targets/<fleet>`, leaves the two names 40 characters together. Submit
+  refuses a new fleet name that doesn't fit before it stores or copies anything
+  (`Env.CheckFleetFits`), and says how long a fleet name can be in that project. Test branches,
+  `db-migrate-<tag>-<ms>`, keep 37 characters of their tag, so they are at most 62 characters.
 - **A Meko without projects.** The project tools (`project_create`, `project_add_datapack`, ...)
   are missing on some deployments. The factory then makes the same datapacks unfiled, and
   everything else works the same.

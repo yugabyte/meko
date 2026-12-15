@@ -36,37 +36,38 @@ doc() {
 agentk=false
 meko=false
 present=false
-db-migrate=false
+# db-migrate's: a shell variable's name can't have a dash, so it prints as db-migrate= below.
+db_migrate=false
 
 if [ "${1:-}" = "--all" ] && [ $# -eq 1 ]; then
   agentk=true
   meko=true
   present=true
-  db-migrate=true
+  db_migrate=true
 elif [ $# -eq 0 ]; then
   while IFS= read -r path || [ -n "$path" ]; do
     case $path in
       '') ;;
       # The CI workflow and this script decide what runs: check every component.
-      .github/workflows/ci.yml | scripts/ci-scope.sh) agentk=true meko=true present=true db-migrate=true ;;
+      .github/workflows/ci.yml | scripts/ci-scope.sh) agentk=true meko=true present=true db_migrate=true ;;
       # Where Meko's data folder is: Meko's paths.Resolve, and Kode's and Present's mekoHome, are tested against it.
       src/meko/internal/paths/testdata/resolve-cases.json) agentk=true meko=true present=true ;;
       # Markdown a test reads: Meko's docs and test fixtures. These match before a component's docs.
       src/meko/docs/* | src/meko/*/test/* | src/meko/*/testdata/*) meko=true ;;
       src/extensions/agentk/test/* | src/extensions/agentk/src/workshops/*) agentk=true ;;
       src/extensions/present/test/*) present=true ;;
-      src/extensions/db-migrate/internal/samples/*) db-migrate=true ;;
+      src/extensions/db-migrate/internal/samples/*) db_migrate=true ;;
       # A component's docs check nothing; its other Markdown (such as a skill a release ships) runs it.
       src/extensions/present/*) doc "$path" || present=true ;;
       src/extensions/agentk/*) doc "$path" || agentk=true ;;
       scripts/* | .github/*) agentk=true ;;
-      src/extensions/db-migrate/*) doc "$path" || db-migrate=true ;;
+      src/extensions/db-migrate/*) doc "$path" || db_migrate=true ;;
       src/meko/*) doc "$path" || meko=true ;;
       # Agents' skills, and the README badges in assets/ that others embed: no component tests or ships them.
       .claude/* | assets/*) ;;
-      */*) agentk=true meko=true present=true db-migrate=true ;;
+      */*) agentk=true meko=true present=true db_migrate=true ;;
       *.md) ;;
-      *) agentk=true meko=true present=true db-migrate=true ;;
+      *) agentk=true meko=true present=true db_migrate=true ;;
     esac
   done
 else
@@ -74,4 +75,4 @@ else
   exit 2
 fi
 
-printf 'agentk=%s\nmeko=%s\npresent=%s\ndb-migrate=%s\n' "$agentk" "$meko" "$present" "$db-migrate"
+printf 'agentk=%s\nmeko=%s\npresent=%s\ndb-migrate=%s\n' "$agentk" "$meko" "$present" "$db_migrate"

@@ -111,6 +111,21 @@ func (e *Env) TargetsPackIn(project, fleet string) string {
 	return e.Cfg.PackPrefix + "db-migrate/" + project + "/targets/" + fleet
 }
 
+// MaxPackName is the longest datapack name Meko takes.
+const MaxPackName = 60
+
+// CheckFleetFits refuses a new fleet whose datapacks' names would pass MaxPackName in project. The
+// longest is its targets datapack, db-migrate/<project>/targets/<fleet>, so a fleet name can have at
+// most 60 - 20 - len(project) characters (10 in a project with a 30-character name). The project's
+// own datapacks always fit: CheckName keeps its name to 30 characters.
+func (e *Env) CheckFleetFits(project, fleet string) error {
+	if len(e.TargetsPackIn(project, fleet)) <= MaxPackName && len(e.FleetPackIn(project, fleet)) <= MaxPackName {
+		return nil
+	}
+	return fmt.Errorf("fleet name %s is too long for project %s: in it a fleet name can have at most %d characters, "+
+		"or its datapacks' names would pass Meko's %d", fleet, project, MaxPackName-len(e.TargetsPackIn(project, "")), MaxPackName)
+}
+
 // FleetPack names a fleet's datapack. A fleet nobody has submitted to has none: the name it
 // returns then resolves to no pack.
 func (e *Env) FleetPack(fleet string) string {
@@ -580,10 +595,10 @@ func (e *Env) EnsureFleet(ctx context.Context, project, fleet string) (Pack, boo
 	if err != nil {
 		return Pack{}, false, err
 	}
-	name := e.FleetPackIn(project, fleet)
-	if len(name) > 60 || len(e.TargetsPackIn(project, fleet)) > 60 {
-		return Pack{}, false, fmt.Errorf("fleet name %s is too long for project %s: their datapacks' names would pass Meko's 60 characters", fleet, project)
+	if err := e.CheckFleetFits(project, fleet); err != nil {
+		return Pack{}, false, err
 	}
+	name := e.FleetPackIn(project, fleet)
 	boot, err := e.bootConv(ctx)
 	if err != nil {
 		return Pack{}, false, err

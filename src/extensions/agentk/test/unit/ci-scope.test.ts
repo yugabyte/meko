@@ -18,8 +18,8 @@ const run = (...paths: string[]) => {
   expect(r.status, r.stderr).toBe(0);
   return r.stdout;
 };
-const out = (agentk: boolean, meko: boolean, present = false, db-migrate = false) =>
-  `agentk=${agentk}\nmeko=${meko}\npresent=${present}\ndb-migrate=${db-migrate}\n`;
+const out = (agentk: boolean, meko: boolean, present = false, dbMigrate = false) =>
+  `agentk=${agentk}\nmeko=${meko}\npresent=${present}\ndb-migrate=${dbMigrate}\n`;
 
 describe('ci-scope.sh', () => {
   it.each([
@@ -54,8 +54,8 @@ describe('ci-scope.sh', () => {
     ['docs/new.md', true, true, true, true],
     ['docs/README.md', true, true, true, true],
     ['scripts/README.md', true, false, false],
-  ])('%s runs agentk=%s meko=%s present=%s db-migrate=%s', (path, agentk, meko, present, db-migrate = false) => {
-    expect(run(path)).toBe(out(agentk, meko, present, db-migrate));
+  ])('%s runs agentk=%s meko=%s present=%s db-migrate=%s', (path, agentk, meko, present, dbMigrate = false) => {
+    expect(run(path)).toBe(out(agentk, meko, present, dbMigrate));
   });
 
   it('runs each component any path needs', () => {
@@ -126,7 +126,7 @@ describe('the CI workflow', () => {
 
   it('runs each component job on the answer the script gives for it', () => {
     const components = [...jobs.keys()].filter((k) => k !== 'changes' && k !== 'gate');
-    expect(components.sort()).toEqual([...scope('', '--all').stdout.matchAll(/^(\w+)=/gm)].map((m) => m[1]).sort());
+    expect(components.sort()).toEqual([...scope('', '--all').stdout.matchAll(/^([\w-]+)=/gm)].map((m) => m[1]).sort());
     for (const c of components) expect(jobs.get(c)).toMatch(new RegExp(`^ {4}if:.*needs\\.changes\\.outputs\\.${c}\\b`, 'm'));
   });
 

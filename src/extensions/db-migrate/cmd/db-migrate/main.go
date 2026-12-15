@@ -250,7 +250,9 @@ func pid(cfg config.Config) int {
 	return p
 }
 
-var serveArgs = regexp.MustCompile(`db-migrate serve(\s|$)`)
+// serveArgs matches a server's command line under either of its names: me_db_migrate, the program
+// a release installs, and db-migrate, the name people and Meko use. Neither name contains the other.
+var serveArgs = regexp.MustCompile(`(me_db_migrate|db-migrate) serve(\s|$)`)
 
 // isServer is whether process p is a DB Migrate server: one that crashed or was killed leaves its pid
 // file, and the pid can belong to another process by now.

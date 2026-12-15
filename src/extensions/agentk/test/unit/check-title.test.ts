@@ -29,7 +29,7 @@ describe('check-title.sh', () => {
 
   it('names each component of scripts/ci-scope.sh, and repo for the shared root', () => {
     const scope = spawnSync('sh', [SCOPE, '--all'], { encoding: 'utf8' }).stdout;
-    const ci = [...scope.matchAll(/^(\w+)=/gm)].map((m) => m[1]!);
+    const ci = [...scope.matchAll(/^([\w-]+)=/gm)].map((m) => m[1]!);
     expect(list(CHECK, 'COMPONENTS').sort()).toEqual([...ci, 'repo'].sort());
   });
 

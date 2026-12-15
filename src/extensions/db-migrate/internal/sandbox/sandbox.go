@@ -78,11 +78,16 @@ type Branch struct {
 
 var unsafe = regexp.MustCompile(`[^a-z0-9-]+`)
 
+// maxTag is the most of a tag a branch name keeps, so a name is at most 62 characters
+// (db-migrate-, the tag, a dash and 13 digits of milliseconds): the longest branch names have been
+// in Meko Cloud, whose own limit isn't known.
+const maxTag = 37
+
 // Name builds a sandbox branch name: db-migrate-<tag>-<unix ms>.
 func Name(tag string) string {
 	t := strings.Trim(unsafe.ReplaceAllString(strings.ToLower(tag), "-"), "-")
-	if len(t) > 40 {
-		t = t[:40]
+	if len(t) > maxTag {
+		t = t[:maxTag]
 	}
 	return fmt.Sprintf("db-migrate-%s-%d", t, time.Now().UnixNano()/1e6)
 }

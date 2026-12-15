@@ -431,3 +431,14 @@ func TestBranchWhoseDeleteFailedIsDroppedByTheNextRun(t *testing.T) {
 	}
 	_ = a.Release(ctx, last)
 }
+
+// A branch name keeps at most 37 characters of its tag, so it is never longer than 62 characters.
+func TestNameLength(t *testing.T) {
+	n := Name(strings.Repeat("Orders Core ", 10))
+	if len(n) > 62 || !strings.HasPrefix(n, "db-migrate-orders-core-orders-core-orders-") {
+		t.Fatalf("%s: %d characters", n, len(n))
+	}
+	if n := Name("hr"); !strings.HasPrefix(n, "db-migrate-hr-") {
+		t.Fatalf("%s", n)
+	}
+}

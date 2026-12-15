@@ -338,6 +338,11 @@ func submitProject(ctx context.Context, env *mf.Env, r SubmitReq) (string, error
 		if project, err = env.ProjectFor(mf.WithProject(ctx, r.Project), ""); err != nil {
 			return "", fmt.Errorf("submit: %w", err)
 		}
+		// A new fleet: refuse a name too long for the project's datapacks before anything is
+		// stored or copied, not later in EnsureFleet.
+		if err := env.CheckFleetFits(project, r.Fleet); err != nil {
+			return "", fmt.Errorf("submit: %w", err)
+		}
 		return project, nil
 	}
 	if r.Project != "" && r.Project != project {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yugabyte/meko/src/extensions/db-migrate/internal/meko"
@@ -76,5 +77,34 @@ func TestSharedDatapacksAreNotTheFactorys(t *testing.T) {
 	}
 	if slices.Contains(m.deleted, "shared-pack") {
 		t.Fatal("a shared datapack was deleted")
+	}
+}
+
+// Every name DB Migrate gives a project's datapacks, its Meko project and its clusters fits Meko's
+// limits, and a fleet name that would push its datapacks past 60 characters is refused with the
+// longest that fits. A project's own names always fit: CheckName keeps it to 30 characters.
+func TestNamesFitMeko(t *testing.T) {
+	e := &Env{}
+	long := strings.Repeat("p", 30)
+	if err := CheckName("project", long); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{e.PolicyPack(long), e.GapsPack(long), e.MekoProjectName(long), ClusterName(strings.Repeat("f", 30))} {
+		if len(n) > MaxPackName {
+			t.Errorf("%s: %d characters", n, len(n))
+		}
+	}
+	if err := e.CheckFleetFits(long, strings.Repeat("f", 10)); err != nil {
+		t.Errorf("a 10-character fleet in a 30-character project: %v", err)
+	}
+	if len(e.TargetsPackIn(long, strings.Repeat("f", 10))) != MaxPackName {
+		t.Errorf("the longest fleet that fits doesn't fill %d characters", MaxPackName)
+	}
+	err := e.CheckFleetFits(long, strings.Repeat("f", 11))
+	if err == nil || !strings.Contains(err.Error(), "at most 10 characters") {
+		t.Errorf("an 11-character fleet in a 30-character project: %v", err)
+	}
+	if err := e.CheckFleetFits("acme", strings.Repeat("f", 30)); err != nil {
+		t.Errorf("a 30-character fleet in a short project: %v", err)
 	}
 }
