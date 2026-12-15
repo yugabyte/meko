@@ -252,3 +252,40 @@ func TestPDFRuledForm(t *testing.T) {
 		}
 	}
 }
+
+// A numbered heading whose parent wasn't found goes under no other number, only under what holds both.
+func TestPDFMissingParent(t *testing.T) {
+	got := tree(t, nil, join(one("2 Methods", 14, "Arial-BoldMT"), body(2), one("2.1 Data", 12, "Arial-BoldMT"), body(2),
+		one("3.2 Robustness", 12, "Arial-BoldMT"), body(2), one("3.2.1 Attacks", 11, "Arial-BoldMT"), body(2))...)
+	want := []string{"2 Methods", "2 Methods > 2.1 Data", "3.2 Robustness", "3.2 Robustness > 3.2.1 Attacks"}
+	if !slices.Equal(got, want) {
+		t.Errorf("sections %q, want %q", got, want)
+	}
+}
+
+// A paper's authors, above its abstract, are no section.
+func TestPDFAuthors(t *testing.T) {
+	got := tree(t, nil, join(one("Alice Smith and Bob Jones", 12, "Arial-BoldMT"), body(2),
+		one("Abstract", 12, "Arial-BoldMT"), body(2), one("1 Introduction", 12, "Arial-BoldMT"), body(2))...)
+	if want := []string{"", "Abstract", "1 Introduction"}; !slices.Equal(got, want) {
+		t.Errorf("sections %q, want %q", got, want)
+	}
+}
+
+// What a heading's text may be, and what is left of it.
+func TestPDFHeadingText(t *testing.T) {
+	for s, want := range map[string]string{
+		"Brown v. Board":           "Brown v. Board",
+		"Comparing Q1 and Q2":      "Comparing Q1 and Q2",
+		"Costs by year. We":        "Costs by year",
+		"\uFFFD Negative examples": "",
+		"(SWEM)":                   "",
+		"B r u c eI":               "",
+		"Alice Smith1 Bob Jones2":  "",
+	} {
+		got := tree(t, nil, join(body(2), one(s, 13, "Arial-BoldMT"), body(2))...)
+		if last := got[len(got)-1]; last != want {
+			t.Errorf("%q: section %q, want %q", s, last, want)
+		}
+	}
+}

@@ -366,7 +366,7 @@ const labelScale = 1.15
 // markTables sets which of a page's lines are in one of its tables, or label one: right over its first
 // row. A line in clearly larger letters than the table's is a heading beside it.
 func markTables(lines []textLine, cells []cell, rules []box) {
-	mark := func(in func(l textLine, y float64) bool) {
+	mark := func(in func(l textLine, y float64) bool, set func(l *textLine)) {
 		var inside []int
 		letters := map[float64]int{}
 		for i, l := range lines {
@@ -385,7 +385,7 @@ func markTables(lines []textLine, cells []cell, rules []box) {
 		}
 		for _, i := range inside {
 			if lines[i].size <= usual*labelScale {
-				lines[i].table = true
+				set(&lines[i])
 			}
 		}
 	}
@@ -393,11 +393,11 @@ func markTables(lines []textLine, cells []cell, rules []box) {
 		mark(func(l textLine, y float64) bool {
 			x := (l.x0 + l.x1) / 2
 			return x >= g.x0 && x <= g.x1 && y >= g.y0 && y <= g.y1 && cellHeight(g, rules, x, y) <= tallCell*l.size
-		})
+		}, func(l *textLine) { l.table = true })
 	}
 	for _, g := range tableRows(cells) {
 		mark(func(l textLine, y float64) bool {
 			return l.x0 <= g.x1 && l.x1 >= g.x0 && y >= g.y0-0.5*l.size && y <= g.y1+1.2*l.size
-		})
+		}, func(l *textLine) { l.row = true })
 	}
 }

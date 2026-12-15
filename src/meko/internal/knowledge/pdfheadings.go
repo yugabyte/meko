@@ -33,7 +33,8 @@ type textLine struct {
 	italic     bool // nearly all its letters are in an italic font
 	caps       bool // all its letters are capitals
 	gaps       bool // it has a gap like a table row's, past a number at its start
-	table      bool // it's in a table, or labels one (markTables)
+	table      bool // it's in a table with drawn lines (markTables)
+	row        bool // it's in a table without, or labels one
 }
 
 // boldFonts are what fonts' names call their bold weights. Medi is Nimbus's (LaTeX's Times), CMBX and
@@ -118,8 +119,9 @@ func lineOf(pieces []pdf.Text, start, end, page int) textLine {
 type pdfHeading struct {
 	first, last int
 	text        string
-	depth       int  // how deep its number is ("3.1" is 2), or 0 without one
-	series      byte // what its number counts in: '1', 'I' or 'A'
+	number      string // "3.1", or "" without one
+	depth       int    // how deep its number is ("3.1" is 2), or 0 without one
+	series      byte   // what its number counts in: '1', 'I' or 'A'
 	size        float64
 	bold, caps  bool
 	italic      bool
@@ -128,6 +130,9 @@ type pdfHeading struct {
 // under says whether h belongs under heading p before it: its number is deeper, or, when numbers
 // don't settle it, it's smaller, or as large and less marked (not in capitals, not bold, in italics).
 func (h pdfHeading) under(p pdfHeading) bool {
+	if h.depth > 1 && p.depth > 0 && h.series == p.series { // not "4.2" under "3", when "4" wasn't found
+		return strings.HasPrefix(h.number, p.number+".")
+	}
 	if h.depth > 0 && p.depth > 0 && (h.depth != p.depth || h.series == p.series) {
 		return h.depth > p.depth
 	}
@@ -150,8 +155,14 @@ var (
 	// caption starts a figure's or a table's caption.
 	caption = regexp.MustCompile(`(?i)^(?:fig(?:ure|\.)?|table|tab\.|chart|exhibit|algorithm|listing|scheme)\s*` +
 		`[\dIVXA-Z]+(?:[.\-]\d+)*\s*(?:[.:|)–—-]|$)`)
-	hasWord = regexp.MustCompile(`\p{L}{2}`) // unlike "B C D", a spreadsheet's columns
-	digits  = regexp.MustCompile(`\d+`)
+	// nextSentence is a sentence's first word after another's end, which "v." and "Dept." aren't.
+	nextSentence = regexp.MustCompile(`\p{Ll}{4}(\. \p{Lu}\p{Ll}*)$`)
+	// tableNumber starts a numbered heading that can't be a row of a table with no drawn lines.
+	tableNumber = regexp.MustCompile(`^\d{1,2}(?:\.\d{1,2})*\.?\s+\p{Lu}`)
+	// abstract starts a paper's abstract, which its authors' names come before.
+	abstract = regexp.MustCompile(`(?i)^(?:abstract|summary|zusammenfassung|r[ée]sum[ée]n?)\b`)
+	hasWord  = regexp.MustCompile(`\p{L}{2}`) // unlike "B C D", a spreadsheet's columns
+	digits   = regexp.MustCompile(`\d+`)
 )
 
 // pdfHeadings finds a PDF's headings by how they look: at most maxHeadingLines lines in one style
@@ -180,7 +191,22 @@ func pdfHeadings(text string, lines []textLine) []pdfHeading {
 		}
 		i = j
 	}
-	return out
+	return dropAuthors(text, lines, out)
+}
+
+// dropAuthors drops the headings before a paper's abstract, on its page: its authors, not its sections.
+func dropAuthors(text string, lines []textLine, heads []pdfHeading) []pdfHeading {
+	for i, l := range lines {
+		if l.page > lines[0].page+1 {
+			break
+		}
+		if abstract.MatchString(lineText(text, l)) {
+			return slices.DeleteFunc(heads, func(h pdfHeading) bool {
+				return h.first < i && lines[h.first].page == l.page && h.depth == 0
+			})
+		}
+	}
+	return heads
 }
 
 func lineText(text string, l textLine) string { return strings.TrimSpace(text[l.start:l.end]) }
@@ -270,6 +296,9 @@ func couldHead(text string, l textLine) bool {
 		return false
 	}
 	s := lineText(text, l)
+	if l.row && !tableNumber.MatchString(s) {
+		return false
+	}
 	name := s[len(headingNumber.FindString(s)):] // "2.1 Data" is judged by "Data"
 	if name == "" {                              // "Appendix A:", its name on the next line
 		name = s
@@ -312,8 +341,11 @@ func inBlock(lines []textLine, i, j int) bool {
 }
 
 // notHeading is in lines that may stand out but head nothing: a contents page's dot leaders,
-// addresses on the web or by mail, list items, and people's names with an initial ("Alice B. Smith").
-var notHeading = regexp.MustCompile(`\.{4}|(?:\. ){4}|://|www\.|\S@\S|^[•●▪■◦‣·*–-]|` +
+// addresses on the web or by mail, list items (their bullet may not decode), words all in brackets,
+// letters set apart, names with their affiliations' numbers ("Alice Smith1 Bob Jones2"), and people's
+// names with an initial ("Alice B. Smith").
+var notHeading = regexp.MustCompile(`\.{4}|(?:\. ){4}|://|www\.|\S@\S|^[^\p{L}\p{M}\p{N}(\[“"'‘«¿¡§#]|^\([^()]*\)$|` +
+	`(?:^| )\p{L} \p{Ll} \p{L} |\p{Ll}\d[, ].*\p{Ll}\d(?:[, ]|$)|` +
 	`^(?:\p{Lu}[\p{L}’'-]+ )+\p{Lu}\. ?\p{Lu}[\p{L}’'-]+$`)
 
 // wordy says whether at least share of s, less its spaces, is letters.
@@ -375,6 +407,10 @@ func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
 		parts = append(parts, lineText(text, l))
 	}
 	s := strings.Join(strings.Fields(cleanText(strings.Join(parts, "\n"))), " ")
+	// "Costs by year. We": a bold opening, and its text's first word
+	if m := nextSentence.FindStringSubmatchIndex(s); m != nil {
+		s = s[:m[2]]
+	}
 	bare := s[len(headingNumber.FindString(s)):] // "1)" opens no bracket
 	if runes(s) > maxHeading || !lines[i].caps && !hasWord.MatchString(s) || !balanced(bare) {
 		return pdfHeading{}, false
@@ -382,7 +418,7 @@ func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
 	h := pdfHeading{first: i, last: j - 1, text: s, size: lines[i].size, bold: lines[i].bold,
 		caps: lines[i].caps, italic: lines[i].italic}
 	if m := headingNumber.FindStringSubmatch(s); m != nil {
-		h.depth = strings.Count(m[1], ".") + 1
+		h.number, h.depth = m[1], strings.Count(m[1], ".")+1
 		switch first := strings.SplitN(m[1], ".", 2)[0]; {
 		case first[0] <= '9':
 			h.series = '1'
