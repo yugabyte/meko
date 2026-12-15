@@ -1,0 +1,8 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    { "table": "fulfil.Warehouse", "rows": 120, "data_kb": 64, "index_kb": 32 },
+    { "table": "fulfil.Shipment", "rows": 3000000, "data_kb": 421875, "index_kb": 105468 },
+    { "table": "fulfil.WarehouseStaging", "rows": 0, "data_kb": 0, "index_kb": 0 }
+  ]
+}

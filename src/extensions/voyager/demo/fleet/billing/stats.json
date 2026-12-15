@@ -1,0 +1,29 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Account",
+      "rows": 2500000,
+      "data_kb": 439453,
+      "index_kb": 109863
+    },
+    {
+      "table": "dbo.Invoice",
+      "rows": 1250000,
+      "data_kb": 219726,
+      "index_kb": 54931
+    },
+    {
+      "table": "dbo.Payment",
+      "rows": 833333,
+      "data_kb": 146484,
+      "index_kb": 36621
+    },
+    {
+      "table": "dbo.PaymentAllocation",
+      "rows": 625000,
+      "data_kb": 109863,
+      "index_kb": 27465
+    }
+  ]
+}

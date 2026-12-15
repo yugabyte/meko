@@ -1,7 +1,7 @@
 # The issue skill (.claude/skills/issue/SKILL.md) writes agents' bug reports with these headings:
 # change both together.
 name: Bug report
-description: Something in Meko, Kode or Present doesn't work as it should.
+description: Something in Meko, Kode, Present or Voyager doesn't work as it should.
 type: Bug
 labels: [bug]
 body:
@@ -18,6 +18,7 @@ body:
         - Meko
         - Kode
         - Present
+        - Voyager
         - Not sure
     validations:
       required: true

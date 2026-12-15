@@ -1,0 +1,29 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "rpt.Store",
+      "rows": 9000000,
+      "data_kb": 1582031,
+      "index_kb": 395507
+    },
+    {
+      "table": "rpt.DailySales",
+      "rows": 4500000,
+      "data_kb": 791015,
+      "index_kb": 197753
+    },
+    {
+      "table": "rpt.DailySalesLanding",
+      "rows": 0,
+      "data_kb": 0,
+      "index_kb": 0
+    },
+    {
+      "table": "rpt.Rebate",
+      "rows": 2250000,
+      "data_kb": 395507,
+      "index_kb": 98876
+    }
+  ]
+}

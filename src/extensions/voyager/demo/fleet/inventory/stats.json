@@ -1,0 +1,29 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Warehouse",
+      "rows": 150000,
+      "data_kb": 26367,
+      "index_kb": 6591
+    },
+    {
+      "table": "dbo.Product",
+      "rows": 75000,
+      "data_kb": 13183,
+      "index_kb": 3295
+    },
+    {
+      "table": "dbo.StockLevel",
+      "rows": 50000,
+      "data_kb": 8789,
+      "index_kb": 2197
+    },
+    {
+      "table": "dbo.StockMovement",
+      "rows": 37500,
+      "data_kb": 6591,
+      "index_kb": 1647
+    }
+  ]
+}

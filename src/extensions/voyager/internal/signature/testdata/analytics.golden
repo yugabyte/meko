@@ -1,0 +1,14 @@
+sqlserver:feature:identity	feature	rpt.Rebate,rpt.Store
+sqlserver:feature:raise_error	feature	rpt.load_daily_sales
+sqlserver:feature:rowcount	feature	rpt.load_daily_sales
+sqlserver:fn:string_agg	fn	rpt.v_region_trend
+sqlserver:fn:sysdatetimeoffset	fn	rpt.DailySales,rpt.load_daily_sales
+sqlserver:proc:pattern=cursor+output_param+temp_table	pattern	rpt.claim_rebates
+sqlserver:proc:pattern=merge+output_param+try_catch	pattern	rpt.load_daily_sales
+sqlserver:type:date	type	rpt.DailySales,rpt.DailySalesLanding,rpt.Rebate,rpt.Store
+sqlserver:type:datetimeoffset	type	rpt.DailySales
+sqlserver:type:decimal	type	rpt.DailySales,rpt.DailySalesLanding,rpt.Rebate,rpt.claim_rebates
+sqlserver:type:int	type	rpt.DailySales,rpt.DailySalesLanding,rpt.Rebate,rpt.Store,rpt.claim_rebates,rpt.load_daily_sales
+sqlserver:type:nvarchar	type	rpt.Store
+sqlserver:type:varchar	type	rpt.DailySalesLanding,rpt.Store
+sqlserver:view:pattern=simple	pattern	rpt.v_region_trend

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/* Colors follow the factory's boundaries: accent (the factory), meko (green), target (indigo),
+   warn (amber: waiting on a person or agent), bad (red). */
+@theme {
+  --color-bg: #f3f5f7;
+  --color-surface: #ffffff;
+  --color-zone: #e9edf1;
+  --color-ink: #16202a;
+  --color-muted: #566373;
+  --color-line: #d3dae1;
+  --color-accent: #0a6c97;
+  --color-accent-bg: #e1f0f7;
+  --color-ok: #2b7a4b;
+  --color-ok-bg: #e5f2ea;
+  --color-warn: #9a5408;
+  --color-warn-bg: #fbefdc;
+  --color-bad: #b4231b;
+  --color-bad-bg: #fbe7e5;
+  --color-tgt: #3347b8;
+  --color-tgt-bg: #e8ebfb;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0e141a;
+    --color-surface: #151d25;
+    --color-zone: #1b252f;
+    --color-ink: #e3e9ef;
+    --color-muted: #98a5b2;
+    --color-line: #2e3b48;
+    --color-accent: #55b6e3;
+    --color-accent-bg: #13303f;
+    --color-ok: #66c48e;
+    --color-ok-bg: #12251a;
+    --color-warn: #e3a54e;
+    --color-warn-bg: #2a2113;
+    --color-bad: #f07167;
+    --color-bad-bg: #2d1514;
+    --color-tgt: #8d9bff;
+    --color-tgt-bg: #181d36;
+  }
+}
+
+html, body { background: var(--color-bg); color: var(--color-ink); }
+body { font-family: var(--font-sans); font-size: 14px; }
+code, pre, .mono { font-family: var(--font-mono); }
+::selection { background: var(--color-accent-bg); }

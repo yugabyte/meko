@@ -1,0 +1,35 @@
+{
+  "source": "scripts/export_stats.sql (sample values)",
+  "tables": [
+    {
+      "table": "dbo.Department",
+      "rows": 2000,
+      "data_kb": 351,
+      "index_kb": 87
+    },
+    {
+      "table": "dbo.Employee",
+      "rows": 1000,
+      "data_kb": 175,
+      "index_kb": 43
+    },
+    {
+      "table": "dbo.Position",
+      "rows": 666,
+      "data_kb": 117,
+      "index_kb": 29
+    },
+    {
+      "table": "dbo.EmployeePosition",
+      "rows": 500,
+      "data_kb": 87,
+      "index_kb": 21
+    },
+    {
+      "table": "dbo.TimeOff",
+      "rows": 400,
+      "data_kb": 70,
+      "index_kb": 17
+    }
+  ]
+}

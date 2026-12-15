@@ -16,6 +16,7 @@ body:
         - Meko
         - Kode
         - Present
+        - Voyager
         - The repo (CI, scripts, docs)
   - type: textarea
     id: context

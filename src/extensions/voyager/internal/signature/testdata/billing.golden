@@ -1,0 +1,15 @@
+sqlserver:feature:identity	feature	dbo.Account,dbo.Invoice,dbo.Payment,dbo.PaymentAllocation
+sqlserver:feature:top	feature	dbo.vTopDebtors
+sqlserver:feature:top_with_ties	feature	dbo.vTopDebtors
+sqlserver:fn:scope_identity	fn	dbo.usp_RecordPayment
+sqlserver:fn:sysdatetimeoffset	fn	dbo.Account,dbo.usp_RecordPayment
+sqlserver:proc:pattern=cursor+output_param+temp_table	pattern	dbo.usp_AllocatePayment
+sqlserver:proc:pattern=output_param	pattern	dbo.usp_RecordPayment
+sqlserver:type:char	type	dbo.Account
+sqlserver:type:date	type	dbo.Invoice
+sqlserver:type:datetimeoffset	type	dbo.Account,dbo.Invoice,dbo.Payment
+sqlserver:type:int	type	dbo.Account,dbo.Invoice,dbo.Payment,dbo.PaymentAllocation,dbo.usp_AllocatePayment,dbo.usp_RecordPayment
+sqlserver:type:money	type	dbo.Account,dbo.Invoice,dbo.Payment,dbo.PaymentAllocation,dbo.usp_AllocatePayment,dbo.usp_RecordPayment
+sqlserver:type:nvarchar	type	dbo.Account
+sqlserver:type:varchar	type	dbo.Account,dbo.Invoice,dbo.Payment,dbo.usp_RecordPayment
+sqlserver:view:pattern=simple	pattern	dbo.vTopDebtors

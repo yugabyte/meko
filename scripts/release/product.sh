@@ -22,8 +22,8 @@
 #   exclude       one for those that don't, even though scope matches them. Meko takes the
 #                 subjects that name meko, alone or in a list (feat(agentk,meko): ...), and
 #                 Present those that name present. Kode takes every subject but those that
-#                 name only meko or present (or presenter, Present's component before it was
-#                 present): agentk, repo, lists naming agentk or repo, and old subjects with no
+#                 name only meko, present (or presenter, Present's component before it was
+#                 present) or voyager (Voyager's): agentk, repo, lists naming agentk or repo, and old subjects with no
 #                 component or with the free-form one subjects had before 2026-10-20. So a
 #                 subject naming agentk and meko releases both
 #
@@ -47,7 +47,7 @@ case $product in
     tag_prefixes='kode-v agentk-v v'
     major=1
     scope='(\([^)]*\))?'
-    exclude='\((meko|present|presenter)(/[^,)]*)?(,(meko|present|presenter)(/[^,)]*)?)*\)'
+    exclude='\((meko|present|presenter|voyager)(/[^,)]*)?(,(meko|present|presenter|voyager)(/[^,)]*)?)*\)'
     ;;
   meko)
     tag_prefix=meko-v

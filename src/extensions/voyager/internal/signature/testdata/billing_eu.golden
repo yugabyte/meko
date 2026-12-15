@@ -1,0 +1,10 @@
+sqlserver:feature:identity	feature	dbo.Bill,dbo.Customer,dbo.Receipt,dbo.Settlement
+sqlserver:fn:sysdatetimeoffset	fn	dbo.Customer
+sqlserver:proc:pattern=cursor+output_param+temp_table	pattern	dbo.usp_SettleReceipt
+sqlserver:type:date	type	dbo.Bill
+sqlserver:type:datetimeoffset	type	dbo.Bill,dbo.Customer,dbo.Receipt
+sqlserver:type:int	type	dbo.Bill,dbo.Customer,dbo.Receipt,dbo.Settlement,dbo.usp_SettleReceipt
+sqlserver:type:money	type	dbo.Bill,dbo.Receipt,dbo.Settlement,dbo.usp_SettleReceipt
+sqlserver:type:nvarchar	type	dbo.Customer
+sqlserver:type:sql_variant	type	dbo.Customer
+sqlserver:type:varchar	type	dbo.Bill,dbo.Customer
