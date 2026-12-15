@@ -9,12 +9,17 @@ never pushes the rest of the page down. Token usage's table by session scrolls t
 the most recently used first (see [Token usage](token-usage.md)). Its chart stacks each day's code review tokens on the bar, and once a review has run, a **Code Reviews** section follows the Meko
 stats.
 
-**Share** sits in the project's header: it shares the whole project, through its dedicated
-datapack, and opens the Share dialog whenever there's a Meko; a Meko that doesn't share (one not
+The project home opens from the house at the right end of the session tabs (on a desktop, while the
+tabs show), from a project's name in the rail while the rail lists the sessions, from **Project home**
+in a session's ⋯ menu or sheet, and from the command palette. With the tabs, the home shows them too,
+the house selected.
+
+**Share** sits on each datapack's row. The dedicated datapack's shares the whole project and a shared
+one's shares that datapack (the Share dialog is titled with its name, and leaves out the project's PR reviewers, who need the dedicated datapack to open the project); each opens the Share dialog whenever there's a Meko; a Meko that doesn't share (one not
 linked to Meko Cloud) says so in the dialog, in its own words. With no Meko it says how to set
 one up first (**Set up Meko**, which says what's wrong with the Meko on this computer), and for a project without a
-dedicated datapack it offers **Add a dedicated datapack**. Meko itself refuses a share from someone who isn't the owner or a
-maintainer. See [Sharing a project](sharing.md).
+dedicated datapack the Datapacks box offers **Add a dedicated datapack**. Meko itself refuses a share from someone who isn't the owner or a
+maintainer, so for a contributor or viewer on a datapack (by Meko's word on the home), its Share says who can share it instead. See [Sharing a project](sharing.md).
 
 A project without a dedicated datapack says so in its Datapacks box, with **Add a dedicated
 datapack** (a new one, or one of yours; `POST /api/projects/:id/dedicated-datapack`), or **Add a

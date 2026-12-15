@@ -17,9 +17,12 @@ const GRANT_TEXT: Record<ShareGrant, { title: string; text: string }> = {
 };
 
 /**
- * Invite people to a project's dedicated datapack through Meko's share API: its share link first
- * (ShareLink.tsx), then the reviewers of the project's open PRs. The Emails field takes a list; addresses the lists shown already have
- * (as members or pending invites) are left out. Under it, the people invited before are suggested.
+ * Invite people to a datapack through Meko's share API: a project's dedicated datapack, which shares
+ * the project, or one of the shared datapacks attached to it (from the project home's rows). Its
+ * share link first (ShareLink.tsx), then, for the dedicated datapack only, the reviewers of the
+ * project's open PRs (they need the dedicated datapack to open the project, not a shared one). The
+ * Emails field takes a list; addresses the lists shown already have (as members or pending invites)
+ * are left out. Under it, the people invited before are suggested.
  */
 export function ShareDialog({
   projectId,
@@ -29,6 +32,7 @@ export function ShareDialog({
   onClose,
 }: {
   projectId: string;
+  /** What the dialog shares, for its title: the project's name for its dedicated datapack, else the datapack's. */
   projectName: string;
   datapack: DatapackRef;
   /** The session the dialog was opened from: its PR's reviewers come first. */
@@ -186,7 +190,9 @@ export function ShareDialog({
       <form className="stack" onSubmit={invite}>
         <span className="mono small muted share-dp">{datapack.name}</span>
         <ShareLink datapackId={datapack.id} />
-        <ShareReviewers projectId={projectId} focusSessionId={focusSessionId} people={people} onShare={shareReviewer} busy={busy !== null} />
+        {datapack.role === 'dedicated' && (
+          <ShareReviewers projectId={projectId} focusSessionId={focusSessionId} people={people} onShare={shareReviewer} busy={busy !== null} />
+        )}
         {!isProjectDatapack(datapack.name) && (
           <p className="hint">
             This datapack’s name doesn’t start with adlc/proj/, so Kode won’t offer it to them as a project. They can still
