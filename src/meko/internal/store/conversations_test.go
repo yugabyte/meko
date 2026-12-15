@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConversations(t *testing.T) {
@@ -367,9 +369,77 @@ func TestCheckFilter(t *testing.T) {
 		// eq takes a value, not another operator or a list.
 		{"n": map[string]any{"eq": map[string]any{"gt": 1.0}}}, {"n": map[string]any{"eq": []any{1.0, 2.0}}},
 		// A time takes an RFC 3339 time or a date.
-		{"created_at": map[string]any{"gte": "yesterday"}}, {"updated_at": 1.0}} {
+		{"created_at": map[string]any{"gte": "yesterday"}}, {"updated_at": 1.0},
+		// Nor does eq on a time take an operator or a list.
+		{"created_at": map[string]any{"eq": map[string]any{"gt": "2026-12-12"}}},
+		{"updatedAt": map[string]any{"eq": []any{"2026-12-12", "2026-12-13"}}}} {
 		if err := CheckFilter(f); err == nil {
 			t.Errorf("%v was accepted", f)
+		}
+	}
+}
+
+// A conversation's created_at and updated_at filter as times, as a memory's do (TestTimeFilters).
+func TestChunkSearchTimeFilters(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	for id, at := range map[string]string{ // created_at; updated_at is a day later
+		"early": "2026-12-12T09:00:00Z",
+		"half":  "2026-12-12T10:00:00.5Z",
+		"late":  "2026-12-12T22:30:00-05:00", // 2026-12-13T03:30:00Z
+	} {
+		c := Conversation{ID: id, DatapackID: "a", AgentID: "ag", Title: "t"}
+		if _, _, err := s.CreateConversation(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.AddMessage(ctx, "a", Message{ID: "m", ConversationID: id}, []string{id}); err != nil {
+			t.Fatal(err)
+		}
+		ts, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.w.ExecContext(ctx, "UPDATE conversations SET created_at = ?, updated_at = ? WHERE id = ?",
+			ts.UTC().Format(timeLayout), ts.Add(24*time.Hour).UTC().Format(timeLayout), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := s.PendingChunks(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]int64, 0, len(pending))
+	vs := make([][]float32, 0, len(pending))
+	for _, c := range pending {
+		ids, vs = append(ids, c.Rowid), append(vs, unit(1, 0, 0))
+	}
+	if err = s.PutChunkVectors(ctx, ids, vs); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		f    Filter
+		want string
+	}{
+		{Filter{"created_at": "2026-12-12T10:00:00.500Z"}, "half"}, // a reply's milliseconds
+		{Filter{"created_at": "2026-12-12T04:00:00-05:00"}, "early"},
+		{Filter{"created_at": map[string]any{"gte": "2026-12-12T10:00:00Z"}}, "half,late"},
+		{Filter{"created_at": map[string]any{"lte": "2026-12-12T10:00:00Z"}}, "early,half"},
+		{Filter{"created_at": "2026-12-12"}, "early,half"},
+		{Filter{"updated_at": "2026-12-14"}, "late"},
+		{Filter{"updatedAt": map[string]any{"lt": "2026-12-13"}}, ""},
+	} {
+		hits, serr := s.SearchChunksWhere(ctx, "a", unit(1, 0, 0), 10, "", c.f, "me")
+		if serr != nil {
+			t.Errorf("%v: %v", c.f, serr)
+			continue
+		}
+		got := make([]string, 0, len(hits))
+		for _, h := range hits {
+			got = append(got, h.ConversationID)
+		}
+		slices.Sort(got)
+		if g := strings.Join(got, ","); g != c.want {
+			t.Errorf("%v: %s, want %s", c.f, g, c.want)
 		}
 	}
 }

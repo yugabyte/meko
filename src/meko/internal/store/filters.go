@@ -259,6 +259,9 @@ func timeCondition(fd field, v any) (string, []any, error) {
 				}
 				return in(list)
 			case "eq":
+				if !scalar(arg) { // as in condition: eq takes a value, never another operator or a list
+					return "", nil, fmt.Errorf("eq needs a string, number, boolean or null")
+				}
 				return timeCondition(fd, arg)
 			case "ne":
 				if arg == nil {
