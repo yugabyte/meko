@@ -6,7 +6,7 @@ findings by severity: **blocker** (breaks a rule below, loses data, or opens a s
 
 - [ ] `make test` and `make lint` pass in `src/meko`; new behavior has a test.
 - [ ] Tests never reach this machine's own extensions (an installed `me_kode`, or `me_koder`,
-      `agentk` and `agent-k-local`, its old names, or `me_present`): PATH stays
+      `agentk` and `agent-k-local`, its old names, `me_present` or `me_voyager`): PATH stays
       `/usr/bin:/bin` (`noRealExtensions`) while anything can run one, and cleanups that run Meko
       commands leave the extensions alone (`setup`'s `stop --keep-extensions`), since cleanups run
       last first and `t.Setenv` has restored PATH by then. A real `meko kode stop` ends every session.
