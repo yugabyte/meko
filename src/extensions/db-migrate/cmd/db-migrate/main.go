@@ -180,7 +180,9 @@ func serve(cfg config.Config) error {
 	// The pid file goes last, once everything else is closed: stop waits for this process to exit,
 	// and a pid file that outlives the store says it's still shutting down.
 	pidFile := cfg.Path("run", "server.pid")
-	defer removeOwnPid(pidFile)
+	defer removeIfNames(pidFile, os.Getpid())
+	launcherFile := cfg.Path("run", "launcher.pid")
+	defer removeIfNames(launcherFile, os.Getppid())
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	log, lf, err := newLogger(cfg)
@@ -231,6 +233,13 @@ func serve(cfg config.Config) error {
 	srv := &server.Server{F: f, Log: log, Web: web}
 	_ = os.MkdirAll(cfg.Path("run"), 0o700)
 	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+	// On probation meko _launch runs this server as its child, and holds the release's in-use lock
+	// until it exits itself: stop signals it, so it counts the stop as one, and waits for it too.
+	if os.Getenv("MEKO_LAUNCHED") != "" && isLauncher(os.Getppid()) {
+		_ = os.WriteFile(launcherFile, []byte(strconv.Itoa(os.Getppid())), 0o600)
+	} else {
+		_ = os.Remove(launcherFile)
+	}
 	go func() {
 		if err := orch.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Error("orchestrator stopped", "error", err)
@@ -265,10 +274,9 @@ func selftest() error {
 	return nil
 }
 
-// removeOwnPid removes the pid file if it still names this process (a newer server may have
-// written its own).
-func removeOwnPid(path string) {
-	if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) == strconv.Itoa(os.Getpid()) {
+// removeIfNames removes a pid file if it still names pid (a newer server may have written its own).
+func removeIfNames(path string, pid int) {
+	if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) == strconv.Itoa(pid) {
 		_ = os.Remove(path)
 	}
 }
@@ -317,6 +325,38 @@ var serveArgs = regexp.MustCompile(`(me_db_migrate|db-migrate) serve(\s|$)`)
 func isServer(p int) bool {
 	out, err := exec.Command("ps", "-p", strconv.Itoa(p), "-o", "args=").Output()
 	return err == nil && serveArgs.Match(out)
+}
+
+// launcherPid is the meko _launch that runs the server on probation, or 0.
+func launcherPid(cfg config.Config) int {
+	b, err := os.ReadFile(cfg.Path("run", "launcher.pid"))
+	if err != nil {
+		return 0
+	}
+	p, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if p <= 0 || syscall.Kill(p, 0) != nil || !isLauncher(p) {
+		return 0
+	}
+	return p
+}
+
+var launchArgs = regexp.MustCompile(`_launch db-migrate\s`)
+
+// isLauncher is whether process p is meko _launch running DB Migrate.
+func isLauncher(p int) bool {
+	out, err := exec.Command("ps", "-p", strconv.Itoa(p), "-o", "args=").Output()
+	return err == nil && launchArgs.Match(out)
+}
+
+// waitGone waits up to d for alive to turn false, and says whether it did.
+func waitGone(alive func() bool, d time.Duration) bool {
+	for end := time.Now().Add(d); alive(); {
+		if time.Now().After(end) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
 }
 
 // socketAnswers is whether a server answers on the socket (a file left by one that was killed doesn't).
@@ -405,16 +445,23 @@ func stop(cfg config.Config) error {
 		}
 		return nil
 	}
-	// Wait for the process itself, not its pid file: until it exits it holds its store and, under
-	// meko _launch, its release's in-use lock, which meko extension delete checks right after.
-	_ = syscall.Kill(p, syscall.SIGTERM)
-	for i := 0; i < 100 && syscall.Kill(p, 0) == nil; i++ {
-		time.Sleep(100 * time.Millisecond)
+	// Wait for the processes themselves, not the pid file: until they exit, the server holds its
+	// store, and it or the meko _launch that runs it on probation holds the release's in-use lock,
+	// which meko extension delete checks right after. On probation the signal goes to meko _launch,
+	// which passes it on and so doesn't count the stop as a failed start.
+	l := launcherPid(cfg)
+	target := p
+	if l != 0 {
+		target = l
 	}
-	if syscall.Kill(p, 0) == nil {
+	_ = syscall.Kill(target, syscall.SIGTERM)
+	alive := func() bool { return syscall.Kill(p, 0) == nil || (l != 0 && syscall.Kill(l, 0) == nil) }
+	if !waitGone(alive, 10*time.Second) {
 		_ = syscall.Kill(p, syscall.SIGKILL)
-		// Its own cleanup never ran, so the pid file is left for this to remove.
+		waitGone(alive, 5*time.Second)
+		// Its own cleanup never ran, so the pid files are left for this to remove.
 		_ = os.Remove(cfg.Path("run", "server.pid"))
+		_ = os.Remove(cfg.Path("run", "launcher.pid"))
 	}
 	if os.Getenv("MEKO_SUMMARY") == "1" {
 		summary("✓", "stopped; migrations resume from their saved stage on the next start")

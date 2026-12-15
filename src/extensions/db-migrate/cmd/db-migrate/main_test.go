@@ -36,6 +36,46 @@ func TestPidIsADBMigrateServer(t *testing.T) {
 	}
 }
 
+// On probation stop signals meko _launch, which passes the signal on and holds the release's
+// in-use lock until it exits itself: stop returns only once both are gone.
+func TestStopWaitsForMekoLaunch(t *testing.T) {
+	cfg := config.Config{Home: t.TempDir()}
+	_ = os.MkdirAll(cfg.Path("run"), 0o700)
+	server := exec.Command("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 0.05; done", "me_db_migrate", "serve")
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Like meko _launch: on SIGTERM it signals its child, then takes a while to exit.
+	launcher := exec.Command("sh", "-c", "trap 'kill $SRV; sleep 0.5; exit 0' TERM; while :; do sleep 0.05; done",
+		"meko", "_launch", "db-migrate", "me_db_migrate", "serve")
+	launcher.Env = append(os.Environ(), "SRV="+strconv.Itoa(server.Process.Pid))
+	if err := launcher.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := map[string]chan struct{}{}
+	for name, c := range map[string]*exec.Cmd{"server": server, "launcher": launcher} {
+		ch := make(chan struct{})
+		done[name] = ch
+		go func(c *exec.Cmd) { _ = c.Wait(); close(ch) }(c) // reaped, so a pid that exited is gone
+		defer func(c *exec.Cmd) { _ = c.Process.Kill() }(c)
+	}
+	_ = os.WriteFile(cfg.Path("run", "server.pid"), []byte(strconv.Itoa(server.Process.Pid)), 0o600)
+	_ = os.WriteFile(cfg.Path("run", "launcher.pid"), []byte(strconv.Itoa(launcher.Process.Pid)), 0o600)
+	if launcherPid(cfg) != launcher.Process.Pid {
+		t.Fatal("the launcher isn't taken for meko _launch")
+	}
+	if err := stop(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for name, ch := range done {
+		select {
+		case <-ch:
+		default:
+			t.Errorf("stop returned while the %s still ran", name)
+		}
+	}
+}
+
 // A second serve stops before it opens the database or starts an orchestrator when another
 // server answers on the socket.
 func TestServeRefusesWhileAnotherServes(t *testing.T) {
