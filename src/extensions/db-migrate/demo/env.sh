@@ -22,7 +22,8 @@ export PATH=$MEKO_SRC/bin:$DB_MIGRATE_ROOT/bin:$HOME/.local/bin:$PATH
 # its own data folder and its own ports. MEKO_HOME selects everything else (pid and port files,
 # sockets, token, certificates, the extension registry, the factory's folder). Unix sockets live
 # under it, and a socket's path can't be longer than about 103 bytes (the factory's is MEKO_HOME
-# plus 35), so it is a short path in the home folder. DB_MIGRATE_MEKO_HOME picks another.
+# plus 38: /extensions/db-migrate/run/server.sock), so it is a short path in the home folder.
+# DB_MIGRATE_MEKO_HOME picks another.
 export MEKO_HOME=${DB_MIGRATE_MEKO_HOME:-$HOME/.meko-db-migrate-demo}
 export MEKO_PORT=${MEKO_PORT:-17777}                 # Meko's one port: web UI, /ext/db-migrate/, MCP and API
 export MEKO_URL=http://127.0.0.1:${MEKO_PORT}/mcp    # what the factory talks to
