@@ -37,7 +37,8 @@ func Open(dsn, database string) (*sql.DB, error) {
 	return db, nil
 }
 
-func q(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
+// Quote brackets a SQL Server identifier, doubling any ] in it.
+func Quote(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
 
 const setOpts = "SET ANSI_NULLS ON\nGO\nSET QUOTED_IDENTIFIER ON\nGO\n"
 
@@ -51,7 +52,7 @@ func Extract(ctx context.Context, db *sql.DB, dir string) error {
 		return fmt.Errorf("source: %w", err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "/* Extracted live by voyager from database [%s] over a read-only login */\nUSE %s\nGO\n", dbName, q(dbName))
+	fmt.Fprintf(&b, "/* Extracted live by voyager from database [%s] over a read-only login */\nUSE %s\nGO\n", dbName, Quote(dbName))
 	steps := []func(context.Context, *sql.DB, *strings.Builder, string) error{
 		assemblies, aliasTypes, tables, defaults, foreignKeys, checks, indexes, modules, synonyms,
 	}
@@ -81,7 +82,7 @@ func assemblies(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) e
 		if err := rows.Scan(&name, &perm); err != nil {
 			return err
 		}
-		fmt.Fprintf(b, "CREATE ASSEMBLY %s\nFROM 0x00\nWITH PERMISSION_SET = %s\nGO\n", q(name), strings.TrimSuffix(perm, "_ACCESS"))
+		fmt.Fprintf(b, "CREATE ASSEMBLY %s\nFROM 0x00\nWITH PERMISSION_SET = %s\nGO\n", Quote(name), strings.TrimSuffix(perm, "_ACCESS"))
 	}
 	return rows.Err()
 }
@@ -105,14 +106,14 @@ func aliasTypes(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) e
 		if nullable {
 			null = "NULL"
 		}
-		fmt.Fprintf(b, "CREATE TYPE %s.%s FROM %s %s\nGO\n", q(schema), q(name), typeText(base, maxLen, prec, scale), null)
+		fmt.Fprintf(b, "CREATE TYPE %s.%s FROM %s %s\nGO\n", Quote(schema), Quote(name), typeText(base, maxLen, prec, scale), null)
 	}
 	return rows.Err()
 }
 
 // typeText renders a column type the way SSMS scripts it: [nvarchar](100), [decimal](12, 2).
 func typeText(name string, maxLen, prec, scale int) string {
-	t := q(name)
+	t := Quote(name)
 	switch name {
 	case "varchar", "char", "varbinary", "binary":
 		if maxLen == -1 {
@@ -228,7 +229,7 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 				dir = "DESC"
 			}
 			k := &t.keys[len(t.keys)-1]
-			k.cols = append(k.cols, q(col)+" "+dir)
+			k.cols = append(k.cols, Quote(col)+" "+dir)
 		}
 		krow.Close()
 		if err := krow.Err(); err != nil {
@@ -237,11 +238,11 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 	}
 	for _, t := range list {
 		b.WriteString(setOpts)
-		fmt.Fprintf(b, "CREATE TABLE %s.%s(\n", q(t.schema), q(t.name))
+		fmt.Fprintf(b, "CREATE TABLE %s.%s(\n", Quote(t.schema), Quote(t.name))
 		var lines []string
 		for _, c := range t.cols {
 			if c.computed != "" {
-				l := fmt.Sprintf("\t%s  AS %s", q(c.name), c.computed)
+				l := fmt.Sprintf("\t%s  AS %s", Quote(c.name), c.computed)
 				if c.persisted {
 					l += " PERSISTED"
 				}
@@ -250,9 +251,9 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 			}
 			typ := typeText(c.typ, c.maxLen, c.prec, c.scale)
 			if c.userType {
-				typ = q(c.schemaOfType) + "." + q(c.typ)
+				typ = Quote(c.schemaOfType) + "." + Quote(c.typ)
 			}
-			l := fmt.Sprintf("\t%s %s", q(c.name), typ)
+			l := fmt.Sprintf("\t%s %s", Quote(c.name), typ)
 			if c.identity {
 				l += fmt.Sprintf(" IDENTITY(%s,%s)", c.seed, c.incr)
 			}
@@ -272,7 +273,7 @@ func tables(ctx context.Context, db *sql.DB, b *strings.Builder, dbCollation str
 				cl = "CLUSTERED"
 			}
 			lines = append(lines, fmt.Sprintf(" CONSTRAINT %s %s %s\n(\n\t%s\n)WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]",
-				q(k.name), k.kind, cl, strings.Join(k.cols, ",\n\t")))
+				Quote(k.name), k.kind, cl, strings.Join(k.cols, ",\n\t")))
 		}
 		b.WriteString(strings.Join(lines, ",\n"))
 		b.WriteString("\n) ON [PRIMARY]\nGO\n")
@@ -293,7 +294,7 @@ func defaults(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) err
 		if err := rows.Scan(&schema, &table, &name, &def, &col); err != nil {
 			return err
 		}
-		fmt.Fprintf(b, "ALTER TABLE %s.%s ADD  CONSTRAINT %s  DEFAULT %s FOR %s\nGO\n", q(schema), q(table), q(name), def, q(col))
+		fmt.Fprintf(b, "ALTER TABLE %s.%s ADD  CONSTRAINT %s  DEFAULT %s FOR %s\nGO\n", Quote(schema), Quote(table), Quote(name), def, Quote(col))
 	}
 	return rows.Err()
 }
@@ -327,16 +328,16 @@ func foreignKeys(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) 
 			last = id
 		}
 		cur := list[len(list)-1]
-		cur.cols = append(cur.cols, q(col))
-		cur.rcols = append(cur.rcols, q(rcol))
+		cur.cols = append(cur.cols, Quote(col))
+		cur.rcols = append(cur.rcols, Quote(rcol))
 	}
 	for _, f := range list {
 		fmt.Fprintf(b, "ALTER TABLE %s.%s  WITH CHECK ADD  CONSTRAINT %s FOREIGN KEY(%s)\nREFERENCES %s.%s (%s)\n",
-			q(f.schema), q(f.table), q(f.name), strings.Join(f.cols, ", "), q(f.rschema), q(f.rtable), strings.Join(f.rcols, ", "))
+			Quote(f.schema), Quote(f.table), Quote(f.name), strings.Join(f.cols, ", "), Quote(f.rschema), Quote(f.rtable), strings.Join(f.rcols, ", "))
 		if f.onDelete != "NO_ACTION" {
 			fmt.Fprintf(b, "ON DELETE %s\n", strings.ReplaceAll(f.onDelete, "_", " "))
 		}
-		fmt.Fprintf(b, "GO\nALTER TABLE %s.%s CHECK CONSTRAINT %s\nGO\n", q(f.schema), q(f.table), q(f.name))
+		fmt.Fprintf(b, "GO\nALTER TABLE %s.%s CHECK CONSTRAINT %s\nGO\n", Quote(f.schema), Quote(f.table), Quote(f.name))
 	}
 	return rows.Err()
 }
@@ -355,7 +356,7 @@ func checks(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) error
 			return err
 		}
 		fmt.Fprintf(b, "ALTER TABLE %s.%s  WITH CHECK ADD  CONSTRAINT %s CHECK  (%s)\nGO\nALTER TABLE %s.%s CHECK CONSTRAINT %s\nGO\n",
-			q(schema), q(table), q(name), def, q(schema), q(table), q(name))
+			Quote(schema), Quote(table), Quote(name), def, Quote(schema), Quote(table), Quote(name))
 	}
 	return rows.Err()
 }
@@ -392,21 +393,21 @@ func indexes(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) erro
 		}
 		cur := list[len(list)-1]
 		if incl {
-			cur.include = append(cur.include, q(col))
+			cur.include = append(cur.include, Quote(col))
 			continue
 		}
 		dir := "ASC"
 		if desc {
 			dir = "DESC"
 		}
-		cur.cols = append(cur.cols, q(col)+" "+dir)
+		cur.cols = append(cur.cols, Quote(col)+" "+dir)
 	}
 	for _, x := range list {
 		u := ""
 		if x.unique {
 			u = "UNIQUE "
 		}
-		fmt.Fprintf(b, "CREATE %s%s INDEX %s ON %s.%s\n(\n\t%s\n)\n", u, x.kind, q(x.name), q(x.schema), q(x.table), strings.Join(x.cols, ",\n\t"))
+		fmt.Fprintf(b, "CREATE %s%s INDEX %s ON %s.%s\n(\n\t%s\n)\n", u, x.kind, Quote(x.name), Quote(x.schema), Quote(x.table), strings.Join(x.cols, ",\n\t"))
 		if len(x.include) > 0 {
 			fmt.Fprintf(b, "INCLUDE(%s)\n", strings.Join(x.include, ","))
 		}
@@ -468,7 +469,7 @@ func modules(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) erro
 		if err := clr.Scan(&schema, &name, &asm, &class, &method); err != nil {
 			return err
 		}
-		fmt.Fprintf(b, "CREATE FUNCTION %s.%s() RETURNS nvarchar(max)\nAS EXTERNAL NAME %s.%s.%s\nGO\n", q(schema), q(name), q(asm), q(class), q(method))
+		fmt.Fprintf(b, "CREATE FUNCTION %s.%s() RETURNS nvarchar(max)\nAS EXTERNAL NAME %s.%s.%s\nGO\n", Quote(schema), Quote(name), Quote(asm), Quote(class), Quote(method))
 	}
 	return clr.Err()
 }
@@ -484,7 +485,7 @@ func synonyms(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) err
 		if err := rows.Scan(&schema, &name, &base); err != nil {
 			return err
 		}
-		fmt.Fprintf(b, "CREATE SYNONYM %s.%s FOR %s\nGO\n", q(schema), q(name), base)
+		fmt.Fprintf(b, "CREATE SYNONYM %s.%s FOR %s\nGO\n", Quote(schema), Quote(name), base)
 	}
 	return rows.Err()
 }

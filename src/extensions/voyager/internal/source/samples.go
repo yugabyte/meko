@@ -151,14 +151,9 @@ func Samples(ctx context.Context, db *sql.DB, typ string, n int) ([]Sample, erro
 	seen := map[string]bool{}
 	var out []Sample
 	for _, c := range list {
-		ref := q(c.name)
-		lit, probe := sourceExprs(typ, ref)
-		from := q(c.schema) + "." + q(c.table)
-		query := fmt.Sprintf(`select top (%d) %s, %s from (
-			select min(%s) v from %s union all select max(%s) from %s
-			union all select top (%d) %s from %s where %s is not null group by %s order by checksum(%s)) s(%s)
-			where %s is not null`, n, strings.ReplaceAll(lit, ref, "v"), strings.ReplaceAll(probe, ref, "v"),
-			ref, from, ref, from, n, ref, from, ref, ref, ref, "v", "v")
+		ref := Quote(c.name)
+		from := Quote(c.schema) + "." + Quote(c.table)
+		query := samplesQuery(typ, from, ref, n)
 		rows, err := db.QueryContext(ctx, query)
 		if err != nil {
 			return nil, fmt.Errorf("samples of %s.%s: %w", from, ref, err)
@@ -186,4 +181,36 @@ func Samples(ctx context.Context, db *sql.DB, typ string, n int) ([]Sample, erro
 		out = out[:n]
 	}
 	return out, nil
+}
+
+// orderable says whether SQL Server can compare values of typ, so min, max, group by and checksum
+// work on them. LOB, xml and spatial types can't be compared.
+func orderable(typ string) bool {
+	switch strings.ToLower(typ) {
+	case "xml", "text", "ntext", "image", "geography", "geometry":
+		return false
+	}
+	return true
+}
+
+// samplesQuery is the query for up to n samples of column ref of table from: the column's min and
+// max, then a spread of distinct values. A type that can't be compared gets the first n values;
+// bit has no min or max, so it gets the spread only.
+func samplesQuery(typ, from, ref string, n int) string {
+	lit, probe := sourceExprs(typ, ref)
+	lit, probe = strings.ReplaceAll(lit, ref, "v"), strings.ReplaceAll(probe, ref, "v")
+	var inner string
+	switch {
+	case !orderable(typ):
+		inner = fmt.Sprintf("select top (%d) %s v from %s where %s is not null", n, ref, from, ref)
+	default:
+		// The ordered branch is a derived table of its own: a trailing ORDER BY would bind to the
+		// whole UNION ALL, which SQL Server refuses.
+		inner = fmt.Sprintf("select v from (select top (%d) %s v from %s where %s is not null group by %s order by checksum(%s)) x",
+			n, ref, from, ref, ref, ref)
+		if !strings.EqualFold(typ, "bit") {
+			inner = fmt.Sprintf("select min(%s) v from %s union all select max(%s) from %s union all ", ref, from, ref, from) + inner
+		}
+	}
+	return fmt.Sprintf("select top (%d) %s, %s from (%s) s(v) where v is not null", n, lit, probe, inner)
 }
