@@ -21,8 +21,11 @@ die() { echo "up.sh: $*" >&2; exit 1; }
 # Refuse to run against the default Meko: the commands must be the source builds and the data
 # folder must not be the default Meko's.
 [ -n "${MEKO_HOME:-}" ] || die "MEKO_HOME isn't set (demo/env.sh sets it)"
-case "$(realpath -m "$MEKO_HOME")" in
-  "$(realpath -m "$HOME/.meko")") die "MEKO_HOME is ~/.meko, the default Meko's data folder" ;;
+# canon is a folder with its links resolved, or the path as given when it doesn't exist yet
+# (realpath -m is GNU's only).
+canon() { if [ -d "$1" ]; then (cd "$1" && pwd -P); else printf '%s\n' "${1%/}"; fi; }
+case "$(canon "$MEKO_HOME")" in
+  "$(canon "$HOME/.meko")") die "MEKO_HOME is ~/.meko, the default Meko's data folder" ;;
 esac
 [ ${#MEKO_HOME} -le 48 ] || die "MEKO_HOME ($MEKO_HOME) is too long for its sockets: set VOYAGER_MEKO_HOME to a path of 48 bytes or fewer"
 for p in "$MEKO_PORT" "$VOYAGER_PORT"; do
@@ -64,10 +67,14 @@ case "$(meko extension list 2>&1)" in *"Voyager"*running*) ;; *) meko extension 
 meko voyager restart >/dev/null
 meko voyager status
 
+# This host's address: hostname -I is Linux's, ipconfig macOS's.
+ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
+[ -n "$ip" ] || ip=$(ipconfig getifaddr en0 2>/dev/null) || true
+[ -n "$ip" ] || ip=127.0.0.1
 cat <<EOF
 
 Ready.
-  Factory UI   http://${VOYAGER_ADDR/0.0.0.0/$(hostname -I | awk '{print $1}')}/   (also /ext/voyager/ in the Meko UI)
+  Factory UI   http://${VOYAGER_ADDR/0.0.0.0/$ip}/   (also /ext/voyager/ in the Meko UI)
   Meko UI      meko ui prints its link (port ${MEKO_PORT})
   Demo         demo/RUN.md
   Data folder  $MEKO_HOME   (an installed Meko in ~/.meko on port 7777 is separate and untouched)
