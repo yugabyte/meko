@@ -15,19 +15,30 @@ import (
 type SavedConnection struct {
 	Name   string `json:"name"`
 	Kind   string `json:"kind"`
-	Masked string `json:"url"` // the URL with the password as dots
+	Masked string `json:"url"` // the URL with the password hidden (xxxxx)
 }
 
-// MaskURL hides a URL's password.
+// MaskURL hides a URL's password, in its user part or in a password or pwd parameter. A URL that
+// doesn't parse isn't shown at all.
 func MaskURL(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
-		return raw
+	if err != nil {
+		return "(a connection URL that can't be read)"
 	}
-	if _, has := u.User.Password(); !has {
-		return raw
+	if u.RawQuery != "" {
+		q := u.Query()
+		masked := false
+		for k := range q {
+			if strings.EqualFold(k, "password") || strings.EqualFold(k, "pwd") {
+				q.Set(k, "xxxxx")
+				masked = true
+			}
+		}
+		if masked {
+			u.RawQuery = q.Encode()
+		}
 	}
-	return strings.Replace(raw, u.User.String()+"@", u.User.Username()+":••••••@", 1)
+	return u.Redacted()
 }
 
 // Connections lists a project's saved source connections.
