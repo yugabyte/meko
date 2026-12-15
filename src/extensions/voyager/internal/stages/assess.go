@@ -337,7 +337,7 @@ func Assess(ctx context.Context, env *mf.Env, m *Migration) error {
 		}
 	}
 	md := assessmentMarkdown(m, a)
-	_ = os.WriteFile(filepath.Join(outDir(env, m), "assessment.md"), []byte(md), 0o644)
+	_ = os.WriteFile(filepath.Join(outDir(env, m), "assessment.md"), []byte(md), 0o600)
 	fp, err := env.Pack(ctx, env.FleetPack(m.Fleet))
 	if err != nil {
 		return err

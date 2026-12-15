@@ -389,7 +389,7 @@ func MigrateData(ctx context.Context, env *mf.Env, m *Migration) error {
 	if err != nil {
 		return err
 	}
-	_ = os.WriteFile(filepath.Join(outDir(env, m), "copy.json"), b, 0o644)
+	_ = os.WriteFile(filepath.Join(outDir(env, m), "copy.json"), b, 0o600)
 	if err := setStatus(ctx, env, m.ID, Migrated, ""); err != nil {
 		return err
 	}
@@ -626,7 +626,7 @@ func Verify(ctx context.Context, env *mf.Env, m *Migration) error {
 	}
 	report := map[string]any{"tables": checks, "mismatched_tables": mismatches, "estimated_copy_hours": est, "actual_copy_hours": actual}
 	b, _ := json.MarshalIndent(report, "", "  ")
-	_ = os.WriteFile(filepath.Join(outDir(env, m), "verify.json"), b, 0o644)
+	_ = os.WriteFile(filepath.Join(outDir(env, m), "verify.json"), b, 0o600)
 	fp, err := env.Pack(ctx, env.FleetPack(m.Fleet))
 	if err != nil {
 		return err

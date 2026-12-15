@@ -470,7 +470,7 @@ func readFiles(env *mf.Env, r SubmitReq) (*sourceFiles, error) {
 // copyTo writes the files read into dir, and removes a stats.json left there by an earlier
 // submission when this one has none.
 func (fl *sourceFiles) copyTo(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	for _, f := range []string{"schema.sql", "stats.json"} {
@@ -482,7 +482,7 @@ func (fl *sourceFiles) copyTo(dir string) error {
 			}
 			continue
 		}
-		if err := os.WriteFile(p, b, 0o644); err != nil {
+		if err := os.WriteFile(p, b, 0o600); err != nil {
 			return err
 		}
 	}

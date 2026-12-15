@@ -74,7 +74,7 @@ func Ensure(root, name string) (string, error) {
 
 func install(root, name string) error {
 	dir := Dir(root, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	ents, err := fs.ReadDir(files, name)
@@ -93,7 +93,7 @@ func install(root, name string) error {
 		if have, err := os.ReadFile(p); err == nil && bytes.Equal(have, want) {
 			continue
 		}
-		if err := os.WriteFile(p, want, 0o644); err != nil {
+		if err := os.WriteFile(p, want, 0o600); err != nil {
 			return fmt.Errorf("sample %s: %w", name, err)
 		}
 	}

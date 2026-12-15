@@ -126,7 +126,7 @@ func PlanStage(ctx context.Context, env *mf.Env, m *Migration) error {
 	}
 	// Plan is numbers only. The target cluster is made by the test stage, the first one that needs it.
 	md := planMarkdown(m, p)
-	_ = os.WriteFile(filepath.Join(outDir(env, m), "plan.md"), []byte(md), 0o644)
+	_ = os.WriteFile(filepath.Join(outDir(env, m), "plan.md"), []byte(md), 0o600)
 	fp, err := env.Pack(ctx, env.FleetPack(m.Fleet))
 	if err != nil {
 		return err

@@ -172,7 +172,7 @@ func parseStats(b []byte) (*model.Stats, error) {
 // outDir is where human-readable outputs land locally.
 func outDir(env *mf.Env, m *Migration) string {
 	d := env.Cfg.Path("out", m.Fleet, m.Name)
-	_ = os.MkdirAll(d, 0o755)
+	_ = os.MkdirAll(d, 0o700)
 	return d
 }
 

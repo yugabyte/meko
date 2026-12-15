@@ -121,7 +121,7 @@ func NewFake(path string) (*Fake, error) {
 	if f.st.ConvInfo == nil {
 		f.st.ConvInfo = map[string]fakeConv{}
 	}
-	return f, os.MkdirAll(filepath.Dir(path), 0o755)
+	return f, os.MkdirAll(filepath.Dir(path), 0o700)
 }
 
 func (f *Fake) Kind() string { return "offline double (tests)" }
@@ -132,7 +132,7 @@ func (f *Fake) save() error {
 		return err
 	}
 	tmp := f.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, f.path)

@@ -253,8 +253,8 @@ func (e *Env) cacheArt(hash string, b []byte) {
 	e.arts[hash] = b
 	e.mu.Unlock()
 	dir := e.Cfg.Path("artifacts")
-	_ = os.MkdirAll(dir, 0o755)
-	_ = os.WriteFile(dir+"/"+hash, b, 0o644)
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.WriteFile(dir+"/"+hash, b, 0o600)
 }
 
 // Artifact loads an artifact payload by hash (memory cache, disk, then Meko).

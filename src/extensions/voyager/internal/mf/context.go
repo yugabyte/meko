@@ -88,9 +88,9 @@ func (e *Env) ResolveContext(ctx context.Context, fleet, migrationID, stage stri
 		res.RC, res.OrgVersion = rc, v
 		res.Sources = append(res.Sources, h.Marker.String())
 		e.Monitor.Outcome(ctx, out, "used org run context", nil)
-		_ = os.MkdirAll(filepath.Dir(lkg), 0o755)
+		_ = os.MkdirAll(filepath.Dir(lkg), 0o700)
 		b, _ := json.Marshal(rc)
-		_ = os.WriteFile(lkg, b, 0o644)
+		_ = os.WriteFile(lkg, b, 0o600)
 	} else {
 		b, err := os.ReadFile(lkg)
 		if err != nil {

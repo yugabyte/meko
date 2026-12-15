@@ -265,14 +265,14 @@ func translate(ctx context.Context, env *mf.Env, m *Migration, draft bool) (stat
 	full := assemble(m, res, ddl, tableSQL, codeSQL, draft)
 	out := outDir(env, m)
 	// The translated tables and code, apart (object_get shows an agent the target tables).
-	_ = os.WriteFile(filepath.Join(out, "workbench.json"), mustJSON(map[string]any{"tables": tableSQL, "code": codeSQL}), 0o644)
+	_ = os.WriteFile(filepath.Join(out, "workbench.json"), mustJSON(map[string]any{"tables": tableSQL, "code": codeSQL}), 0o600)
 	prov := t.provenance(ctx, ddl)
 	view := t.view(ctx, statuses, ddl)
 
 	if draft {
 		// The draft keeps its own files: the test stage writes schema.pg.sql, which apply reads.
-		_ = os.WriteFile(filepath.Join(out, "schema.draft.pg.sql"), []byte(full), 0o644)
-		_ = os.WriteFile(filepath.Join(out, "translate.json"), mustJSON(view), 0o644)
+		_ = os.WriteFile(filepath.Join(out, "schema.draft.pg.sql"), []byte(full), 0o600)
+		_ = os.WriteFile(filepath.Join(out, "translate.json"), mustJSON(view), 0o600)
 		status := Translated
 		if t.waiting > 0 {
 			status = Waiting
@@ -304,9 +304,9 @@ func translate(ctx context.Context, env *mf.Env, m *Migration, draft bool) (stat
 		return status, err
 	}
 
-	_ = os.WriteFile(filepath.Join(out, "schema.pg.sql"), []byte(full), 0o644)
-	_ = os.WriteFile(filepath.Join(out, "provenance.json"), mustJSON(prov), 0o644)
-	_ = os.WriteFile(filepath.Join(out, "test.json"), mustJSON(view), 0o644)
+	_ = os.WriteFile(filepath.Join(out, "schema.pg.sql"), []byte(full), 0o600)
+	_ = os.WriteFile(filepath.Join(out, "provenance.json"), mustJSON(prov), 0o600)
+	_ = os.WriteFile(filepath.Join(out, "test.json"), mustJSON(view), 0o600)
 
 	status, gateErr := NeedsReview, ""
 	if t.waiting > 0 {
@@ -328,7 +328,7 @@ func translate(ctx context.Context, env *mf.Env, m *Migration, draft bool) (stat
 		if gateErr != "" {
 			view.Gate = gateErr
 		}
-		_ = os.WriteFile(filepath.Join(out, "test.json"), mustJSON(view), 0o644)
+		_ = os.WriteFile(filepath.Join(out, "test.json"), mustJSON(view), 0o600)
 	}
 	art, err := env.PutFile(ctx, fp, m.Conv, m.Name+"-schema.pg.sql", "application/sql", []byte(full))
 	if err != nil {

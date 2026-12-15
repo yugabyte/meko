@@ -44,7 +44,7 @@ const setOpts = "SET ANSI_NULLS ON\nGO\nSET QUOTED_IDENTIFIER ON\nGO\n"
 
 // Extract writes <dir>/schema.sql and <dir>/stats.json for the database db is connected to.
 func Extract(ctx context.Context, db *sql.DB, dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	var dbName, dbCollation string
@@ -61,14 +61,14 @@ func Extract(ctx context.Context, db *sql.DB, dir string) error {
 			return fmt.Errorf("extract %s: %w", dbName, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "schema.sql"), []byte(b.String()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "schema.sql"), []byte(b.String()), 0o600); err != nil {
 		return err
 	}
 	stats, err := Stats(ctx, db)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "stats.json"), stats, 0o644)
+	return os.WriteFile(filepath.Join(dir, "stats.json"), stats, 0o600)
 }
 
 func assemblies(ctx context.Context, db *sql.DB, b *strings.Builder, _ string) error {
