@@ -213,19 +213,24 @@ export function ago(iso?: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+// behindMeko says whether Meko serves this page (at /ext/…), so Meko's own pages are on this site.
+const behindMeko = () => location.pathname.includes('/ext/');
+
 /** LinkMekoCloud is the one way to link from the factory: Meko's own settings page, where a person
  *  signs in. It opens in a new tab, so the page the person was on stays open and goes on by itself
  *  once Meko is linked. Behind Meko (/ext/…) that page is on the same site; at the factory's own
  *  address it isn't, so it says where to go instead. */
 export function LinkMekoCloud({ kind = 'primary' }: { kind?: ButtonKind }) {
-  if (location.pathname.includes('/ext/')) {
+  if (behindMeko()) {
     return <a href="/settings/meko-cloud" target="_blank" rel="noopener" className={buttonCls(kind)}>Link Meko Cloud</a>;
   }
   return <span className="text-[12.5px] text-muted">In Meko: Settings › Meko Cloud, or run <code className="font-mono">meko cloud-link</code></span>;
 }
 
-/** MekoLink opens a page of the Meko this factory runs behind (the whole window, not the frame). */
+/** MekoLink opens a page of the Meko this factory runs behind (the whole window, not the frame). At
+ *  the factory's own address that page isn't on this site, so it is plain text. */
 export function MekoLink({ path, children, className }: { path: string; children: ReactNode; className?: string }) {
+  if (!behindMeko()) return <span className={className}>{children}</span>;
   return <a href={path} target="_top" className={cx(linkCls, className)}>{children}</a>;
 }
 

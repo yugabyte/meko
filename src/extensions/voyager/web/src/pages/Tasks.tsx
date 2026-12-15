@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { dbHref, href, q, useData, type Status, type Task } from '../api';
+import { dbHref, go, href, q, useData, type Status, type Task } from '../api';
 import { Card, Chip, Code, Empty, Notice, Toggle, ago, cx, linkCls } from '../ui';
 import type { ProjectProps } from './Project';
 
@@ -25,14 +25,16 @@ export default function Tasks({ p, id }: ProjectProps & { id?: string }) {
   // A task opened by its link shows in the list it belongs to.
   const inAnswered = id ? answered?.some((t) => t.id === Number(id)) : false;
   useEffect(() => { if (inAnswered) setFilter('answered'); }, [inAnswered]);
+  // Another list: its first task shows, not the one picked in the other list.
+  const pick = (f: 'active' | 'answered') => { setFilter(f); if (id) go('p', p.name, 'tasks'); };
   const who = (st?.answerers ?? []).map((a) => ANSWERER[a] ?? a);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="max-w-[720px] text-[12.5px] leading-normal text-muted">What the factory has asked an agent to work out. Agents answer these on their own, and every answer is tested before it's used. You only need this page to see why something is slow or stuck.</p>
         <Toggle label="Which agent tasks" options={[
-          { label: `In progress ${active?.length ?? ''}`, on: filter === 'active', onClick: () => setFilter('active') },
-          { label: `Answered ${answered?.length ?? ''}`, on: filter === 'answered', onClick: () => setFilter('answered') },
+          { label: `In progress ${active?.length ?? ''}`, on: filter === 'active', onClick: () => pick('active') },
+          { label: `Answered ${answered?.length ?? ''}`, on: filter === 'answered', onClick: () => pick('answered') },
         ]} />
       </div>
 

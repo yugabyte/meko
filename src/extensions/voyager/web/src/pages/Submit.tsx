@@ -1,5 +1,5 @@
 import { Copy, Database } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, go, href, refresh, useData, type FleetView, type Sample } from '../api';
 import { Button, Dialog, LinkButton, MekoBox, Notice, RadioCard, cx, inputCls, plural } from '../ui';
 import type { ProjectProps } from './Project';
@@ -70,17 +70,20 @@ export default function Submit({ p, fleet: preset }: ProjectProps & { fleet?: st
   const ready = name !== '' && !elsewhere && count > 0 && (mode !== 'live' || connection !== '');
   const back = href('p', p.name);
 
+  // Each test, and each change to the connection, gets a new number: a reply to an older one is dropped.
+  const testRun = useRef(0);
   const test = async () => {
+    const n = ++testRun.current;
     setTesting(true);
     setTestErr('');
     setFound(null);
     try {
       const r = await api<{ databases: string[] }>('connections/test', { project: p.name, kind: 'sqlserver', connection });
-      setFound(r.databases ?? []);
+      if (n === testRun.current) setFound(r.databases ?? []);
     } catch (e: any) {
-      setTestErr(String(e?.message ?? e));
+      if (n === testRun.current) setTestErr(String(e?.message ?? e));
     }
-    setTesting(false);
+    if (n === testRun.current) setTesting(false);
   };
   const toggle = (db: string) => {
     setDbs((databases.includes(db) ? databases.filter((d) => d !== db) : [...databases, db]).join(', '));
@@ -102,7 +105,7 @@ export default function Submit({ p, fleet: preset }: ProjectProps & { fleet?: st
     }
   };
   // A different server may hold different databases: what the last test listed no longer applies.
-  const forget = () => { setFound(null); setTestErr(''); };
+  const forget = () => { testRun.current++; setTesting(false); setFound(null); setTestErr(''); };
 
   return (
     <Dialog title={<>Submit source databases to {p.name}</>} sub="The SQL Server databases you're migrating from: one or many."

@@ -1,6 +1,6 @@
 import { Check, PencilLine, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, dbHref, href, q, useData, type Review } from '../api';
+import { api, dbHref, go, href, q, useData, type Review } from '../api';
 import { ActionResult, Button, Card, Chip, Code, Empty, Notice, Toggle, ago, cx, linkCls, useAction } from '../ui';
 import { kindName } from './Database';
 import type { ProjectProps } from './Project';
@@ -38,13 +38,15 @@ export default function Reviews({ p, reload, id }: ProjectProps & { id?: string 
   // A review opened by its link shows in the list it belongs to.
   const linked = id ? all?.find((r) => r.id === Number(id)) : undefined;
   useEffect(() => { if (linked) setFilter(linked.status === 'open' ? 'open' : 'decided'); }, [linked?.id, linked?.status]);
+  // Another list: its first review shows, not the one picked in the other list.
+  const pick = (f: 'open' | 'decided') => { setFilter(f); if (id) go('p', p.name, 'reviews'); };
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-[12.5px] text-muted">Translations the factory wasn't sure of. Nothing here is applied to a target database until you decide.</p>
         <Toggle label="Which reviews" options={[
-          { label: `Open ${open?.length ?? ''}`, on: filter === 'open', onClick: () => setFilter('open') },
-          { label: `Decided ${decided?.length ?? ''}`, on: filter === 'decided', onClick: () => setFilter('decided') },
+          { label: `Open ${open?.length ?? ''}`, on: filter === 'open', onClick: () => pick('open') },
+          { label: `Decided ${decided?.length ?? ''}`, on: filter === 'decided', onClick: () => pick('decided') },
         ]} />
       </div>
       <div className="flex flex-wrap items-start gap-4">
