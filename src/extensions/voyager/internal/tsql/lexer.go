@@ -100,11 +100,19 @@ func Lex(src string) []Token {
 			start := i
 			i++
 			var b strings.Builder
-			for i < n && src[i] != '"' {
+			for i < n {
+				if src[i] == '"' {
+					if i+1 < n && src[i+1] == '"' {
+						b.WriteByte('"')
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
 				b.WriteByte(src[i])
 				i++
 			}
-			i++
 			toks = append(toks, Token{Ident, b.String(), start, i})
 		case c == '\'' || ((c == 'N' || c == 'n') && i+1 < n && src[i+1] == '\''):
 			start := i

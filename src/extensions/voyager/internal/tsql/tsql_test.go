@@ -112,3 +112,16 @@ END`)
 		t.Errorf("features %v", o.Features)
 	}
 }
+
+func TestQuotedIdentEscapesAndUnclosed(t *testing.T) {
+	if got := Lex(`"a""b"`); len(got) != 1 || got[0].Text != `a"b` {
+		t.Fatalf(`Lex("a""b") = %+v, want one ident a"b`, got)
+	}
+	for _, src := range []string{`CREATE SYNONYM a FOR "abc`, `"abc`, `CREATE TABLE t (a int, b varchar(10) DEFAULT "x`} {
+		toks := Lex(src)
+		if last := toks[len(toks)-1]; last.End > len(src) {
+			t.Errorf("Lex(%q): last token ends at %d, past %d", src, last.End, len(src))
+		}
+		Parse(src) // must not panic
+	}
+}

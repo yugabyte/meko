@@ -115,7 +115,14 @@ func (p *parser) text(from, to int) string {
 	if from >= to || from >= len(p.toks) {
 		return ""
 	}
-	return strings.TrimSpace(p.src[p.toks[from].Start:p.toks[to-1].End])
+	start, end := p.toks[from].Start, p.toks[to-1].End
+	if end > len(p.src) {
+		end = len(p.src)
+	}
+	if start > end {
+		return ""
+	}
+	return strings.TrimSpace(p.src[start:end])
 }
 
 // splitTop splits tokens [from, to) on top-level commas.
