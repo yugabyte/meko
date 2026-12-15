@@ -311,7 +311,10 @@ func runClient(cfg config.Config, cmd string, args []string) error {
 			}
 			return w.Flush()
 		case "show":
-			if err := a.do("GET", "/api/tasks/"+pos[1], nil, &raw); err != nil {
+			if len(pos) != 2 {
+				return fmt.Errorf("tasks show ID")
+			}
+			if err := a.do("GET", "/api/tasks/"+url.PathEscape(pos[1]), nil, &raw); err != nil {
 				return err
 			}
 			fmt.Println(string(raw))
@@ -323,10 +326,12 @@ func runClient(cfg config.Config, cmd string, args []string) error {
 			if err != nil {
 				return err
 			}
-			if err := a.do("POST", "/api/tasks/"+pos[1]+"/answer", map[string]any{"answer": string(b)}, &raw); err != nil {
+			if err := a.do("POST", "/api/tasks/"+url.PathEscape(pos[1])+"/answer", map[string]any{"answer": string(b)}, &raw); err != nil {
 				return err
 			}
 			result(raw)
+		default:
+			return fmt.Errorf("tasks list|show|answer")
 		}
 	case "review":
 		sub := "list"
@@ -358,7 +363,10 @@ func runClient(cfg config.Config, cmd string, args []string) error {
 			}
 			return w.Flush()
 		case "show":
-			if err := a.do("GET", "/api/reviews/"+pos[1], nil, &raw); err != nil {
+			if len(pos) != 2 {
+				return fmt.Errorf("review show ID")
+			}
+			if err := a.do("GET", "/api/reviews/"+url.PathEscape(pos[1]), nil, &raw); err != nil {
 				return err
 			}
 			fmt.Println(string(raw))
@@ -375,7 +383,7 @@ func runClient(cfg config.Config, cmd string, args []string) error {
 				sql = string(b)
 			}
 			for _, id := range pos[1:] {
-				if err := a.do("POST", "/api/reviews/"+id+"/decide", map[string]any{"action": sub, "sql": sql, "note": f["note"]}, &raw); err != nil {
+				if err := a.do("POST", "/api/reviews/"+url.PathEscape(id)+"/decide", map[string]any{"action": sub, "sql": sql, "note": f["note"]}, &raw); err != nil {
 					return err
 				}
 				result(raw)
@@ -399,6 +407,9 @@ func runClient(cfg config.Config, cmd string, args []string) error {
 		}
 		return w.Flush()
 	case "rule":
+		if len(pos) != 1 {
+			return fmt.Errorf("rule SIG")
+		}
 		if err := a.do("GET", "/api/rules/"+url.PathEscape(pos[0]), nil, &raw); err != nil {
 			return err
 		}
