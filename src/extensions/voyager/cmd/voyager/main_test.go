@@ -63,3 +63,20 @@ func TestServeRefusesWhileAnotherServes(t *testing.T) {
 		t.Fatal("a socket file nothing listens on answers")
 	}
 }
+
+// install keeps no Meko URL or key (the server reads the live ones), and removes those an older
+// install kept.
+func TestForgetOldKey(t *testing.T) {
+	cfg := config.Config{Home: t.TempDir()}
+	p := cfg.Path("config.json")
+	_ = os.WriteFile(p, []byte(`{"meko_url": "http://127.0.0.1:7778/mcp", "meko_key": "test-token"}`), 0o600)
+	forgetOldKey(cfg)
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("config.json with only the old key is left: %v", err)
+	}
+	_ = os.WriteFile(p, []byte(`{"meko_key": "test-token", "other": 1}`), 0o600)
+	forgetOldKey(cfg)
+	if b, _ := os.ReadFile(p); strings.Contains(string(b), "test-token") || !strings.Contains(string(b), "other") {
+		t.Fatalf("config.json: %s", b)
+	}
+}

@@ -23,28 +23,17 @@ const extPath = "/ext/voyager/"
 const claudeInstaller = "curl -fsSL https://claude.ai/install.sh | bash"
 
 // install is what `meko extension install voyager` runs once the program is in
-// place: it records the Meko to talk to, checks the Claude Code CLI that answers agent tasks
+// place. It accepts --meko-url and --meko-key but keeps neither: the server reads the live port
+// and token from MEKO_HOME each time, so a port change or a new token doesn't strand it. It checks the Claude Code CLI that answers agent tasks
 // (offering Anthropic's installer when it's missing), starts the server and says where to open it.
 // Nothing it checks fails the install: without Claude, databases are still assessed and planned,
 // and agent tasks wait.
 func install(cfg config.Config, args []string) error {
-	in := readInstalled(cfg)
-	_, err := os.Stat(cfg.Path("config.json"))
+	_, err := os.Stat(cfg.DBPath())
 	fresh := os.IsNotExist(err)
 	interactive := true
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--meko-url":
-			if i+1 < len(args) {
-				i++
-				in.MekoURL = args[i]
-			}
-		case "--meko-key":
-			if i+1 < len(args) {
-				i++
-				in.MekoKey = args[i]
-			}
-		case "--non-interactive":
+	for _, a := range args {
+		if a == "--non-interactive" {
 			interactive = false
 		}
 	}
@@ -52,10 +41,7 @@ func install(cfg config.Config, args []string) error {
 	if err := os.MkdirAll(cfg.Home, 0o700); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(in, "", "  ")
-	if err := os.WriteFile(cfg.Path("config.json"), b, 0o600); err != nil {
-		return err
-	}
+	forgetOldKey(cfg)
 
 	fmt.Printf("\n  %s setup\n", title)
 	checkClaude(interactive)
@@ -98,6 +84,28 @@ func install(cfg config.Config, args []string) error {
 	row(" ", "Status", "meko voyager status")
 	fmt.Println()
 	return nil
+}
+
+// forgetOldKey removes the Meko URL and key an older Voyager kept in config.json, rather than
+// leave a key behind that nothing reads.
+func forgetOldKey(cfg config.Config) {
+	p := cfg.Path("config.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil {
+		return
+	}
+	delete(m, "meko_url")
+	delete(m, "meko_key")
+	if len(m) == 0 {
+		_ = os.Remove(p)
+		return
+	}
+	b, _ = json.MarshalIndent(m, "", "  ")
+	_ = os.WriteFile(p, append(b, '\n'), 0o600)
 }
 
 func row(mark, name, detail string) {

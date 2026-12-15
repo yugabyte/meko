@@ -170,20 +170,6 @@ func newLogger(cfg config.Config) (*slog.Logger, *os.File, error) {
 	return slog.New(slog.NewTextHandler(f, nil)), f, nil
 }
 
-// installed is what `voyager install` recorded: the Meko it talks to.
-type installed struct {
-	MekoURL string `json:"meko_url"`
-	MekoKey string `json:"meko_key"`
-}
-
-func readInstalled(cfg config.Config) installed {
-	var in installed
-	if b, err := os.ReadFile(cfg.Path("config.json")); err == nil {
-		_ = json.Unmarshal(b, &in)
-	}
-	return in
-}
-
 func serve(cfg config.Config) error {
 	// A second server would run a second orchestrator on the same database.
 	if socketAnswers(cfg) {
@@ -196,13 +182,6 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	defer lf.Close()
-	in := readInstalled(cfg)
-	if os.Getenv("MEKO_URL") == "" && in.MekoURL != "" {
-		os.Setenv("MEKO_URL", in.MekoURL)
-	}
-	if os.Getenv("MEKO_TOKEN") == "" && in.MekoKey != "" {
-		os.Setenv("MEKO_TOKEN", in.MekoKey)
-	}
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
 		return err
