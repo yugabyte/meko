@@ -18,8 +18,8 @@ const run = (...paths: string[]) => {
   expect(r.status, r.stderr).toBe(0);
   return r.stdout;
 };
-const out = (agentk: boolean, meko: boolean, present = false, voyager = false) =>
-  `agentk=${agentk}\nmeko=${meko}\npresent=${present}\nvoyager=${voyager}\n`;
+const out = (agentk: boolean, meko: boolean, present = false, dbMigrate = false) =>
+  `agentk=${agentk}\nmeko=${meko}\npresent=${present}\ndb-migrate=${dbMigrate}\n`;
 
 describe('ci-scope.sh', () => {
   it.each([
@@ -32,10 +32,10 @@ describe('ci-scope.sh', () => {
     ['src/extensions/present/src/server/cli.ts', false, false, true],
     ['src/extensions/present/AGENTS.md', false, false, false],
     ['src/extensions/present/test/fixtures/a.md', false, false, true],
-    ['src/extensions/voyager/internal/mf/env.go', false, false, false, true],
-    ['src/extensions/voyager/docs/architecture.md', false, false, false, false],
-    ['src/extensions/voyager/internal/samples/subscriptions/README.md', false, false, false, true],
-    ['src/extensions/voyager/demo/RUN.md', false, false, false, true],
+    ['src/extensions/db-migrate/internal/mf/env.go', false, false, false, true],
+    ['src/extensions/db-migrate/docs/architecture.md', false, false, false, false],
+    ['src/extensions/db-migrate/internal/samples/subscriptions/README.md', false, false, false, true],
+    ['src/extensions/db-migrate/demo/RUN.md', false, false, false, true],
     ['src/extensions/agentk/README.md', false, false, false],
     ['src/extensions/agentk/docs/design/releases.md', false, false, false],
     ['src/extensions/agentk/src/web/REVIEW.md', false, false, false],
@@ -54,8 +54,8 @@ describe('ci-scope.sh', () => {
     ['docs/new.md', true, true, true, true],
     ['docs/README.md', true, true, true, true],
     ['scripts/README.md', true, false, false],
-  ])('%s runs agentk=%s meko=%s present=%s voyager=%s', (path, agentk, meko, present, voyager = false) => {
-    expect(run(path)).toBe(out(agentk, meko, present, voyager));
+  ])('%s runs agentk=%s meko=%s present=%s db-migrate=%s', (path, agentk, meko, present, dbMigrate = false) => {
+    expect(run(path)).toBe(out(agentk, meko, present, dbMigrate));
   });
 
   it('runs each component any path needs', () => {
@@ -126,7 +126,7 @@ describe('the CI workflow', () => {
 
   it('runs each component job on the answer the script gives for it', () => {
     const components = [...jobs.keys()].filter((k) => k !== 'changes' && k !== 'gate');
-    expect(components.sort()).toEqual([...scope('', '--all').stdout.matchAll(/^(\w+)=/gm)].map((m) => m[1]).sort());
+    expect(components.sort()).toEqual([...scope('', '--all').stdout.matchAll(/^([\w-]+)=/gm)].map((m) => m[1]).sort());
     for (const c of components) expect(jobs.get(c)).toMatch(new RegExp(`^ {4}if:.*needs\\.changes\\.outputs\\.${c}\\b`, 'm'));
   });
 

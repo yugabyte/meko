@@ -23,7 +23,7 @@ jobs:
       agentk: ${{ steps.scope.outputs.agentk }}
       meko: ${{ steps.scope.outputs.meko }}
       present: ${{ steps.scope.outputs.present }}
-      voyager: ${{ steps.scope.outputs.voyager }}
+      db-migrate: ${{ steps.scope.outputs.db-migrate }}
     steps:
       # A PR runs on GitHub's merge commit, whose first parent is the base branch: two commits
       # are enough to diff it.
@@ -185,13 +185,13 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # Voyager (src/extensions/voyager): one Go binary, pure
+  # DB Migrate (src/extensions/db-migrate): one Go binary, pure
   # Go (SQLite through modernc), with its UI built by Vite and embedded. Its tests need no
   # database, Meko or Meko Cloud: they run against fakes and the sample schemas.
-  voyager:
-    name: Voyager (${{ matrix.os }})
+  db-migrate:
+    name: DB Migrate (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.voyager == 'true'
+    if: needs.changes.outputs.db-migrate == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -200,25 +200,25 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: src/extensions/voyager
+        working-directory: src/extensions/db-migrate
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: src/extensions/voyager/go.mod
-          cache-dependency-path: src/extensions/voyager/go.sum
+          go-version-file: src/extensions/db-migrate/go.mod
+          cache-dependency-path: src/extensions/db-migrate/go.sum
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: src/extensions/voyager/web/package-lock.json
+          cache-dependency-path: src/extensions/db-migrate/web/package-lock.json
 
-      # The UI first (tsc, then vite into cmd/voyager/web/dist), so the binary embeds it.
+      # The UI first (tsc, then vite into cmd/db-migrate/web/dist), so the binary embeds it.
       - run: make web
       - run: make build
-      - run: ./bin/me_voyager version
+      - run: ./bin/me_db_migrate version
       - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: make test
 
@@ -228,7 +228,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [changes, agentk, meko, present, voyager]
+    needs: [changes, agentk, meko, present, db-migrate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
