@@ -536,7 +536,9 @@ func Listen(ctx context.Context, h http.Handler, socket, addr string, log *slog.
 		return fmt.Errorf("listen on %s: %w", socket, err)
 	}
 	_ = os.Chmod(socket, 0o600)
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	// Requests live in ctx, so open event streams end when it does instead of holding up Shutdown.
+	base := func(net.Listener) context.Context { return ctx }
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, BaseContext: base}
 	errs := make(chan error, 2)
 	go func() { errs <- srv.Serve(ul) }()
 	var tsrv *http.Server
@@ -545,7 +547,7 @@ func Listen(ctx context.Context, h http.Handler, socket, addr string, log *slog.
 		if err != nil {
 			log.Warn("factory UI not on TCP", "addr", addr, "error", err)
 		} else {
-			tsrv = &http.Server{Handler: loopbackOnly(h), ReadHeaderTimeout: 10 * time.Second}
+			tsrv = &http.Server{Handler: loopbackOnly(h), ReadHeaderTimeout: 10 * time.Second, BaseContext: base}
 			go func() { errs <- tsrv.Serve(tl) }()
 		}
 	}
