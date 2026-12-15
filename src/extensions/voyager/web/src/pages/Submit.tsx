@@ -229,7 +229,7 @@ export default function Submit({ p, fleet: preset }: ProjectProps & { fleet?: st
 
       <div className="flex flex-col gap-2.5">
         <div className="font-semibold">In Meko</div>
-        <MekoBox title={<>The Meko project <span className="font-semibold">{p.name}</span></>} rows={[{
+        <MekoBox title={<>The Meko project <span className="font-semibold">Voyager {p.name}</span></>} rows={[{
           folder: 'fleets',
           text: !name ? 'The fleet gets a datapack of its own: its rules and each migration\'s trail.'
             : elsewhere ? <>No datapack: the fleet <span className="font-mono text-[12.5px] text-ink">{name}</span> belongs to the project {elsewhere}.</>

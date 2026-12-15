@@ -53,7 +53,7 @@ export default function Settings({ p, reload, fleet: preset }: ProjectProps & { 
 
       <Card title="In Meko" flush>
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]">
-          <span>The Meko project <span className="font-semibold">{p.name}</span>: {plural(Object.keys(p.folders ?? {}).length, 'folder')}, {plural(p.packs.length, 'datapack')}.</span>
+          <span>The Meko project <span className="font-semibold">Voyager {p.name}</span>: {plural(Object.keys(p.folders ?? {}).length, 'folder')}, {plural(p.packs.length, 'datapack')}.</span>
           {p.meko_project_id && <MekoLink path={`/projects/${p.meko_project_id}`}>Open it in Meko</MekoLink>}
         </div>
       </Card>

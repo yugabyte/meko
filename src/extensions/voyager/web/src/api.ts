@@ -71,7 +71,7 @@ export function dialectName(d: string) {
 
 export interface Pack { folder: string; name: string; id: string; fleet?: string; holds: string }
 
-// A source connection saved in a project; url has the password as dots.
+// A source connection saved in a project; url has its password masked.
 export interface SavedConnection { name: string; kind: string; url: string }
 
 export interface ProjectDetail extends ProjectSummary {
