@@ -561,14 +561,14 @@ func Verify(ctx context.Context, env *mf.Env, m *Migration) error {
 		return err
 	}
 	defer conn.Close(ctx)
-	var checks []tableCheck
+	checks := []tableCheck{} // the report's lists are never null
 	mismatches := 0
 	for _, name := range order {
 		t := schema.Table(parseName(name))
 		if t == nil {
 			continue
 		}
-		tc := tableCheck{Table: t.Name.String(), Match: true}
+		tc := tableCheck{Table: t.Name.String(), Match: true, Columns: []colCheck{}}
 		from := sourceTable(t.Name)
 		target := namer.Name(t.Name)
 		if err := src.QueryRowContext(ctx, "select count_big(*) from "+from).Scan(&tc.SourceRows); err != nil {
