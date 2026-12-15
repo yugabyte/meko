@@ -1,4 +1,6 @@
 bin/
+# What `go build ./cmd/voyager` writes when run here (make build writes bin/me_voyager).
+/voyager
 web/node_modules/
 # The built UI (make web); the root .gitignore's dist/ covers it too.
 cmd/voyager/web/dist/
