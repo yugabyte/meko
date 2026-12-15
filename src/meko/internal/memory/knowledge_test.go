@@ -57,40 +57,6 @@ func TestFuseAndTrim(t *testing.T) {
 	}
 }
 
-func TestPerDocument(t *testing.T) {
-	rs := func(docs ...string) []KBResult {
-		out := make([]KBResult, len(docs))
-		for i, d := range docs {
-			out[i] = KBResult{ID: d + string(rune('0'+i)), DocumentID: d}
-		}
-		return out
-	}
-	ids := func(r []KBResult) string {
-		s := make([]string, 0, len(r))
-		for _, x := range r {
-			s = append(s, x.ID)
-		}
-		return strings.Join(s, " ")
-	}
-	in := "a0 a1 b2 a3 c4 b5 b6"
-	if got := ids(perDocument(rs("a", "a", "b", "a", "c", "b", "b"), 0)); got != in {
-		t.Errorf("no limit: %s", got)
-	}
-	if got := ids(perDocument(rs("a", "a", "b", "a", "c", "b", "b"), 2)); got != "a0 a1 b2 c4 b5" {
-		t.Errorf("2 per document: %s", got)
-	}
-	if got := ids(perDocument(rs("a", "a", "b"), 1)); got != "a0 b2" {
-		t.Errorf("1 per document: %s", got)
-	}
-	if candidatePool(10, 0) != kbPool || candidatePool(50, 0) != 50 || candidatePool(10, 2) != kbPool*perDocumentWiden {
-		t.Errorf("candidate pools: %d %d %d", candidatePool(10, 0), candidatePool(50, 0), candidatePool(10, 2))
-	}
-	// Promoted memories from no conversation have no document id: each is its own.
-	if got := ids(perDocument(rs("", "", "a", "", "a"), 1)); got != "0 1 a2 3" {
-		t.Errorf("no document id: %s", got)
-	}
-}
-
 // upload uploads a file through an upload link, as the REST sink does.
 func (h *harness) upload(name string, data []byte) UploadOffer {
 	h.t.Helper()

@@ -110,11 +110,7 @@ the cap), and stops between windows once the file's deadline has passed.
    distance too.
 3. Merge: `semantic`, `keyword`, or `hybrid` (found both ways), ordered by reciprocal-rank fusion,
    which adds a hybrid's two ranks' shares, so it usually comes first (with a pool past about 60, a
-   hybrid ranked low in both lists can fall below one list's best). With `[knowledge_base]
-   max_chunks_per_document` set (it's 0, no limit, by default), step 2 takes 4 times as many
-   candidates from each list, and only that many of each document's chunks stay, best first, so
-   the places the rest would take in step 4 go to other documents among them. A promoted memory's
-   document is its conversation; one from no conversation isn't limited.
+   hybrid ranked low in both lists can fall below one list's best).
 4. The cross-encoder scores the best `max(20, limit)`; `rerank_score` is the sigmoid of its logit.
 5. Keep results while each scores at least 0.3 of the one before and of the best, and at least one.
 

@@ -37,7 +37,6 @@ type Service struct {
 	child           func() (supervisor.Status, bool)
 	maxDistance     float64
 	kbMaxDistance   float64
-	kbPerDocument   int // the most chunks of one document a knowledge-base search ranks; 0 is no limit
 	kick            chan struct{}
 	indexKick       chan struct{}
 	files           *knowledge.Files
@@ -76,9 +75,6 @@ type Options struct {
 	// KBMaxDistance is context_search's cutoff for knowledge-base results; 0 means
 	// DefaultKBMaxDistance.
 	KBMaxDistance float64
-	// KBMaxChunksPerDocument is the most chunks of one document a knowledge-base search ranks
-	// ([knowledge_base] max_chunks_per_document); 0 means no limit.
-	KBMaxChunksPerDocument int
 	// FilesDir is where knowledge files' bytes live (paths.Layout.KnowledgeFiles).
 	FilesDir string
 	// BaseURL is this server's, http://127.0.0.1:<port>, for the upload and download links it gives.
@@ -106,8 +102,7 @@ func New(st *store.Store, eng *contextengine.Client, o Options) *Service {
 	}
 	return &Service{st: st, eng: eng, userID: o.UserID, log: o.Log, noContextEngine: o.NoContextEngine,
 		child: o.ContextEngineChild, maxDistance: o.MaxDistance, kbMaxDistance: o.KBMaxDistance,
-		kbPerDocument: o.KBMaxChunksPerDocument,
-		kick:          make(chan struct{}, 1), indexKick: make(chan struct{}, 1), files: knowledge.NewFiles(o.FilesDir),
+		kick: make(chan struct{}, 1), indexKick: make(chan struct{}, 1), files: knowledge.NewFiles(o.FilesDir),
 		tickets: &tickets{m: map[string]*ticket{}}, baseURL: strings.TrimSuffix(o.BaseURL, "/"),
 		keepDeleted: o.KeepDeletedFiles, extractKick: make(chan struct{}, 1), testHarness: o.ExtractorHarness,
 		testAnswerer: o.Answerer, maxContent: o.MaxContentBytes, cloudLinked: o.CloudLinked,
