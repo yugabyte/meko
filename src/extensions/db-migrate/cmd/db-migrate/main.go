@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -95,7 +96,7 @@ func main() {
 	case "_handoff":
 		err = json.NewEncoder(os.Stdout).Encode(map[string]any{"socket": cfg.Socket(), "legacy": nil})
 	case "selftest":
-		fmt.Println("ok")
+		err = selftest()
 	case "ui":
 		urls := uiURLs(cfg)
 		if len(urls) == 0 {
@@ -176,6 +177,10 @@ func serve(cfg config.Config) error {
 	if socketAnswers(cfg) {
 		return fmt.Errorf("another DB Migrate is serving %s", cfg.Socket())
 	}
+	// The pid file goes last, once everything else is closed: stop waits for this process to exit,
+	// and a pid file that outlives the store says it's still shutting down.
+	pidFile := cfg.Path("run", "server.pid")
+	defer removeOwnPid(pidFile)
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	log, lf, err := newLogger(cfg)
@@ -225,8 +230,7 @@ func serve(cfg config.Config) error {
 	}
 	srv := &server.Server{F: f, Log: log, Web: web}
 	_ = os.MkdirAll(cfg.Path("run"), 0o700)
-	_ = os.WriteFile(cfg.Path("run", "server.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
-	defer os.Remove(cfg.Path("run", "server.pid"))
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
 	go func() {
 		if err := orch.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Error("orchestrator stopped", "error", err)
@@ -237,21 +241,54 @@ func serve(cfg config.Config) error {
 	return server.Listen(ctx, srv.Handler(), cfg.Socket(), cfg.Addr, log)
 }
 
+// selftest checks what a release can get wrong before Meko switches to it (the catalog's
+// CheckArgs): the UI is embedded, and SQLite opens and takes the schema in a scratch folder.
+func selftest() error {
+	if _, err := fs.Stat(webFS, "web/dist/index.html"); err != nil {
+		return errors.New("selftest: the UI isn't embedded (build it with make web)")
+	}
+	dir, err := os.MkdirTemp("", "db-migrate-selftest-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	st, err := store.Open(filepath.Join(dir, "selftest.db"))
+	if err != nil {
+		return fmt.Errorf("selftest: SQLite: %w", err)
+	}
+	defer st.Close()
+	var one int
+	if err := st.DB.QueryRow(context.Background(), "select count(*) + 1 from migrations").Scan(&one); err != nil || one != 1 {
+		return fmt.Errorf("selftest: SQLite: %v", err)
+	}
+	fmt.Printf("DB Migrate %s selftest ok\n", Version)
+	return nil
+}
+
+// removeOwnPid removes the pid file if it still names this process (a newer server may have
+// written its own).
+func removeOwnPid(path string) {
+	if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) == strconv.Itoa(os.Getpid()) {
+		_ = os.Remove(path)
+	}
+}
+
 // ---- the extension contract ----
 
 // handToMeko hands serve to Meko (meko _launch), which runs it again as its child with
 // MEKO_LAUNCHED set: after an update it counts the new version's starts, rolls back one that fails
 // three times, and finishes the update once it has served 5 minutes (as Meko does for itself and
 // for Kode and Present). It returns, and serve runs here, when Meko already launched it, or there's
-// no meko with _launch; Meko just runs a build from source.
+// no meko whose _launch knows db-migrate (none, or one from before DB Migrate, whose _launch would refuse
+// the name after this process is gone); Meko just runs a build from source.
 func handToMeko(args []string) {
 	if os.Getenv("MEKO_LAUNCHED") != "" {
 		return
 	}
 	m := findMeko()
 	exe, err := os.Executable()
-	if m == "" || err != nil || exec.Command(m, "_launch", "--supported").Run() != nil {
-		fmt.Fprintln(os.Stderr, "db-migrate: no meko with _launch was found, so a failed update won't roll back")
+	if m == "" || err != nil || exec.Command(m, "_launch", "--supported", "db-migrate").Run() != nil {
+		fmt.Fprintln(os.Stderr, "db-migrate: no meko that can launch db-migrate was found, so a failed update won't roll back")
 		return
 	}
 	argv := append([]string{m, "_launch", "db-migrate", exe, "serve"}, args...)
@@ -368,12 +405,16 @@ func stop(cfg config.Config) error {
 		}
 		return nil
 	}
+	// Wait for the process itself, not its pid file: until it exits it holds its store and, under
+	// meko _launch, its release's in-use lock, which meko extension delete checks right after.
 	_ = syscall.Kill(p, syscall.SIGTERM)
-	for i := 0; i < 100 && pid(cfg) != 0; i++ {
+	for i := 0; i < 100 && syscall.Kill(p, 0) == nil; i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
-	if pid(cfg) != 0 {
+	if syscall.Kill(p, 0) == nil {
 		_ = syscall.Kill(p, syscall.SIGKILL)
+		// Its own cleanup never ran, so the pid file is left for this to remove.
+		_ = os.Remove(cfg.Path("run", "server.pid"))
 	}
 	if os.Getenv("MEKO_SUMMARY") == "1" {
 		summary("✓", "stopped; migrations resume from their saved stage on the next start")
