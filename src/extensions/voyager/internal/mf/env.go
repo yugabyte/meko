@@ -239,8 +239,16 @@ func (e *Env) UpdatePointer(ctx context.Context, p Pack, memID string, mk meko.M
 	return art, e.Meko.MemoryUpdate(ctx, p.ID, p.Conv, memID, mk.String())
 }
 
+// artHash is an artifact's hash as Meko gives it: 64 hex digits. A hash read from a memory is
+// checked against it before it names a file, so a crafted one can't point outside the artifacts
+// folder.
+var artHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func (e *Env) cacheArt(hash string, b []byte) {
 	hash = strings.TrimPrefix(hash, "sha256:")
+	if !artHash.MatchString(hash) {
+		return
+	}
 	e.mu.Lock()
 	e.arts[hash] = b
 	e.mu.Unlock()
@@ -252,6 +260,9 @@ func (e *Env) cacheArt(hash string, b []byte) {
 // Artifact loads an artifact payload by hash (memory cache, disk, then Meko).
 func (e *Env) Artifact(ctx context.Context, p Pack, hash string) ([]byte, error) {
 	hash = strings.TrimPrefix(hash, "sha256:")
+	if !artHash.MatchString(hash) {
+		return nil, fmt.Errorf("artifact hash %q is not 64 hex digits", hash)
+	}
 	e.mu.Lock()
 	b, ok := e.arts[hash]
 	e.mu.Unlock()
