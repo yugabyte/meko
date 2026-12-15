@@ -38,6 +38,22 @@ export const MEM0_OVERFETCH = 4;
  */
 export const ACTOR_KEY = "meko_actor_id";
 
+/**
+ * mem0's Memory.search (3.3) rewrites filters that use operators: it flattens AND's conditions into
+ * one object, so a condition on user_id replaces the caller's scope and two on one key keep only
+ * the last. So the context engine passes a search's own filter past mem0 as a one-item list under
+ * this key, which mem0 leaves alone, and MekoStore sends it to the store as an AND beside mem0's
+ * ids, where the store compiles the whole grammar.
+ */
+export const FILTER_KEY = "meko_filters";
+
+/** filters with FILTER_KEY's filter moved into an AND beside the rest. */
+export function storeFilters(filters?: SearchFilters): SearchFilters {
+  if (!filters || !(FILTER_KEY in filters)) return filters ?? {};
+  const { [FILTER_KEY]: extra, ...rest } = filters as Record<string, any>;
+  return { ...rest, AND: extra } as SearchFilters;
+}
+
 /** A mem0 vector store whose collection is a datapack ("<id>") or its entities ("<id>_entities"). */
 export class MekoStore implements VectorStore {
   private readonly base: string;
@@ -64,7 +80,7 @@ export class MekoStore implements VectorStore {
     const r = await this.store.request<{ results: VectorStoreResult[] }>("POST", `${this.base}/search`, {
       vector: query,
       top_k: this.candidates(topK),
-      filters: filters ?? {},
+      filters: storeFilters(filters),
     });
     return r.results;
   }
@@ -73,7 +89,7 @@ export class MekoStore implements VectorStore {
     const r = await this.store.request<{ results: VectorStoreResult[] }>("POST", `${this.base}/keyword-search`, {
       query,
       top_k: this.candidates(topK),
-      filters: filters ?? {},
+      filters: storeFilters(filters),
     });
     return r.results;
   }
@@ -96,7 +112,7 @@ export class MekoStore implements VectorStore {
 
   async list(filters?: SearchFilters, topK?: number): Promise<[VectorStoreResult[], number]> {
     const r = await this.store.request<{ results: VectorStoreResult[]; total: number }>("POST", `${this.base}/list`, {
-      filters: filters ?? {},
+      filters: storeFilters(filters),
       top_k: topK ?? 0,
     });
     return [r.results, r.total];

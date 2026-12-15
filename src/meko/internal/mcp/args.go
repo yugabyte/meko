@@ -137,7 +137,12 @@ func (a args) strings(name string) ([]string, error) {
 // also read when a client sends the object itself. ok is false for a string that isn't a JSON
 // object.
 func (a args) metadata() (obj map[string]any, ok bool, err error) {
-	const name = "metadata"
+	return a.jsonObject("metadata")
+}
+
+// jsonObject is an argument Meko Cloud's style takes as a JSON string holding an object, also read
+// when a client sends the object itself. ok is false for a string that isn't a JSON object.
+func (a args) jsonObject(name string) (obj map[string]any, ok bool, err error) {
 	if !a.present(name) {
 		return nil, true, nil
 	}

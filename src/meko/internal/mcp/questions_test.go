@@ -2,6 +2,8 @@ package mcp_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,6 +19,18 @@ import (
 func TestSearchesRecordContextGaps(t *testing.T) {
 	e := testenv.Start(t, testenv.Options{})
 	ctx := context.Background()
+	searchWith := func(tool, query, agent string, filters map[string]any, header ...string) {
+		t.Helper()
+		a := map[string]any{"query": query, "conversation_id": "c1", "agent_id": agent}
+		if filters != nil {
+			a["filters"] = filters
+		}
+		status, reply := rpc(t, e, testenv.ClientToken, map[string]any{"id": 1, "method": "tools/call",
+			"params": map[string]any{"name": tool, "arguments": a}}, header...)
+		if status != 200 || reply["result"] == nil {
+			t.Fatalf("%s: %d %v", tool, status, reply)
+		}
+	}
 	open := func() []memory.Question {
 		t.Helper()
 		qs, err := e.Service.ListQuestions(ctx, e.DatapackID, memory.QuestionFilter{State: "all"})
@@ -27,18 +41,17 @@ func TestSearchesRecordContextGaps(t *testing.T) {
 	}
 	search := func(tool, query, agent string, header ...string) {
 		t.Helper()
-		status, reply := rpc(t, e, testenv.ClientToken, map[string]any{"id": 1, "method": "tools/call",
-			"params": map[string]any{"name": tool, "arguments": map[string]any{"query": query,
-				"conversation_id": "c1", "agent_id": agent}}}, header...)
-		if status != 200 || reply["result"] == nil {
-			t.Fatalf("%s: %d %v", tool, status, reply)
-		}
+		searchWith(tool, query, agent, nil, header...)
 	}
 
 	search("context_search", "Where is the deploy key?", "claude_code:a")
 	search("knowledgebase_search", "Who reviews releases?", "kiro:b")
 	search("context_search", "Kode's own search", "claude_code:a", "X-Meko-Client", "kode")
 	search("context_search", "A person's search", memory.WebUIAgent)
+	// A filtered search narrows to one end user's results: what it misses isn't a gap in the
+	// datapack, so it records none.
+	searchWith("context_search", "Who is on call this week?", "claude_code:a", map[string]any{"user_id": "alice"})
+	searchWith("memory_search", "Which region do we deploy to?", "claude_code:a", map[string]any{"user_id": "alice"})
 	qs := open()
 	if len(qs) != 2 || qs[0].Query != "Who reviews releases?" || qs[0].Tool != "knowledgebase_search" ||
 		qs[0].Quality != memory.QualityEmpty || qs[1].Query != "Where is the deploy key?" ||
@@ -123,13 +136,31 @@ func TestCloudSearchesRecordContextGaps(t *testing.T) {
 	search("knowledgebase_search", "What does the deploy do?", nil)
 	search("context_search", "Kode's own search", nil, "X-Meko-Client", "agentk")
 	search("context_search", "Cloud's default datapack", map[string]any{"datapack_id": ""})
+	// Meko Cloud's search takes no filters: a filtered call is refused here, not sent without them.
+	sent := len(cloud.calls)
+	for _, tool := range []string{"context_search", "memory_search"} {
+		_, reply := rpc(t, e, testenv.ClientToken, map[string]any{"id": 1, "method": "tools/call",
+			"params": map[string]any{"name": tool, "arguments": map[string]any{"query": "Who owns the pager?",
+				"conversation_id": "c1", "datapack_id": dp, "filters": map[string]any{"user_id": "alice"}}}})
+		if b, _ := json.Marshal(reply); !strings.Contains(string(b), "filters_not_supported") {
+			t.Errorf("%s with filters on a Meko Cloud datapack: %s", tool, b)
+		}
+	}
+	// A null filters is no filter: the call goes on without it.
+	search("memory_search", "Where are the runbooks?", map[string]any{"filters": nil})
+	if len(cloud.calls) != sent+1 {
+		t.Fatalf("calls sent to Meko Cloud: %v", cloud.calls[sent:])
+	}
+	if _, has := cloud.args[sent]["filters"]; has {
+		t.Errorf("a null filters was forwarded: %v", cloud.args[sent])
+	}
 	qs, err := e.Service.ListQuestions(context.Background(), dp, memory.QuestionFilter{State: "all", Cloud: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(qs.Questions) != 2 || qs.Questions[0].Query != "Where are the runbooks?" ||
 		qs.Questions[0].Quality != memory.QualityWeak || qs.Questions[1].Quality != memory.QualityEmpty ||
-		qs.Questions[1].Agents[0] != "claude_code:a" || qs.Searches != 4 {
+		qs.Questions[1].Agents[0] != "claude_code:a" || qs.Searches != 5 {
 		t.Fatalf("Meko Cloud's questions %+v (searches %d)", qs.Questions, qs.Searches)
 	}
 	// This Meko's own datapack has none of them.

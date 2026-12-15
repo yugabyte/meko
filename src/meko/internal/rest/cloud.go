@@ -279,6 +279,11 @@ func (a *api) callTool(c echo.Context, name string, args map[string]any) error {
 		return err
 	}
 	if cloud {
+		// Meko Cloud's tools take no filters: without them its search would answer for every end user.
+		if _, has := args["filters"]; has {
+			return envelope.Fail(c, http.StatusBadRequest, "filters_not_supported",
+				"filters work only on this Meko's datapacks: Meko Cloud's search doesn't take them.")
+		}
 		args["datapack_id"] = strings.TrimSpace(c.Param("id"))
 		text, terr := a.Cloud.Tool(ctx(c), name, args)
 		if terr != nil {
@@ -302,14 +307,16 @@ func (a *api) callTool(c echo.Context, name string, args map[string]any) error {
 }
 
 // search is POST /datapacks/:id/search (Meko's own): context_search on the datapack, this Meko's or
-// the linked Meko Cloud's, whose REST API has no search route.
+// the linked Meko Cloud's, whose REST API has no search route. filters, a JSON object, keeps the
+// memories and conversations whose metadata matches; it works only on this Meko's datapacks.
 func (a *api) search(c echo.Context) error {
 	var body struct {
-		Query          string `json:"query"`
-		Limit          int    `json:"limit"`
-		ForceSource    string `json:"force_source"`
-		AgentID        string `json:"agent_id"`
-		ConversationID string `json:"conversation_id"`
+		Query          string          `json:"query"`
+		Limit          int             `json:"limit"`
+		ForceSource    string          `json:"force_source"`
+		AgentID        string          `json:"agent_id"`
+		ConversationID string          `json:"conversation_id"`
+		Filters        json.RawMessage `json:"filters"`
 	}
 	if ok, err := bind(c, &body); !ok {
 		return err
@@ -318,6 +325,11 @@ func (a *api) search(c echo.Context) error {
 		return badRequest(c, "query is required")
 	}
 	args := map[string]any{"query": body.Query, "agent_id": body.AgentID, "conversation_id": body.ConversationID}
+	if f, ok := jsonObject(body.Filters); !ok {
+		return envelope.Fail(c, http.StatusBadRequest, "invalid_filters", "filters must be a JSON object.")
+	} else if f != nil {
+		args["filters"] = f
+	}
 	if body.Limit > 0 {
 		args["limit"] = body.Limit
 	}
@@ -331,9 +343,10 @@ func (a *api) search(c echo.Context) error {
 // the linked Meko Cloud's, whose REST API has no route that adds a memory.
 func (a *api) addMemory(c echo.Context) error {
 	var body struct {
-		Text           string `json:"text"`
-		AgentID        string `json:"agent_id"`
-		ConversationID string `json:"conversation_id"`
+		Text           string          `json:"text"`
+		AgentID        string          `json:"agent_id"`
+		ConversationID string          `json:"conversation_id"`
+		Metadata       json.RawMessage `json:"metadata"`
 	}
 	if ok, err := bind(c, &body); !ok {
 		return err
@@ -341,8 +354,33 @@ func (a *api) addMemory(c echo.Context) error {
 	if strings.TrimSpace(body.Text) == "" {
 		return badRequest(c, "text is required")
 	}
-	return a.callTool(c, "memory_add", map[string]any{"text": strings.TrimSpace(body.Text),
-		"agent_id": body.AgentID, "conversation_id": body.ConversationID})
+	args := map[string]any{"text": strings.TrimSpace(body.Text), "agent_id": body.AgentID,
+		"conversation_id": body.ConversationID}
+	md, ok := jsonObject(body.Metadata)
+	if !ok {
+		return badRequest(c, "metadata must be a JSON object")
+	}
+	if md != nil {
+		// memory_add takes metadata as a JSON string, as Meko Cloud's does, so it reaches either side.
+		b, err := json.Marshal(md)
+		if err != nil {
+			return badRequest(c, "metadata must be a JSON object")
+		}
+		args["metadata"] = string(b)
+	}
+	return a.callTool(c, "memory_add", args)
+}
+
+// jsonObject reads an optional JSON object from a request body: nil when it's absent or null, and
+// ok false when it's anything but an object.
+func jsonObject(raw json.RawMessage) (obj map[string]any, ok bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, true
+	}
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, false
+	}
+	return obj, true
 }
 
 // apiPrefix is where the routes are served: pass sends the path after it to Meko Cloud.

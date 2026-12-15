@@ -114,10 +114,43 @@ func (o Options) routed(name string, lt *tool, cred string) sdk.ToolHandler {
 	}
 	for _, p := range lt.params {
 		if p.name == "datapack_id" {
-			return o.byDatapack(lt, cred, o.forwarder(name, cred))
+			elsewhere := o.forwarder(name, cred)
+			if name == "memory_search" || name == "context_search" {
+				elsewhere = o.noFilters(lt, cred, elsewhere)
+			}
+			return o.byDatapack(lt, cred, elsewhere)
 		}
 	}
 	return o.forwarder(name, cred)
+}
+
+// noFilters refuses here, with filters_not_supported, a call to Meko Cloud that carries filters:
+// Meko Cloud's tools don't take them, so it would refuse the call as an unknown argument, and a
+// search run there without them would answer for every end user. A null filters is dropped.
+func (o Options) noFilters(t *tool, cred string, next sdk.ToolHandler) sdk.ToolHandler {
+	return func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		a, err := parseArgs(req.Params.Arguments)
+		if _, has := a["filters"]; err != nil || !has {
+			return next(ctx, req)
+		}
+		if !a.present("filters") {
+			delete(a, "filters")
+			b, merr := json.Marshal(a)
+			if merr != nil {
+				return next(ctx, req)
+			}
+			req.Params.Arguments = b
+			return next(ctx, req)
+		}
+		start := time.Now()
+		rec := forwardedCall(start, t.name, cred, req.Params.Arguments)
+		rec.Location, rec.ErrorCode = "", "filters_not_supported"
+		rec.Ms = time.Since(start).Milliseconds()
+		res := textResult(fail("filters_not_supported",
+			"filters work only on this Meko's datapacks: Meko Cloud's search doesn't take them."))
+		o.record(ctx, rec, req, res)
+		return res, nil
+	}
 }
 
 // byDatapack runs t here when the call's datapack_id is one this Meko has (servedHere), and hands it

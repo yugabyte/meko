@@ -4,7 +4,7 @@
 import { Memory } from "mem0ai/oss";
 
 import type { LocalEmbedder } from "./embedder.js";
-import { ACTOR_KEY, MEM0_OVERFETCH, PROVIDERS } from "./providers.js";
+import { ACTOR_KEY, FILTER_KEY, MEM0_OVERFETCH, PROVIDERS } from "./providers.js";
 import type { LocalReranker } from "./reranker.js";
 import { mekoScore, type ScoreDetails } from "./scoring.js";
 
@@ -42,6 +42,8 @@ export interface SearchRequest {
   conversation_id?: string;
   query: string;
   limit?: number;
+  /** A mem0 filter on the memories' metadata, applied with the ids above. */
+  filters?: Record<string, unknown>;
 }
 
 export interface MemoryResult {
@@ -179,9 +181,14 @@ export class ContextEngine {
       throw new HttpError(400, "BAD_REQUEST", "limit must be a number");
     }
     const limit = Math.min(Math.max(Math.trunc(req.limit ?? 10), 1), MAX_LIMIT);
-    const filters: Record<string, string> = { user_id: req.user_id };
+    const f = req.filters;
+    if (f !== undefined && f !== null && (typeof f !== "object" || Array.isArray(f))) {
+      throw new HttpError(400, "BAD_REQUEST", "filters must be an object");
+    }
+    const filters: Record<string, unknown> = { user_id: req.user_id };
     if (req.agent_id) filters.agent_id = req.agent_id;
     if (req.conversation_id) filters.meko_conversation_id = req.conversation_id;
+    if (f && Object.keys(f).length) filters[FILTER_KEY] = [f];
     const r = await this.memory(req.datapack_id).search(req.query, {
       topK: Math.max(limit * MEM0_OVERFETCH * 4, MIN_CANDIDATES),
       filters,

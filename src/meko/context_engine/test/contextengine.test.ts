@@ -229,6 +229,46 @@ describe("with a store", () => {
     ]);
   });
 
+  test("search's filters reach the store as an AND beside the ids, past mem0's rewriting", async () => {
+    await contextEngine.add({
+      datapack_id: "dpf",
+      user_id: "u",
+      messages: [{ role: "user", content: "alice prefers dark mode" }],
+      metadata: { end_user_id: "alice" },
+    });
+    await contextEngine.add({
+      datapack_id: "dpf",
+      user_id: "u",
+      messages: [{ role: "user", content: "bob prefers dark mode" }],
+      metadata: { end_user_id: "bob" },
+    });
+    fake.requests.length = 0;
+    const filters = { AND: [{ end_user_id: "alice" }, { user_id: "other" }] };
+    const none = await contextEngine.search({ datapack_id: "dpf", user_id: "u", query: "dark mode", filters });
+    assert.equal(none.results.length, 0, "a filter on user_id narrows the scope, never replaces it");
+    const sent = fake.requests.find((r) => r.path === "/v1/collections/dpf/search")!.body.filters;
+    assert.deepEqual(sent, { user_id: "u", AND: [filters] });
+    const entities = fake.requests.find((r) => r.path === "/v1/collections/dpf_entities/search");
+    assert.ok(!entities || !("AND" in entities.body.filters), "entities aren't filtered by metadata");
+
+    const { results } = await contextEngine.search({
+      datapack_id: "dpf",
+      user_id: "u",
+      query: "dark mode",
+      filters: { end_user_id: "alice" },
+    });
+    assert.deepEqual(
+      results.map((r) => r.memory),
+      ["alice prefers dark mode"],
+    );
+    const all = await contextEngine.search({ datapack_id: "dpf", user_id: "u", query: "dark mode", filters: {} });
+    assert.equal(all.results.length, 2, "an empty filter filters nothing");
+    await assert.rejects(
+      contextEngine.search({ datapack_id: "dpf", user_id: "u", query: "x", filters: [] as any }),
+      (e: HttpError) => e.status === 400,
+    );
+  });
+
   test("update and delete go through mem0, and a missing id is a 404", async () => {
     const { results } = await contextEngine.add({ datapack_id: "dp3", user_id: "u", messages: [{ role: "user", content: "old" }] });
     const id = results[0].id as string;

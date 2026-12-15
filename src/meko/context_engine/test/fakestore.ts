@@ -20,8 +20,10 @@ export interface FakeStore {
   close(): Promise<void>;
 }
 
-const matches = (p: Record<string, any>, f: Record<string, any> = {}) =>
-  Object.entries(f).every(([k, v]) => v === "*" || p[k] === v);
+const matches = (p: Record<string, any>, f: Record<string, any> = {}): boolean =>
+  Object.entries(f).every(([k, v]) =>
+    k === "AND" ? (v as Record<string, any>[]).every((s) => matches(p, s)) : v === "*" || p[k] === v,
+  );
 
 const cosine = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
 

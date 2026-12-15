@@ -236,6 +236,23 @@ func TestCloudDatapacks(t *testing.T) {
 	wantErr(t, e, "POST", "/datapacks/"+e.DatapackID+"/search",
 		map[string]any{"query": "x", "force_source": "everything"}, 400, "invalid_force_source")
 	wantErr(t, e, "POST", "/datapacks/"+e.DatapackID+"/memories", map[string]any{"text": " "}, 400, "VALIDATION_ERROR")
+	// metadata tags a memory, and filters narrows a search to the memories it matches.
+	for _, who := range []string{"alice", "bob"} {
+		okData(t, e, "POST", "/datapacks/"+e.DatapackID+"/memories", map[string]any{
+			"text": who + "'s build runs at noon", "metadata": map[string]any{"end_user_id": who}}, 200)
+	}
+	found = obj(okData(t, e, "POST", "/datapacks/"+e.DatapackID+"/search", map[string]any{"query": "build runs at noon",
+		"force_source": "memory", "filters": map[string]any{"end_user_id": "bob"}}, 200))
+	if s := toJSON(found); !strings.Contains(s, "bob's build") || strings.Contains(s, "alice's build") ||
+		strings.Contains(s, "nightly") {
+		t.Fatalf("search filtered to bob: %v", found)
+	}
+	wantErr(t, e, "POST", "/datapacks/"+e.DatapackID+"/search", map[string]any{"query": "x", "filters": "bob"},
+		400, "invalid_filters")
+	wantErr(t, e, "POST", "/datapacks/"+e.DatapackID+"/search", map[string]any{"query": "x",
+		"filters": map[string]any{"n": map[string]any{"eq": map[string]any{"gt": 1}}}}, 400, "invalid_filters")
+	wantErr(t, e, "POST", "/datapacks/"+e.DatapackID+"/memories", map[string]any{"text": "x", "metadata": []int{1}},
+		400, "VALIDATION_ERROR")
 
 	if _, err := link.Link(context.Background(), cloudlink.Update{URL: ptr(cloud.URL + "/mcp"),
 		APIURL: ptr(cloud.URL + "/api/v1"), Key: ptr(cloudKey)}); err != nil {
@@ -371,6 +388,11 @@ func TestCloudDatapacks(t *testing.T) {
 	if a := cloud.args["context_search"]; a["datapack_id"] != cloudDP || a["conversation_id"] == "" ||
 		a["limit"] != float64(3) {
 		t.Fatalf("context_search's arguments: %v", a)
+	}
+	r = admin("POST", "/datapacks/"+cloudDP+"/search", map[string]any{"query": "x",
+		"filters": map[string]any{"end_user_id": "bob"}})
+	if r.Status != 400 || !strings.Contains(toJSON(r), "filters_not_supported") {
+		t.Fatalf("filtered search in Cloud: %+v", r)
 	}
 	r = admin("POST", "/datapacks/"+cloudDP+"/memories", map[string]any{"text": "kept in Cloud", "agent_id": "a"})
 	if r.Status != 200 || !strings.Contains(toJSON(r.Data), "m-1") || cloud.args["memory_add"]["agent_id"] != "a" {

@@ -65,6 +65,7 @@ make web_ui                                         # the same for the web UI, i
 make test                                           # builds the context engine, then go test -race, the context engine's tests and the web UI's
 make lint                                           # go vet, gofmt, golangci-lint v2 (.golangci.yml), tsc on the context engine and the web UI
 make bench                                          # the search budget at 200 MB (minutes; not in CI)
+make bench-endusers USERS=100                       # context_search with many end users, filtered or not (a minute; not in CI)
 make fuzz                                           # fuzzes Markdown's heading finder for 5 minutes (not in CI; go test runs its seeds)
 go test ./scripts/                                  # the installer, against a fake curl (and a gh it never runs)
 ```

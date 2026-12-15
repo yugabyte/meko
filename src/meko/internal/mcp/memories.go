@@ -45,6 +45,7 @@ func memoryTools() []*tool {
 				pDatapack,
 				{name: "run_id", typ: "string", nullable: true,
 					desc: "Only memories saved in this conversation (its id)."},
+				pFilters,
 			},
 			run: memorySearch,
 		},
@@ -167,6 +168,10 @@ func memorySearch(ctx context.Context, c *call, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	f, err := filters(a)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = c.agent(a); err != nil {
 		return nil, err
 	}
@@ -176,7 +181,7 @@ func memorySearch(ctx context.Context, c *call, a args) (any, error) {
 	}
 	start := time.Now()
 	res, err := c.svc.SearchMemories(ctx, memory.Search{DatapackID: dp, ConversationID: normalizeID(run),
-		Query: query, Limit: max(limit, 1)})
+		Query: query, Limit: max(limit, 1), Filters: f})
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +190,9 @@ func memorySearch(ctx context.Context, c *call, a args) (any, error) {
 		IDs: memory.IDsOf(res)}}
 	c.rec.MemoryN = len(res)
 	c.rec.ScoreHigh, c.rec.ScoreMid, c.rec.ScoreLow = wire.Bands(memory.ContextResults{Memory: res})
-	c.search = &memory.AskedSearch{Query: query, Answer: memory.Answer{Memories: res}}
+	if len(f) == 0 { // a filtered search says nothing about the datapack's gaps (contextSearch)
+		c.search = &memory.AskedSearch{Query: query, Answer: memory.Answer{Memories: res}}
+	}
 	return map[string]any{"results": res}, nil
 }
 

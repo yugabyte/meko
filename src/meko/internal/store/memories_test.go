@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,6 +205,53 @@ func TestSearchVectors(t *testing.T) {
 		map[string]any{"user_id": "v"}, map[string]any{"role": "assistant"}}})
 	if got := ids(res); got != "other-user" {
 		t.Errorf("OR, top 1: %s", got)
+	}
+}
+
+// A filter that can't run inside the vec0 scan runs first, so a match comes back however many
+// nearer rows the filter drops: more than any candidate count a scan would take for one result.
+func TestSearchVectorsFiltersFirst(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	for i := range 50 {
+		insert(t, s, Memories, "a", fmt.Sprintf("bob%d", i), unit(1, 0.01, 0),
+			map[string]any{"data": "b", "user_id": "u", "end_user_id": "bob"})
+	}
+	insert(t, s, Memories, "a", "alice-near", unit(1, 0.5, 0), map[string]any{"data": "a1", "user_id": "u",
+		"end_user_id": "alice"})
+	insert(t, s, Memories, "a", "alice-far", unit(0, 1, 0), map[string]any{"data": "a2", "user_id": "u",
+		"end_user_id": "alice"})
+	insert(t, s, Memories, "a", "alice-other-user", unit(1, 0, 0), map[string]any{"data": "a3", "user_id": "v",
+		"end_user_id": "alice"})
+	insert(t, s, Memories, "b", "alice-other-dp", unit(1, 0, 0), map[string]any{"data": "a4", "user_id": "u",
+		"end_user_id": "alice"})
+
+	q := unit(1, 0, 0)
+	alice := Filter{"user_id": "u", "end_user_id": "alice"}
+	res, err := s.SearchVectors(ctx, Memories, "a", q, 1, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(res); got != "alice-near" {
+		t.Errorf("top 1 of alice's: %s", got)
+	}
+	want := float64(unit(1, 0.5, 0)[0]) // the cosine of two unit vectors is their dot product
+	if got := *res[0].Score; math.Abs(got-want) > 0.001 {
+		t.Errorf("similarity %f, want the exact %f", got, want)
+	}
+	if res, _ = s.SearchVectors(ctx, Memories, "a", q, 10, alice); ids(res) != "alice-near,alice-far" {
+		t.Errorf("all of alice's, nearest first, in this datapack and for this user only: %s", ids(res))
+	}
+	and := Filter{"user_id": "u", "AND": []any{map[string]any{"end_user_id": "alice"}}}
+	if res, _ = s.SearchVectors(ctx, Memories, "a", q, 1, and); ids(res) != "alice-near" {
+		t.Errorf("the filter nested in AND, as the context engine sends it: %s", ids(res))
+	}
+	if res, _ = s.SearchVectors(ctx, Memories, "a", q, 10, Filter{"end_user_id": "carol"}); len(res) != 0 {
+		t.Errorf("no matches: %s", ids(res))
+	}
+	bad := Filter{"end_user_id": map[string]any{"near": "alice"}}
+	if _, err = s.SearchVectors(ctx, Memories, "a", q, 1, bad); !errors.Is(err, ErrBadFilter) {
+		t.Errorf("a bad filter: %v", err)
 	}
 }
 
@@ -464,5 +512,50 @@ func TestListOrderFollowsCreatedAt(t *testing.T) {
 	insert(t, s, Memories, "a", "old", unit(1, 0, 0), map[string]any{"data": "y", "created_at": "2026-09-01"})
 	if res, _, _ := s.ListVectors(ctx, Memories, "a", nil, 0); ids(res) != "old,new" {
 		t.Errorf("order %s", ids(res))
+	}
+}
+
+// A time filter compares times, not their text: a value names the span its precision covers, so the
+// time a reply gave back finds its row, and a date takes in its whole (UTC) day.
+func TestTimeFilters(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	for id, at := range map[string]string{
+		"early":  "2026-12-12T09:00:00Z",
+		"half":   "2026-12-12T10:00:00.5Z",
+		"micros": "2026-12-12T10:00:00.123456789Z",
+		"offset": "2026-12-12T23:30:00-05:00", // 2026-12-13T04:30:00Z
+		"next":   "2026-12-13T09:00:00Z",
+	} {
+		insert(t, s, Memories, "a", id, unit(1, 0, 0), map[string]any{"data": id, "user_id": "u", "created_at": at})
+	}
+	for _, c := range []struct {
+		f    Filter
+		want string
+	}{
+		{Filter{"created_at": "2026-12-12T09:00:00Z"}, "early"},
+		{Filter{"created_at": "2026-12-12T04:00:00-05:00"}, "early"}, // the same instant
+		{Filter{"created_at": "2026-12-12T10:00:00.123Z"}, "micros"}, // a millisecond reply finds its row
+		{Filter{"createdAt": map[string]any{"eq": "2026-12-12T10:00:00.5Z"}}, "half"},
+		{Filter{"created_at": map[string]any{"gte": "2026-12-12T10:00:00Z"}}, "half,micros,next,offset"},
+		{Filter{"created_at": map[string]any{"gt": "2026-12-12T10:00:00Z"}}, "next,offset"},
+		{Filter{"created_at": map[string]any{"lt": "2026-12-12T10:00:00Z"}}, "early"},
+		{Filter{"created_at": map[string]any{"lte": "2026-12-12T10:00:00Z"}}, "early,half,micros"},
+		{Filter{"created_at": map[string]any{"lte": "2026-12-12"}}, "early,half,micros"},
+		{Filter{"created_at": "2026-12-13"}, "next,offset"},
+		{Filter{"created_at": map[string]any{"in": []any{"2026-12-12T09:00:00Z", "2026-12-13T09:00:00.000Z"}}}, "early,next"},
+		{Filter{"created_at": map[string]any{"ne": "2026-12-12"}}, "next,offset"},
+		{Filter{"created_at": nil}, ""},
+	} {
+		res, err := s.SearchVectors(ctx, Memories, "a", unit(1, 0, 0), 20, c.f)
+		if err != nil {
+			t.Errorf("%v: %v", c.f, err)
+			continue
+		}
+		got := strings.Split(ids(res), ",")
+		slices.Sort(got)
+		if g := strings.Join(got, ","); g != c.want {
+			t.Errorf("%v: %s, want %s", c.f, g, c.want)
+		}
 	}
 }
