@@ -28,9 +28,6 @@ func Open(dsn, database string) (*sql.DB, error) {
 	}
 	q := u.Query()
 	q.Set("database", database)
-	if q.Get("encrypt") == "" {
-		q.Set("encrypt", "disable")
-	}
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("sqlserver", u.String())
 	if err != nil {
