@@ -136,7 +136,10 @@ path no route takes is a JSON 404.
 - **Agent tasks** are everything that needs a model: drafting a translation for a construct no
   rule covers, for one. A task can be answered by a Claude session over the MCP server or by the
   headless answerer, which runs `claude -p` per task. Whoever answers, the worker tests the answer
-  before it is used, and the trace records who answered.
+  before it is used, and the trace records who answered. The headless answerer always runs the
+  `claude` on this computer, without the factory's `MEKO_TOKEN` and `MEKO_URL`, and the provider
+  answerer reads its key only from an `ANTHROPIC_*` variable: a project's policy is shared through
+  Meko, so it names no program and no other variable.
 
 ## Where data lives
 

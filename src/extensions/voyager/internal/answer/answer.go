@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,11 +89,11 @@ func (r *Runner) tickProject(ctx context.Context, project, host string) {
 				break
 			}
 			go r.answer(ctx, t, "headless", func(ctx context.Context, req llm.Request) (llm.Response, error) {
-				return llm.RunCLI(ctx, req, at.Headless.Command)
+				return llm.RunCLI(ctx, req)
 			})
 		}
 	}
-	if key := runctx.Resolve(at.Provider.Key); key != "" && at.Provider.Kind == "anthropic" {
+	if key := ProviderKey(at.Provider.Key); key != "" && at.Provider.Kind == "anthropic" {
 		for r.slot("provider", max(at.Provider.MaxConcurrent, 1)) {
 			t, err := r.Tasks.NextIn(ctx, project, "provider@"+host, nil, 0)
 			if err != nil || t == nil {
@@ -139,6 +140,17 @@ func (r *Runner) answer(ctx context.Context, t *tasks.Task, kind string, call fu
 	r.logf("%s answered task #%d (%s)", kind, t.ID, t.Purpose)
 }
 
+// ProviderKey is the provider answerer's API key: the policy names an environment variable
+// (env:NAME), and only an ANTHROPIC_* one, since the policy is shared and must not choose which of
+// this computer's variables the factory reads. Anything else is no key.
+func ProviderKey(ref string) string {
+	name, ok := strings.CutPrefix(ref, "env:")
+	if !ok || !strings.HasPrefix(name, "ANTHROPIC_") {
+		return ""
+	}
+	return os.Getenv(name)
+}
+
 // Enabled lists the answerers the run context enables (for the UI).
 func Enabled(rc runctx.RunContext) []string {
 	var out []string
@@ -149,7 +161,7 @@ func Enabled(rc runctx.RunContext) []string {
 	if at.Headless.Enabled {
 		out = append(out, "headless")
 	}
-	if runctx.Resolve(at.Provider.Key) != "" {
+	if ProviderKey(at.Provider.Key) != "" {
 		out = append(out, "provider")
 	}
 	return slices.Clip(out)

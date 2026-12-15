@@ -71,8 +71,7 @@ type AgentTasks struct {
 		Enabled bool `json:"enabled"`
 	} `json:"session"`
 	Headless struct {
-		Enabled bool   `json:"enabled"`
-		Command string `json:"command"`
+		Enabled bool `json:"enabled"` // always the local claude: a shared policy names no program
 		// ClaimAfterSeconds gives sessions the first chance at a task.
 		ClaimAfterSeconds int      `json:"claim_after_seconds"`
 		MaxConcurrent     int      `json:"max_concurrent"`
@@ -81,7 +80,7 @@ type AgentTasks struct {
 	} `json:"headless"`
 	Provider struct {
 		Kind          string `json:"kind"`
-		Key           string `json:"key"` // an env: reference, never a value
+		Key           string `json:"key"` // env:ANTHROPIC_…, never a value
 		MaxConcurrent int    `json:"max_concurrent"`
 	} `json:"provider"`
 	Routing map[string][]string `json:"routing"`
@@ -218,7 +217,7 @@ func Default() RunContext {
 	at := &rc.AgentTasks
 	at.LeaseSeconds = 900
 	at.Session.Enabled = true
-	at.Headless.Enabled, at.Headless.Command, at.Headless.ClaimAfterSeconds = true, "claude", 0
+	at.Headless.Enabled, at.Headless.ClaimAfterSeconds = true, 0
 	at.Headless.MaxConcurrent, at.Headless.DailyCap = 10, 200
 	at.Provider.Kind, at.Provider.Key, at.Provider.MaxConcurrent = "anthropic", "env:ANTHROPIC_API_KEY", 4
 	at.Routing = map[string][]string{

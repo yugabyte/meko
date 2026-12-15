@@ -145,11 +145,14 @@ func RunAPI(ctx context.Context, r Request, apiKey string) (Response, error) {
 }
 
 // RunCLI answers a request with the user's own `claude` CLI in headless mode: no tools, no MCP
-// servers, no saved session, run from an empty folder (the headless answerer).
-func RunCLI(ctx context.Context, r Request, command string) (Response, error) {
-	if command == "" || command == "claude" {
-		command = FindClaude()
-	}
+// servers, no saved session, run from an empty folder (the headless answerer). It is always the
+// local claude (FindClaude): a project's policy is shared through Meko, so nothing in it may name
+// a program to run. The child doesn't get the factory's Meko credentials.
+func RunCLI(ctx context.Context, r Request) (Response, error) {
+	return runCLI(ctx, r, FindClaude())
+}
+
+func runCLI(ctx context.Context, r Request, command string) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "voyager-claude-")
@@ -161,6 +164,7 @@ func RunCLI(ctx context.Context, r Request, command string) (Response, error) {
 		"--system-prompt", r.System, "--tools", "", "--strict-mcp-config", "--no-session-persistence")
 	cmd.Stdin = strings.NewReader(r.Prompt + schemaHint(r))
 	cmd.Dir = dir
+	cmd.Env = childEnv(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -186,6 +190,19 @@ func RunCLI(ctx context.Context, r Request, command string) (Response, error) {
 	}
 	in := m.Usage.InputTokens + m.Usage.CacheCreationTokens + m.Usage.CacheReadTokens
 	return Response{Text: m.Result, Model: r.Model, InputTokens: in, OutputTokens: m.Usage.OutputTokens, CostUSD: m.Cost, AnsweredBy: "headless"}, nil
+}
+
+// childEnv is the environment without what lets a program act as the factory in Meko.
+func childEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "MEKO_TOKEN" || k == "MEKO_URL" {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // FindClaude is the Claude Code CLI: `claude` on PATH, else where Anthropic's installer puts it
