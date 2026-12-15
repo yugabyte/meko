@@ -121,7 +121,11 @@ show that project: a user sees "global" rules.
 `meko voyager start` detaches `me_voyager serve`, which runs the API, the orchestrator and the answerer in
 one process. The React UI is embedded in the binary, so there is no separate web server. The
 daemon listens on a unix socket because that is how Meko hosts an extension's UI: Meko's web
-listener proxies `/ext/<name>/` to the socket the extension names.
+listener proxies `/ext/<name>/` to the socket the extension names. Every response refuses framing
+and every `/api/` response is `no-store`; a request that changes something (any method but GET and
+HEAD) is refused when its `Origin` or `Sec-Fetch-Site` says another site sent it (Meko passes the
+browser's on), and the `VOYAGER_ADDR` port refuses a `Host` that isn't a loopback name. An `/api/`
+path no route takes is a JSON 404.
 
 ## What runs in the daemon
 

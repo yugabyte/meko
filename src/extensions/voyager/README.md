@@ -36,8 +36,10 @@ cluster. The factory makes the cluster when the fleet's first database reaches t
 - **Who can read it.** The factory's API has no login. It has no port of its own: it listens on a
   unix socket in its folder, and people reach it through Meko's web UI, at
   `/ext/voyager/`, which Meko's `[web] access` makes local (the default) or
-  remote. `VOYAGER_ADDR` gives it a port of its own too (the demo sets `127.0.0.1:17790`); set it to
-  another address only on a network you trust.
+  remote. `VOYAGER_ADDR` gives it a port of its own too (the demo sets `127.0.0.1:17790`), which
+  answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. On either, a change must
+  come from the factory's own pages (a request from another site's page is refused), and no other
+  site may frame them.
 
 ## Where migrations come from
 

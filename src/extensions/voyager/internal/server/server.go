@@ -440,8 +440,12 @@ func (s *Server) Handler() http.Handler {
 		return f.Env.Store.RecentEvents(r.Context(), 100, q(r, "migration"), q(r, "project"))
 	})
 	mux.HandleFunc("GET /api/events", s.sse)
+	// An API path no route takes is an error, not the UI's page.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such API route"})
+	})
 	mux.Handle("/", s.static())
-	return mux
+	return guard(mux)
 }
 
 // sse streams events as they happen.
@@ -541,7 +545,7 @@ func Listen(ctx context.Context, h http.Handler, socket, addr string, log *slog.
 		if err != nil {
 			log.Warn("factory UI not on TCP", "addr", addr, "error", err)
 		} else {
-			tsrv = &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+			tsrv = &http.Server{Handler: loopbackOnly(h), ReadHeaderTimeout: 10 * time.Second}
 			go func() { errs <- tsrv.Serve(tl) }()
 		}
 	}
