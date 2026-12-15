@@ -16,7 +16,9 @@ make test     # go vet ./... && go test ./...: run before every commit
 
 Needs Go (the version in `go.mod`) and Node 22 or newer. The tests need no network, Meko, Docker
 or SQL Server: they run on the offline double of Meko in `internal/meko/fake.go` and
-`fake_amp.go`. `go build ./cmd/voyager` works without the UI build (it serves a placeholder page).
+`fake_amp.go`. A few opt-in tests use a live database and skip without one: `VOYAGER_TEST_PG` (a
+Postgres URL) for the scratch tests, `VOYAGER_MSSQL_DSN` and `VOYAGER_FLEET_DIR` for live extraction.
+`go build ./cmd/voyager` works without the UI build (it serves a placeholder page).
 The demo (`demo/README.md`) runs it end to end against a Meko built from this checkout.
 
 ## Invariants

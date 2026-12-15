@@ -154,8 +154,9 @@ type Test struct {
 	SQL  string `json:"sql"`
 }
 
-// TryEach creates the candidate inside a transaction, then runs each test in its own savepoint so
-// one failure doesn't hide the rest, and rolls everything back.
+// TryEach creates the candidate inside a transaction, then runs each test in its own savepoint,
+// rolled back after the test whether it passed or not, so one test neither hides nor feeds the
+// next, and rolls everything back.
 func (d *DB) TryEach(ctx context.Context, setup string, tests []Test) TestResult {
 	var res TestResult
 	res.Total = len(tests)
@@ -180,16 +181,26 @@ func (d *DB) TryEach(ctx context.Context, setup string, tests []Test) TestResult
 			res.Setup = err.Error()
 			return res
 		}
-		if _, err := tx.Exec(ctx, t.SQL); err != nil {
+		// A test passes only when its SQL ran without error. One that runs no statement (empty,
+		// blank or only comments, so Postgres returns no command tag) proves nothing.
+		tag, err := tx.Exec(ctx, t.SQL)
+		switch {
+		case err != nil:
 			res.Failures = append(res.Failures, name+": "+cleanErr(err).Error())
-			if _, err := tx.Exec(ctx, "rollback to savepoint t"); err != nil {
-				res.Setup = err.Error()
-				return res
-			}
-			continue
+		case strings.TrimSpace(t.SQL) == "" || tag.String() == "":
+			res.Failures = append(res.Failures, name+": the test runs no SQL")
+		default:
+			res.Passed++
 		}
-		res.Passed++
-		_, _ = tx.Exec(ctx, "release savepoint t")
+		// Every test starts from the candidate alone: a passing test's writes are undone too.
+		if _, err := tx.Exec(ctx, "rollback to savepoint t"); err != nil {
+			res.Setup = err.Error()
+			return res
+		}
+		if _, err := tx.Exec(ctx, "release savepoint t"); err != nil {
+			res.Setup = err.Error()
+			return res
+		}
 	}
 	return res
 }
