@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -203,7 +204,30 @@ type ToolError struct {
 
 func (e *ToolError) Error() string { return fmt.Sprintf("meko %s: %s", e.Tool, e.Msg) }
 
-// Call invokes a tool and returns its JSON result payload.
+// What a failed call allows: no retry, a retry of a read tool only (the request went out and may
+// have been done), or a retry of any tool (the server didn't do it).
+const (
+	final = iota
+	maybeDone
+	notDone
+)
+
+// retryDelay is the wait before the first retry; the second waits four times as long.
+var retryDelay = time.Second
+
+// readOnly is whether tool only reads, so running it twice is harmless.
+func readOnly(tool string) bool {
+	for _, s := range []string{"_list", "_get", "_search", "_describe", "_status"} {
+		if strings.HasSuffix(tool, s) {
+			return true
+		}
+	}
+	return strings.Contains(tool, "_get_")
+}
+
+// Call invokes a tool and returns its JSON result payload. A failed read is tried up to 3 times;
+// a tool that changes something (amp_cluster_create, datapack_create, memory_add) only when the
+// server didn't do it (it couldn't be reached, or answered 429 or 503), so it never runs twice.
 func (c *Client) Call(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -211,51 +235,58 @@ func (c *Client) Call(ctx context.Context, tool string, args map[string]any) (js
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(time.Duration(attempt*attempt) * time.Second):
+			case <-time.After(time.Duration(attempt*attempt) * retryDelay):
 			}
 		}
-		out, retry, err := c.call(ctx, tool, args)
+		out, kind, err := c.call(ctx, tool, args)
 		if err == nil {
 			return out, nil
 		}
 		lastErr = err
-		if !retry {
+		if kind == final || kind == maybeDone && !readOnly(tool) {
 			break
 		}
 	}
 	return nil, lastErr
 }
 
-func (c *Client) call(ctx context.Context, tool string, args map[string]any) (json.RawMessage, bool, error) {
+func (c *Client) call(ctx context.Context, tool string, args map[string]any) (json.RawMessage, int, error) {
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": c.seq.Add(1), "method": "tools/call",
 		"params": map[string]any{"name": tool, "arguments": args},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
 	if err != nil {
-		return nil, false, err
+		return nil, final, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, true, fmt.Errorf("meko %s: %w", tool, err)
+		kind := maybeDone
+		if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {
+			kind = notDone
+		}
+		return nil, kind, fmt.Errorf("meko %s: %w", tool, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, false, fmt.Errorf("meko %s: 401 unauthorized (token expired or invalid)", tool)
+		return nil, final, fmt.Errorf("meko %s: 401 unauthorized (token expired or invalid)", tool)
 	}
-	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-		return nil, true, fmt.Errorf("meko %s: HTTP %d", tool, resp.StatusCode)
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		return nil, notDone, fmt.Errorf("meko %s: HTTP %d", tool, resp.StatusCode)
+	}
+	if resp.StatusCode >= 500 {
+		return nil, maybeDone, fmt.Errorf("meko %s: HTTP %d", tool, resp.StatusCode)
 	}
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, false, fmt.Errorf("meko %s: HTTP %d: %s", tool, resp.StatusCode, b)
+		return nil, final, fmt.Errorf("meko %s: HTTP %d: %s", tool, resp.StatusCode, b)
 	}
 	payload, err := readRPC(resp)
 	if err != nil {
-		return nil, true, fmt.Errorf("meko %s: %w", tool, err)
+		return nil, maybeDone, fmt.Errorf("meko %s: %w", tool, err)
 	}
 	var rpc struct {
 		Result struct {
@@ -269,26 +300,26 @@ func (c *Client) call(ctx context.Context, tool string, args map[string]any) (js
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(payload, &rpc); err != nil {
-		return nil, false, fmt.Errorf("meko %s: bad response: %w", tool, err)
+		return nil, final, fmt.Errorf("meko %s: bad response: %w", tool, err)
 	}
 	if rpc.Error != nil {
-		return nil, false, &ToolError{tool, rpc.Error.Message}
+		return nil, final, &ToolError{tool, rpc.Error.Message}
 	}
 	if len(rpc.Result.Content) == 0 {
-		return json.RawMessage("null"), false, nil
+		return json.RawMessage("null"), final, nil
 	}
 	text := rpc.Result.Content[0].Text
 	if rpc.Result.IsError {
-		return nil, false, &ToolError{tool, text}
+		return nil, final, &ToolError{tool, text}
 	}
 	return unwrap(tool, text)
 }
 
 // unwrap handles both raw JSON results and {"result": "<json string>"}.
-func unwrap(tool, text string) (json.RawMessage, bool, error) {
+func unwrap(tool, text string) (json.RawMessage, int, error) {
 	raw := json.RawMessage(text)
 	if !json.Valid(raw) {
-		return json.RawMessage(mustJSON(text)), false, nil
+		return json.RawMessage(mustJSON(text)), final, nil
 	}
 	var wrapped struct {
 		Result *string `json:"result"`
@@ -310,9 +341,9 @@ func unwrap(tool, text string) (json.RawMessage, bool, error) {
 		if e.Detail != "" {
 			msg += ": " + e.Detail
 		}
-		return nil, false, &ToolError{tool, msg}
+		return nil, final, &ToolError{tool, msg}
 	}
-	return raw, false, nil
+	return raw, final, nil
 }
 
 func mustJSON(v any) string {
