@@ -25,7 +25,7 @@ import (
 
 // DefaultURL is Meko Local's MCP endpoint on its default port, used only when neither MEKO_URL
 // nor the data folder's port file says where this Meko listens.
-const DefaultURL = "http://127.0.0.1:7778/mcp"
+const DefaultURL = "http://127.0.0.1:7777/mcp"
 
 // urlFromHome is the MCP endpoint of the Meko whose data folder is MEKO_HOME: serve writes its
 // API port to run/meko.port. "" if that Meko isn't running.
@@ -88,9 +88,32 @@ func New() (*Client, error) {
 		HTTP: &http.Client{Timeout: 120 * time.Second}}, nil
 }
 
+// Find is Meko's command: on PATH, else where Meko's installer links it, else in its app folder.
+// A service's PATH (launchd, systemd) often has none of Meko's, so PATH alone isn't enough.
+func Find() string {
+	if p, err := exec.LookPath("meko"); err == nil {
+		return p
+	}
+	h, _ := os.UserHomeDir()
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		data = filepath.Join(h, ".local", "share")
+	}
+	for _, p := range []string{filepath.Join(h, ".local", "bin", "meko"), filepath.Join(data, "meko", "app", "current", "bin", "meko")} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
 // tokenFromMeko asks the meko command for this Meko's token (MEKO_HOME selects the data folder).
 func tokenFromMeko() string {
-	out, err := exec.Command("meko", "token").Output()
+	m := Find()
+	if m == "" {
+		return ""
+	}
+	out, err := exec.Command(m, "token").Output()
 	if err != nil {
 		return ""
 	}
@@ -100,7 +123,11 @@ func tokenFromMeko() string {
 // CloudLinked asks the meko command whether this Meko is linked to Meko Cloud (`meko token --json`
 // says so, never the key). MEKO_HOME selects the Meko.
 func (c *Client) CloudLinked(ctx context.Context) (bool, error) {
-	out, err := exec.CommandContext(ctx, "meko", "token", "--json").Output()
+	m := Find()
+	if m == "" {
+		return false, errors.New("meko isn't installed: it's not on PATH or where Meko's installer puts it")
+	}
+	out, err := exec.CommandContext(ctx, m, "token", "--json").Output()
 	if err != nil {
 		return false, fmt.Errorf("meko token --json: %w", err)
 	}

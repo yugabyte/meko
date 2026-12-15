@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/config"
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/llm"
+	"github.com/yugabyte/meko/src/extensions/voyager/internal/meko"
 )
 
 // extPath is where Meko's web UI serves the factory.
@@ -176,23 +176,8 @@ type mekoInfo struct {
 	} `json:"cloud"`
 }
 
-// findMeko is Meko's command: on PATH, else where Meko's installer links it, else in its app folder.
-func findMeko() string {
-	if p, err := exec.LookPath("meko"); err == nil {
-		return p
-	}
-	h, _ := os.UserHomeDir()
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		data = filepath.Join(h, ".local", "share")
-	}
-	for _, p := range []string{filepath.Join(h, ".local", "bin", "meko"), filepath.Join(data, "meko", "app", "current", "bin", "meko")} {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	return ""
-}
+// findMeko is Meko's command (meko.Find).
+func findMeko() string { return meko.Find() }
 
 // localMeko asks the Meko in MEKO_HOME about itself, or nil when there's no meko to ask.
 func localMeko() *mekoInfo {

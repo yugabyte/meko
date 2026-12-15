@@ -54,7 +54,7 @@ fi
 if [ ! -d "$MEKO_HOME/models" ] && [ -d "$HOME/.meko/models" ]; then cp -r "$HOME/.meko/models" "$MEKO_HOME/models"; fi
 meko status >/dev/null 2>&1 || meko start
 for _ in $(seq 1 60); do   # its rows go to stderr; read them whole (grep -q + pipefail would SIGPIPE meko)
-  case "$(meko status 2>&1)" in *"Memory engine"*ready*) break ;; esac; sleep 2
+  case "$(meko status 2>&1)" in *"Context engine"*ready*) break ;; esac; sleep 2
 done
 
 step "Voyager (meko voyager)"

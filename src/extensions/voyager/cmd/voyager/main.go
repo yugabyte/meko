@@ -380,19 +380,19 @@ func status(cfg config.Config, args []string) error {
 	if len(args) > 0 && args[0] == "--json" {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"running": p != 0, "pid": p, "socket": cfg.Socket(), "addr": cfg.Addr, "version": Version})
 	}
-	// Meko's status shows one line after the extension's name, the headline, and reads running
-	// from the exit status.
+	// Meko's status shows the headline in the extension's row, without its mark and title, and
+	// reads running from the exit status (3 when stopped, as Kode and Present).
 	if os.Getenv("MEKO_SUMMARY") == "1" {
 		if p == 0 {
-			summary("!", "not running")
-			os.Exit(1)
+			fmt.Printf("✗ %s %s isn't running\n", title, Version)
+			os.Exit(3)
 		}
-		summary("✓", fmt.Sprintf("running (pid %d), UI at %s", p, extPath))
+		fmt.Printf("✓ %s %s is running (pid %d)\n", title, Version, p)
 		return nil
 	}
 	if p == 0 {
 		fmt.Printf("%s is not running (home %s)\n", title, cfg.Home)
-		os.Exit(1)
+		os.Exit(3)
 	}
 	where := extPath + " in Meko's web UI"
 	if cfg.Addr != "" {
