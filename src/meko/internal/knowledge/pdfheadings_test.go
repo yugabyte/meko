@@ -25,10 +25,12 @@ type look struct {
 func drawn(looks ...look) (string, []textLine) {
 	var out strings.Builder
 	lines := make([]textLine, 0, len(looks))
-	y, page := 750.0, 1
+	y, page, from := 750.0, 1, 0
+	cells := make([]cell, 0, len(looks))
 	for _, l := range looks {
 		if p := max(l.page, 1); p != page {
-			y, page = 750, p
+			markTables(lines[from:], cells, nil)
+			y, page, from, cells = 750, p, len(lines), nil
 			out.WriteString("\n\n")
 		}
 		if y -= 2 * l.size; l.tight {
@@ -46,8 +48,10 @@ func drawn(looks ...look) (string, []textLine) {
 		start := out.Len()
 		out.WriteString(l.text)
 		lines = append(lines, lineOf(pieces, start, out.Len(), page))
+		cells = append(cells, cellsOf(pieces)...)
 		out.WriteString("\n")
 	}
+	markTables(lines[from:], cells, nil)
 	return out.String(), lines
 }
 
@@ -171,5 +175,80 @@ func TestPDFSectionChunks(t *testing.T) {
 	text, all := drawn(join(one("1 Findings", 14, "Arial"), body(2))...)
 	if s := pdfSections(text, nil); len(s) != 1 || s[0].path != nil || !strings.Contains(s[0].text, "1 Findings") {
 		t.Errorf("without its lines: %+v (%d lines)", s, len(all))
+	}
+}
+
+// A table's bold labels make no section, and the headings around it still do.
+func TestPDFTableLabels(t *testing.T) {
+	bold, plain := "Arial-BoldMT", "Arial"
+	row := func(s string) []look { return one(s, 10, plain) }
+	long := "Preferred shares issued at the start of the year and still held"
+	statement := join(row("\t2026\t2025"), one("Assets", 10, bold), row("Cash\t1,250\t1,100"), row("Stock\t300\t280"),
+		one("Liabilities", 10, bold), row(long), row("by the founders\t90\t85"), row("Loans\t410\t390"))
+	got := tree(t, nil, join(body(2), one("Balance sheet notes", 14, bold), body(1), statement,
+		one("Outlook", 14, bold), body(2))...)
+	if want := []string{"", "Balance sheet notes", "Outlook"}; !slices.Equal(got, want) {
+		t.Errorf("sections %q, want %q", got, want)
+	}
+
+	// A label with its text beside it, not under it, heads nothing.
+	text, lines := drawn(join(body(1), one("Website", 13, plain), body(1))...)
+	lines[2].y, lines[2].x0, lines[2].x1 = lines[1].y, lines[1].x1+20, lines[1].x1+400
+	if h := pdfHeadings(text, lines[1:]); len(h) != 0 {
+		t.Errorf("a label beside its text: headings %+v", h)
+	}
+}
+
+// Lines drawn around cells make a table: one frame, or a page's, doesn't.
+func TestPDFGrids(t *testing.T) {
+	frame := func(x0, y0, x1, y1 float64) []box {
+		return []box{{x0, y0, x1, y0}, {x0, y1, x1, y1}, {x0, y0, x0, y1}, {x1, y0, x1, y1}}
+	}
+	label := textLine{x0: 80, x1: 120, y: 705, size: 10, letters: 6, end: 6}
+	for name, c := range map[string]struct {
+		rules []box
+		want  bool
+	}{
+		"two cells": {slices.Concat(frame(72, 700, 200, 720), frame(200, 700, 400, 720)), true},
+		"lines broken at a column": {[]box{{72, 720, 200, 720}, {200, 720, 400, 720},
+			{72, 690, 200, 690}, {200, 690, 400, 690}}, true},
+		"lines over and under a heading": {[]box{{72, 720, 400, 720}, {72, 690, 400, 690}}, false},
+		"a framed heading":               {frame(72, 700, 400, 720), false},
+		"a page in a frame, halved":      {append(frame(40, 40, 560, 760), box{300, 40, 300, 760}), false},
+		"a drawing, too many lines":      {slices.Repeat(frame(72, 700, 200, 720), maxRules), false},
+		"cells elsewhere on the page":    {slices.Concat(frame(72, 100, 200, 120), frame(200, 100, 400, 120)), false},
+	} {
+		lines := []textLine{label}
+		if markTables(lines, nil, c.rules); lines[0].table != c.want {
+			t.Errorf("%s: in a table %v, want %v", name, lines[0].table, c.want)
+		}
+	}
+}
+
+// A PDF's own drawn lines are read, as rectangles or as strokes, moved by the page's matrix.
+func TestPDFRuledForm(t *testing.T) {
+	var f pdfFile
+	font := f.helvetica()
+	text := func(y, size int, s string) string {
+		return fmt.Sprintf("BT /F1 %d Tf 1 0 0 1 80 %d Tm (%s) Tj ET\n", size, y, s)
+	}
+	words := text(720, 10, prose) + text(680, 10, "BASIS FOR ASSESSMENT") + text(660, 10, prose) + text(640, 10, prose)
+	for name, c := range map[string]struct {
+		draw string
+		want string
+	}{
+		"no lines":    {"", "BASIS FOR ASSESSMENT"},
+		"rectangles":  {"q 2 0 0 2 0 0 cm 36 317 220 33 re 256 317 40 33 re S Q\n", ""},
+		"strokes":     {"72 635 m 500 635 l 500 700 l 72 700 l h 300 635 m 300 700 l S\n", ""},
+		"not painted": {"72 635 428 65 re 500 635 80 65 re n\n", "BASIS FOR ASSESSMENT"},
+	} {
+		page := f.page(resources(font, "", 0), f.stream("", c.draw+words))
+		_, sections, err := pdfDocument(t.Context(), f.bytes(page), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(sections[len(sections)-1].path, " > "); got != c.want {
+			t.Errorf("%s: last section %q, want %q", name, got, c.want)
+		}
 	}
 }

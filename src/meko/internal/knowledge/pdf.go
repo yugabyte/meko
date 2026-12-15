@@ -85,7 +85,7 @@ func readPages(ctx context.Context, r *pdf.Reader, size, limit int) (pdfPages, e
 		if p.V.IsNull() {
 			continue
 		}
-		texts, ok := pageText(p, b)
+		texts, rules, ok := pageText(p, b)
 		if !ok {
 			broken++
 			continue
@@ -97,11 +97,15 @@ func readPages(ctx context.Context, r *pdf.Reader, size, limit int) (pdfPages, e
 		if out.Len() > 0 {
 			out.WriteString("\n\n")
 		}
+		var cells []cell
+		from := len(pages.lines)
 		writeLines(&out, texts, func(line []pdf.Text, start int) {
 			if many = many || len(pages.lines) >= maxPDFLines; !many {
 				pages.lines = append(pages.lines, lineOf(line, start, out.Len(), i))
+				cells = append(cells, cellsOf(line)...)
 			}
 		})
+		markTables(pages.lines[from:], cells, rules)
 	}
 	if err := ctx.Err(); err != nil {
 		return pdfPages{}, err
@@ -120,14 +124,16 @@ func readPages(ctx context.Context, r *pdf.Reader, size, limit int) (pdfPages, e
 	return pages, nil
 }
 
-// pageText is a page's pieces of text, or false when the library panics on the page.
-func pageText(p pdf.Page, b *budget) (texts []pdf.Text, ok bool) {
+// pageText is a page's pieces of text and the lines drawn on it, or false when the library panics on
+// the page.
+func pageText(p pdf.Page, b *budget) (texts []pdf.Text, rules []box, ok bool) {
 	defer func() {
 		if recover() != nil {
-			texts, ok = nil, false
+			texts, rules, ok = nil, nil, false
 		}
 	}()
-	return pdfPageText(p, b), true
+	texts, rules = pdfPageText(p, b)
+	return texts, rules, true
 }
 
 // The operators a PDF may run when it draws a stream again, opsPerByte for each byte of the file
@@ -245,14 +251,14 @@ func streamOffset(v pdf.Value) (int64, bool) {
 // operator with the wrong operands, or a Q with nothing saved, is skipped rather than panicking, and
 // a form that panics is skipped with the state it changed undone. What it does is bounded by b: once
 // b stops the reading, the page's text so far is returned.
-func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text) {
+func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text, rules []box) {
 	in := &contentReader{g: textState{Th: 1, CTM: identity}, b: b}
 	defer func() {
 		if r := recover(); r != nil {
 			if r != errStop {
 				panic(r)
 			}
-			text = in.text
+			text, rules = in.text, in.path.rules
 		}
 	}()
 	res := p.Resources()
@@ -265,7 +271,7 @@ func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text) {
 	} else if !contents.IsNull() {
 		in.run(contents, res, 0)
 	}
-	return in.text
+	return in.text, in.path.rules
 }
 
 // maxSaved is how many graphics states q may save at once: far past real PDFs (Acrobat's limit is
@@ -327,6 +333,7 @@ type contentReader struct {
 	base    int                  // the saved states the current form may not pop
 	fonts   map[string]*pdf.Font // the current resources' fonts by name, each parsed once
 	text    []pdf.Text
+	path    path
 }
 
 // font is the current resources' font by name, parsed once, so its decoder is built once too.
@@ -388,6 +395,9 @@ func (in *contentReader) run(strm, res pdf.Value, depth int) {
 		}
 		one := len(args) == 1
 		g := &in.g
+		if in.path.draw(op, args, g.CTM) {
+			return
+		}
 		switch op {
 		case "cm":
 			if m, ok := toMatrix(args); ok {

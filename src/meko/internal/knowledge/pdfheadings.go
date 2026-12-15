@@ -33,6 +33,7 @@ type textLine struct {
 	italic     bool // nearly all its letters are in an italic font
 	caps       bool // all its letters are capitals
 	gaps       bool // it has a gap like a table row's, past a number at its start
+	table      bool // it's in a table, or labels one (markTables)
 }
 
 // boldFonts are what fonts' names call their bold weights. Medi is Nimbus's (LaTeX's Times), CMBX and
@@ -48,7 +49,8 @@ func lineOf(pieces []pdf.Text, start, end, page int) textLine {
 	bold, italic, marks, upper := 0, 0, 0, 0
 	largest := 0.0
 	sizes := map[float64]int{}
-	prevEnd, seen := math.NaN(), false // prevEnd is NaN after a piece with no width: its gap isn't known
+	prevEnd, seen := math.NaN(), false
+	run, runX := 0, math.NaN() // letters with no width drawn at runX, taken as half their size each
 	font, isBold, isItalic := "", false, false
 	for _, p := range pieces {
 		if strings.TrimSpace(p.S) == "" {
@@ -58,13 +60,17 @@ func lineOf(pieces []pdf.Text, start, end, page int) textLine {
 			font, isBold, isItalic = p.Font, boldFonts.MatchString(p.Font), italicFonts.MatchString(p.Font)
 		}
 		size := math.Abs(p.FontSize)
-		if !math.IsNaN(prevEnd) && seen && p.X-prevEnd > 3*math.Max(size, 1) {
+		if !math.IsNaN(prevEnd) && seen && p.X-prevEnd > 2*math.Max(size, 1) {
 			l.gaps = true
 		}
-		l.x0, l.x1 = math.Min(l.x0, p.X), math.Max(l.x1, p.X+math.Max(p.W, 0))
-		if prevEnd = math.NaN(); p.W > 0 {
-			prevEnd = p.X + p.W
+		if prevEnd = p.X + p.W; p.W <= 0 {
+			if math.Abs(p.X-runX) > 0.01 {
+				run, runX = 0, p.X
+			}
+			run++
+			prevEnd = p.X + 0.5*size*float64(run)
 		}
+		l.x0, l.x1 = math.Min(l.x0, p.X), math.Max(l.x1, prevEnd)
 		for _, r := range p.S {
 			if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
 				continue
@@ -144,7 +150,8 @@ var (
 	// caption starts a figure's or a table's caption.
 	caption = regexp.MustCompile(`(?i)^(?:fig(?:ure|\.)?|table|tab\.|chart|exhibit|algorithm|listing|scheme)\s*` +
 		`[\dIVXA-Z]+(?:[.\-]\d+)*\s*(?:[.:|)–—-]|$)`)
-	digits = regexp.MustCompile(`\d+`)
+	hasWord = regexp.MustCompile(`\p{L}{2}`) // unlike "B C D", a spreadsheet's columns
+	digits  = regexp.MustCompile(`\d+`)
 )
 
 // pdfHeadings finds a PDF's headings by how they look: at most maxHeadingLines lines in one style
@@ -166,7 +173,7 @@ func pdfHeadings(text string, lines []textLine) []pdfHeading {
 		for j < len(lines) && !furniture[j] && continues(text, lines[j-1], lines[j]) && couldHead(text, lines[j]) {
 			j++
 		}
-		if h, ok := headingOf(text, lines, i, j); ok && !inBlock(lines, i, j) {
+		if h, ok := headingOf(text, lines, i, j); ok && !inBlock(lines, i, j) && !midParagraph(text, lines, i, j) {
 			if prose, ok := proseAfter(text, lines, furniture, j, body); ok && standsOut(text, lines[i], prose, body) {
 				out = append(out, h)
 			}
@@ -177,6 +184,36 @@ func pdfHeadings(text string, lines []textLine) []pdfHeading {
 }
 
 func lineText(text string, l textLine) string { return strings.TrimSpace(text[l.start:l.end]) }
+
+// midParagraph says whether the lines from i to j are bold words in a paragraph: right under a line that
+// doesn't end a sentence, with the next line right under them.
+func midParagraph(text string, lines []textLine, i, j int) bool {
+	tight := func(a, b textLine) bool {
+		gap := a.y - b.y
+		return a.page == b.page && gap > 0 && gap <= 1.35*math.Max(a.size, b.size) && a.x0 <= b.x1 && b.x0 <= a.x1
+	}
+	if i == 0 || j >= len(lines) || !tight(lines[i-1], lines[i]) || !tight(lines[j-1], lines[j]) {
+		return false
+	}
+	before := lineText(text, lines[i-1])
+	return len(strings.Fields(before)) >= 5 && !strings.ContainsAny(before[len(before)-1:], ".:;!?")
+}
+
+// balanced says whether every closing bracket in s has its opening one before it.
+func balanced(s string) bool {
+	open := 0
+	for _, r := range s {
+		switch r {
+		case '(', '[':
+			open++
+		case ')', ']':
+			if open--; open < 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // bodyStyle is a line in the style most of a PDF's letters are in: its size, and whether it's bold.
 func bodyStyle(lines []textLine) textLine {
@@ -229,11 +266,14 @@ func runningLines(text string, lines []textLine) map[int]bool {
 
 // couldHead says whether a line reads like a heading, or part of one, whatever its style.
 func couldHead(text string, l textLine) bool {
-	if l.letters < 3 || l.gaps {
+	if l.letters < 3 || l.gaps || l.table {
 		return false
 	}
 	s := lineText(text, l)
 	name := s[len(headingNumber.FindString(s)):] // "2.1 Data" is judged by "Data"
+	if name == "" {                              // "Appendix A:", its name on the next line
+		name = s
+	}
 	return runes(s) <= maxHeading && wordy(name, 0.6) && !caption.MatchString(s) && !notHeading.MatchString(s)
 }
 
@@ -303,6 +343,10 @@ func proseAfter(text string, lines []textLine, furniture map[int]bool, j int, bo
 			continue
 		}
 		s := lineText(text, l)
+		if h := lines[j-1]; l.y > h.y-0.5*h.size || l.x0 > h.x1 || l.x1 < h.x0 { // beside it, as a label's cell is
+			others++
+			continue
+		}
 		if !l.gaps && !l.caps && len(strings.Fields(s)) >= 5 && runes(s) >= 30 && wordy(s, 0.7) && !l.bold {
 			return l, true
 		}
@@ -331,7 +375,8 @@ func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
 		parts = append(parts, lineText(text, l))
 	}
 	s := strings.Join(strings.Fields(cleanText(strings.Join(parts, "\n"))), " ")
-	if runes(s) > maxHeading || !hasLetters(s, 3) {
+	bare := s[len(headingNumber.FindString(s)):] // "1)" opens no bracket
+	if runes(s) > maxHeading || !lines[i].caps && !hasWord.MatchString(s) || !balanced(bare) {
 		return pdfHeading{}, false
 	}
 	h := pdfHeading{first: i, last: j - 1, text: s, size: lines[i].size, bold: lines[i].bold,
@@ -351,6 +396,10 @@ func headingOf(text string, lines []textLine, i, j int) (pdfHeading, bool) {
 		return h, false // the middle of a sentence, or a list of authors
 	}
 	switch s[len(s)-1] {
+	case ':':
+		if len(strings.Fields(s)) == 1 { // "Notes:"
+			return h, false
+		}
 	case ',', ';', '-': // a hyphen breaks a word that goes on as text: a paragraph's bold opening
 		return h, false
 	case '.':
