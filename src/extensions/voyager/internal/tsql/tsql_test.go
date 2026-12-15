@@ -1,6 +1,7 @@
 package tsql
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yugabyte/meko/src/extensions/voyager/internal/model"
@@ -123,5 +124,50 @@ func TestQuotedIdentEscapesAndUnclosed(t *testing.T) {
 			t.Errorf("Lex(%q): last token ends at %d, past %d", src, last.End, len(src))
 		}
 		Parse(src) // must not panic
+	}
+}
+
+func TestColumnDefaultsAndInlineConstraints(t *testing.T) {
+	for _, src := range []string{
+		"CREATE TABLE dbo.t (a int CONSTRAINT df_a DEFAULT ((0)) NOT NULL, b int)",
+		"CREATE TABLE dbo.t (a int DEFAULT ((0)) NOT NULL, b int)",
+		"CREATE TABLE dbo.t (a int DEFAULT 0 NOT NULL, b int)",
+	} {
+		s := Parse(src)
+		if len(s.Unparsed) > 0 || len(s.Tables) != 1 {
+			t.Fatalf("%s: unparsed %v", src, s.Unparsed)
+		}
+		a := s.Tables[0].Columns[0]
+		if a.Default == "" || a.Nullable || len(s.Tables[0].Columns) != 2 {
+			t.Errorf("%s: column a = %+v, columns %d", src, a, len(s.Tables[0].Columns))
+		}
+	}
+
+	s := Parse("CREATE TABLE dbo.t (a int NOT NULL CONSTRAINT pk_t PRIMARY KEY, b int UNIQUE NOT NULL, " +
+		"c int CHECK (c > 0), d int REFERENCES dbo.p(id) ON DELETE CASCADE)")
+	if len(s.Unparsed) > 0 {
+		t.Fatalf("unparsed %v", s.Unparsed)
+	}
+	tb := s.Tables[0]
+	if b := tb.Column("b"); b == nil || b.Nullable {
+		t.Errorf("b lost NOT NULL after an inline UNIQUE: %+v", b)
+	}
+	want := []model.Constraint{
+		{Name: "pk_t", Kind: model.PrimaryKey, Columns: []string{"a"}},
+		{Kind: model.Unique, Columns: []string{"b"}},
+		{Kind: model.Check, Expr: "c > 0"},
+		{Kind: model.ForeignKey, Columns: []string{"d"}, RefTable: model.Name{Schema: "dbo", Object: "p"},
+			RefColumns: []string{"id"}, OnDelete: "CASCADE"},
+	}
+	if len(tb.Constraints) != len(want) {
+		t.Fatalf("constraints = %+v", tb.Constraints)
+	}
+	for i, w := range want {
+		g := tb.Constraints[i]
+		if g.Name != w.Name || g.Kind != w.Kind || g.Expr != w.Expr || g.RefTable != w.RefTable || g.OnDelete != w.OnDelete ||
+			strings.Join(g.Columns, ",") != strings.Join(w.Columns, ",") ||
+			strings.Join(g.RefColumns, ",") != strings.Join(w.RefColumns, ",") {
+			t.Errorf("constraint %d = %+v, want %+v", i, g, w)
+		}
 	}
 }

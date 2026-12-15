@@ -176,3 +176,20 @@ func TestAssembleTerminatesStatements(t *testing.T) {
 		}
 	}
 }
+
+func TestUnnamedConstraintsHaveNoConstraintClause(t *testing.T) {
+	s := tsql.Parse("CREATE TABLE dbo.p (id int NOT NULL PRIMARY KEY)\nGO\n" +
+		"CREATE TABLE dbo.t (a int NOT NULL PRIMARY KEY, b int, c int, d int REFERENCES dbo.p(id), UNIQUE (b), CHECK (c > 0))\nGO\n" +
+		"CREATE TABLE dbo.n (a int NOT NULL CONSTRAINT pk_n PRIMARY KEY)\nGO\n")
+	out := GenerateDDL(s, seeded(), DDLOptions{})
+	all := strings.Join(append(out.Tables, out.Constraints...), "\n")
+	if strings.Contains(all, `CONSTRAINT ""`) {
+		t.Errorf("unnamed constraint emitted with an empty name:\n%s", all)
+	}
+	for _, want := range []string{"  PRIMARY KEY (a)", "  UNIQUE (b)", "  CHECK (c > 0)",
+		"ALTER TABLE dbo.t ADD FOREIGN KEY (d) REFERENCES dbo.p (id);", "CONSTRAINT pk_n PRIMARY KEY (a)"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in\n%s", want, all)
+		}
+	}
+}

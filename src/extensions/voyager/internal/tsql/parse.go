@@ -316,22 +316,20 @@ func (p *parser) tableElement(tbl *model.Table) error {
 			col.Nullable = true
 		case p.accept("COLLATE"):
 			col.Collation = p.next().Text
-		case p.peek(0).Is("CONSTRAINT") && p.peek(2).Is("DEFAULT"):
-			p.pos += 2
-			fallthrough
-		case p.accept("DEFAULT"):
-			from, to, err := p.group()
+		case p.peek(0).Is("CONSTRAINT") || p.peek(0).Is("DEFAULT") || p.peek(0).Is("PRIMARY") ||
+			p.peek(0).Is("UNIQUE") || p.peek(0).Is("CHECK") || p.peek(0).Is("FOREIGN") || p.peek(0).Is("REFERENCES"):
+			c, err := p.columnConstraint(&col)
 			if err != nil {
 				return err
 			}
-			col.Default = p.text(from-1, to+1)
-		case p.peek(0).Is("PRIMARY") || p.peek(0).Is("UNIQUE"):
-			c, err := p.constraint()
-			if err != nil {
+			if c != nil {
+				tbl.Constraints = append(tbl.Constraints, *c)
+			}
+		case p.peek(0).IsPunct("("):
+			// WITH (...) options on an inline key
+			if _, _, err := p.group(); err != nil {
 				return err
 			}
-			c.Columns = []string{col.Name}
-			tbl.Constraints = append(tbl.Constraints, c)
 		default:
 			// ROWGUIDCOL, SPARSE, FILESTREAM, NOT FOR REPLICATION, ... carry no schema meaning here.
 			p.next()
@@ -339,6 +337,116 @@ func (p *parser) tableElement(tbl *model.Table) error {
 	}
 	tbl.Columns = append(tbl.Columns, col)
 	return nil
+}
+
+// columnConstraint reads one inline constraint on col: [CONSTRAINT name] then DEFAULT, PRIMARY KEY,
+// UNIQUE, CHECK or [FOREIGN KEY] REFERENCES. A default sets col.Default and returns no constraint.
+// It stops after the constraint, so the column's other options still follow.
+func (p *parser) columnConstraint(col *model.Column) (*model.Constraint, error) {
+	c := model.Constraint{Columns: []string{col.Name}}
+	if p.accept("CONSTRAINT") {
+		c.Name = p.next().Text
+	}
+	switch {
+	case p.accept("DEFAULT"):
+		expr, err := p.defaultExpr()
+		if err != nil {
+			return nil, err
+		}
+		col.Default = expr
+		return nil, nil
+	case p.accept("PRIMARY", "KEY"):
+		c.Kind = model.PrimaryKey
+	case p.accept("UNIQUE"):
+		c.Kind = model.Unique
+	case p.accept("CHECK"):
+		c.Kind, c.Columns = model.Check, nil
+		from, to, err := p.group()
+		if err != nil {
+			return nil, err
+		}
+		c.Expr = p.text(from, to)
+		return &c, nil
+	case p.accept("FOREIGN", "KEY"), p.peek(0).Is("REFERENCES"):
+		c.Kind = model.ForeignKey
+		if p.peek(0).IsPunct("(") {
+			if _, err := p.columnList(); err != nil {
+				return nil, err
+			}
+		}
+		if !p.accept("REFERENCES") {
+			return nil, fmt.Errorf("FOREIGN KEY %s without REFERENCES", c.Name)
+		}
+		c.RefTable = toName(p.nameParts())
+		if p.peek(0).IsPunct("(") {
+			cols, err := p.columnList()
+			if err != nil {
+				return nil, err
+			}
+			c.RefColumns = cols
+		}
+		for p.peek(0).Is("ON") && (p.peek(1).Is("DELETE") || p.peek(1).Is("UPDATE")) {
+			p.pos++
+			if p.accept("DELETE") {
+				c.OnDelete = p.refAction()
+			} else {
+				p.next()
+				p.refAction()
+			}
+		}
+		return &c, nil
+	default:
+		return nil, fmt.Errorf("unsupported constraint near %q", p.peek(0).Text)
+	}
+	p.accept("CLUSTERED")
+	p.accept("NONCLUSTERED")
+	return &c, nil
+}
+
+// refAction reads a referential action: NO ACTION, CASCADE, SET NULL or SET DEFAULT.
+func (p *parser) refAction() string {
+	switch {
+	case p.accept("NO", "ACTION"):
+		return "NO ACTION"
+	case p.accept("SET", "NULL"):
+		return "SET NULL"
+	case p.accept("SET", "DEFAULT"):
+		return "SET DEFAULT"
+	}
+	return strings.ToUpper(p.next().Text)
+}
+
+// defaultStop are the words that end an unparenthesised default: the column's next option.
+var defaultStop = map[string]bool{
+	"NOT": true, "NULL": true, "CONSTRAINT": true, "PRIMARY": true, "UNIQUE": true, "CHECK": true,
+	"FOREIGN": true, "REFERENCES": true, "IDENTITY": true, "COLLATE": true, "ROWGUIDCOL": true,
+	"SPARSE": true, "FILESTREAM": true, "FOR": true, "WITH": true,
+}
+
+// defaultExpr reads the value after DEFAULT: a (...) group, or the tokens up to the next column
+// option, as in DEFAULT 0 NOT NULL.
+func (p *parser) defaultExpr() (string, error) {
+	if p.peek(0).IsPunct("(") {
+		from, to, err := p.group()
+		if err != nil {
+			return "", err
+		}
+		return p.text(from-1, to+1), nil
+	}
+	start := p.pos
+	for !p.eof() && !(p.pos > start && defaultStop[p.peek(0).Upper()]) {
+		if p.peek(0).IsPunct("(") {
+			if _, _, err := p.group(); err != nil {
+				return "", err
+			}
+			continue
+		}
+		p.next()
+	}
+	if p.pos == start {
+		return "", fmt.Errorf("DEFAULT without a value")
+	}
+	return p.text(start, p.pos), nil
 }
 
 func (p *parser) constraint() (model.Constraint, error) {
@@ -389,15 +497,7 @@ func (p *parser) constraint() (model.Constraint, error) {
 	for !p.eof() {
 		switch {
 		case p.accept("ON", "DELETE"):
-			if p.accept("NO", "ACTION") {
-				c.OnDelete = "NO ACTION"
-			} else if p.accept("SET", "NULL") {
-				c.OnDelete = "SET NULL"
-			} else if p.accept("SET", "DEFAULT") {
-				c.OnDelete = "SET DEFAULT"
-			} else {
-				c.OnDelete = strings.ToUpper(p.next().Text)
-			}
+			c.OnDelete = p.refAction()
 		case p.peek(0).IsPunct("("):
 			if _, _, err := p.group(); err != nil {
 				return c, err
@@ -437,13 +537,15 @@ func (p *parser) alterTable(s *model.Schema) error {
 	if !p.accept("ADD") {
 		return fmt.Errorf("unsupported ALTER TABLE %s", name)
 	}
-	if p.peek(0).Is("CONSTRAINT") && p.peek(2).Is("DEFAULT") {
-		p.pos += 3
-		from, to, err := p.group()
+	if p.peek(0).Is("DEFAULT") || (p.peek(0).Is("CONSTRAINT") && p.peek(2).Is("DEFAULT")) {
+		if p.accept("CONSTRAINT") {
+			p.pos++
+		}
+		p.pos++
+		expr, err := p.defaultExpr()
 		if err != nil {
 			return err
 		}
-		expr := p.text(from-1, to+1)
 		if !p.accept("FOR") {
 			return fmt.Errorf("DEFAULT without FOR")
 		}

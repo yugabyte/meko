@@ -182,9 +182,9 @@ func GenerateDDL(s *model.Schema, res Resolver, opt DDLOptions) DDLResult {
 		for _, c := range t.Constraints {
 			switch c.Kind {
 			case model.PrimaryKey:
-				cols = append(cols, fmt.Sprintf("  CONSTRAINT %s PRIMARY KEY (%s)", n.Ident(c.Name), n.list(c.Columns)))
+				cols = append(cols, fmt.Sprintf("  %sPRIMARY KEY (%s)", consPrefix(n, c.Name), n.list(c.Columns)))
 			case model.Unique:
-				cols = append(cols, fmt.Sprintf("  CONSTRAINT %s UNIQUE (%s)", n.Ident(c.Name), n.list(c.Columns)))
+				cols = append(cols, fmt.Sprintf("  %sUNIQUE (%s)", consPrefix(n, c.Name), n.list(c.Columns)))
 			case model.Check:
 				missed = ""
 				expr, err := ex.translate(StripParens(c.Expr))
@@ -192,10 +192,13 @@ func GenerateDDL(s *model.Schema, res Resolver, opt DDLOptions) DDLResult {
 					problem(fmt.Sprintf("%s: check %s: %v", t.Name, c.Name, err), missed)
 					continue
 				}
-				cols = append(cols, fmt.Sprintf("  CONSTRAINT %s CHECK (%s)", n.Ident(c.Name), expr))
+				cols = append(cols, fmt.Sprintf("  %sCHECK (%s)", consPrefix(n, c.Name), expr))
 			case model.ForeignKey:
-				fk := fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s (%s)",
-					n.Name(t.Name), n.Ident(c.Name), n.list(c.Columns), n.Name(c.RefTable), n.list(c.RefColumns))
+				fk := fmt.Sprintf("ALTER TABLE %s ADD %sFOREIGN KEY (%s) REFERENCES %s",
+					n.Name(t.Name), consPrefix(n, c.Name), n.list(c.Columns), n.Name(c.RefTable))
+				if len(c.RefColumns) > 0 {
+					fk += " (" + n.list(c.RefColumns) + ")"
+				}
 				if c.OnDelete != "" {
 					fk += " ON DELETE " + c.OnDelete
 				}
@@ -252,6 +255,15 @@ func (n Namer) list(cols []string) string {
 		out[i] = n.Ident(c)
 	}
 	return strings.Join(out, ", ")
+}
+
+// consPrefix is "CONSTRAINT name " for a named constraint, and "" for an unnamed one, which
+// Postgres then names itself.
+func consPrefix(n Namer, name string) string {
+	if name == "" {
+		return ""
+	}
+	return "CONSTRAINT " + n.Ident(name) + " "
 }
 
 func dedupe(in []string) []string {
