@@ -390,7 +390,7 @@ func (t *translator) resolveConstruct(ctx context.Context, s SigStatus) error {
 		return nil // the approval wrote a private rule; it is found next lookup
 	}
 	if s.Category == string(signature.Escalate) || strat.Strategy == "escalate" {
-		if prev == nil {
+		if prev == nil || prev.Status == "rejected" { // a rejection is no answer: ask again
 			t.opened++
 			_, err := openReview(ctx, t.env, t.m, object, s.Sig, ReviewEscalate, map[string]any{
 				"notes":   "Guardrail: this construct always needs a human. Used by: " + strings.Join(s.Objects, ", "),
