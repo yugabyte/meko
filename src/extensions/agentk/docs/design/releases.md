@@ -20,7 +20,7 @@ Part of the [Kode design](../design.md).
   and `N` counting from 0 for each release that day. Kode's and Meko's releases were `0.YYYYMMDD.N`
   before 1.x, and Present's still are: each product's major is in `scripts/release/product.sh`, and
   `next-version.sh` counts only that major's tags of the day. Commit subjects are `<type>(<component>[/<area>])[!]: <summary>`
-  with one of nine types and one of the repo's components (`agentk`, `meko`, `present`, `repo`:
+  with one of nine types and one of the repo's components (`agentk`, `meko`, `present`, `db-migrate`, `repo`:
   `scripts/check-title.sh`), or several comma-separated for a change that ships in more than one
   (`feat(agentk,meko): …`), and PRs are squash-merged with the PR title
   as the subject. A push with any `feat`, `fix`, `perf` or `deps` commit for Kode since its last
@@ -29,7 +29,9 @@ Part of the [Kode design](../design.md).
   (`src/meko`) releases on its own, from its own tags (`meko-v…`), and subjects naming only `meko`
   never release Kode. Present (`src/extensions/present`) releases on its own too
   (`present-release.yml`, tags `present-v…`): subjects naming only `present` (or `meko` and
-  `present`) release nothing for Kode. Every other subject
+  `present`) release nothing for Kode. DB Migrate (`src/extensions/db-migrate`) is a product of its
+  own as well: subjects naming only `db-migrate`, or `db-migrate` with `meko` or `present`, release
+  nothing for Kode either. Every other subject
   (`agentk`, `repo`, lists such as `agentk,meko`, and older ones with no component or a free-form
   one) counts for Kode, and every subject naming `meko`, alone or in a list, counts for Meko: a PR
   titled `feat(agentk,meko): …` releases both. The repo root's `scripts/release/` holds the scripts both
@@ -232,7 +234,7 @@ change between two versions instead: the server asks GitHub for the commits betw
 (`GET /api/update/notes`, `Updates.notes()` in `updates.ts`, through `gh` once `gh auth status`
 passes, else HTTPS: `repos/yugabyte/meko/compare/<from tag>...<to tag>`, each tagged
 `kode-v…`, `agentk-v…` or `v…`, every pair of `TAG_PREFIXES` tried) and lists the `feat`, `fix`, `perf` and `deps`
-subjects by type, as the repo root's `scripts/release/release-notes.sh` does (leaving out the subjects that name only `meko` or `present`) (`src/server/releasenotes.ts`), with
+subjects by type, as the repo root's `scripts/release/release-notes.sh` does (leaving out the subjects that name only `meko`, `present` or `db-migrate`, or several of them and nothing else) (`src/server/releasenotes.ts`), with
 **Breaking changes** first (a `!` subject only there, not again under its type) and each line
 linked to its PR. GitHub returns at most 250 commits for a
 comparison; past that the dialog says so, and **See every commit on GitHub** opens the comparison
