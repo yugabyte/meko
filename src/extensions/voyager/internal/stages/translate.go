@@ -131,13 +131,19 @@ func stageInput(draft bool) string {
 	return "Test the translated schema on a branch of the target cluster: run every drafted rule and object with its tests, send failures back to the agent, save the rules that pass, compile the whole schema."
 }
 
-func translate(ctx context.Context, env *mf.Env, m *Migration, draft bool) (string, error) {
+func translate(ctx context.Context, env *mf.Env, m *Migration, draft bool) (status string, err error) {
 	stage := "test"
 	if draft {
 		stage = "translate"
 	}
 	ctx, asked := withAsked(ctx)
-	defer func() { cancelStale(context.WithoutCancel(ctx), env, m.ID, asked.list()) }()
+	defer func() {
+		// Only a pass that ran to the end knows every task it asks: one cut short by an error or a
+		// stop asked for fewer, and would cancel the rest.
+		if err == nil {
+			cancelStale(context.WithoutCancel(ctx), env, m.ID, asked.list())
+		}
+	}()
 	runID, err := stageRun(ctx, env, m, stage)
 	if err != nil {
 		return "", err
