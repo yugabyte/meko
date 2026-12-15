@@ -94,8 +94,9 @@
 
       <rect class="box-n" x="590" y="345" width="290" height="90" rx="6"/>
       <text class="t" x="735" y="370" text-anchor="middle">Orchestrator + stage workers</text>
-      <text class="s" x="735" y="392" text-anchor="middle">schedules migrations and runs each stage:</text>
-      <text class="s" x="735" y="409" text-anchor="middle">assess, plan, translate, apply, migrate, verify</text>
+      <text class="s" x="735" y="390" text-anchor="middle">schedules migrations and runs each stage:</text>
+      <text class="s" x="735" y="406" text-anchor="middle">assess, plan, translate, test,</text>
+      <text class="s" x="735" y="422" text-anchor="middle">apply, migrate, verify</text>
 
       <rect class="box-n" x="590" y="460" width="290" height="80" rx="6"/>
       <text class="t" x="735" y="487" text-anchor="middle">Agent tasks + headless answerer</text>

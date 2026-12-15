@@ -236,7 +236,7 @@ func (a *AMP) Release(ctx context.Context, b *Branch) error {
 	return err
 }
 
-// dropLeftovers deletes the factory's branches (mf-*) that are on the cluster while none is in
+// dropLeftovers deletes the factory's branches (voyager-*) that are on the cluster while none is in
 // use: before this process made any (a crashed or restarted factory left them), and after a
 // branch's delete failed. Test runs live in the factory's process and the caller holds the
 // sandbox, so none of them is in use, and each holds cores a small account needs to test at all.
@@ -329,7 +329,7 @@ func (a *AMP) create(ctx context.Context, name string, cost float64, wait func(s
 	return b, nil
 }
 
-// Sweep drops factory branches (mf-*) older than ttl that a crashed worker left behind. The branch
+// Sweep drops factory branches (voyager-*) older than ttl that a crashed worker left behind. The branch
 // in use is never one of them.
 func (a *AMP) Sweep(ctx context.Context, ttl time.Duration) (int, error) {
 	list, err := a.P.ListBranches(ctx, a.Space, a.Cluster)

@@ -305,7 +305,7 @@ it is new code, and new code never applies on its own (policy).
 ## 14. You approve the translation
 
 *Where:* Factory → acme → tab **Review inbox** (**Open**) → `subs.fn_RenewalsDue`. *Show:* the
-**Confidence** band, the notice **Tests on a test branch of the target (`mf-…`): n / n tests
+**Confidence** band, the notice **Tests on a test branch of the target (`voyager-…`): n / n tests
 passed**, **T-SQL (source)** beside **PostgreSQL — proposed**, the **Notes**, and **Tests**.
 Click **Accept**.
 *Where:* **Rules**. *Show:* a second **private** rule, written by **a person, in review**, from

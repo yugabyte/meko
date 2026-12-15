@@ -10,7 +10,7 @@ The repo's own rules are in the root [AGENTS.md](../../../AGENTS.md); what it do
 ## Commands
 
 ```sh
-make          # the UI (web/, Vite and React) into cmd/voyager/web/dist, then bin/voyager with it embedded
+make          # the UI (web/, Vite and React) into cmd/voyager/web/dist, then bin/me_voyager with it embedded
 make test     # go vet ./... && go test ./...: run before every commit
 ```
 

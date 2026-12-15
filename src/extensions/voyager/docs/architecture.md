@@ -74,7 +74,7 @@ they run under and what the factory learns from them. Under a project are fleets
 a group of source databases that learn from each other. There is nothing below a fleet. A fleet's
 name is unique in the factory, so a migration's id stays `fleet/name`.
 
-A project is also a project in Meko, with the same name and three folders that hold its datapacks:
+A project is also a project in Meko, with the same name and four folders that hold its datapacks:
 
 | Meko folder | Datapack | Holds | Made |
 |---|---|---|---|

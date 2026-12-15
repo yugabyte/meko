@@ -74,7 +74,7 @@ always comes to a person for review.
 Needs Go (the version in `go.mod`) and Node 22 or newer.
 
 ```sh
-make          # the UI, then bin/voyager with the UI embedded
+make          # the UI, then bin/me_voyager with the UI embedded
 make test     # go vet and go test
 ```
 
