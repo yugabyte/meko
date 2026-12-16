@@ -22,118 +22,87 @@ import (
 // pages could be read is invalid. The text is cleaned (cleanText) before it's returned. Reading
 // stops early, keeping what it has, once the work a budget allows is spent (see budget).
 func pdfText(ctx context.Context, data []byte, limit int) (string, error) {
-	_, pages, err := openPDF(ctx, data, limit)
-	if err != nil {
-		return "", err
-	}
-	return cutText(cleanText(pages.text), limit), nil
+	text, _, err := pdfDocument(ctx, data, limit)
+	return text, err
 }
 
-// pdfDocument is a PDF's title and its sections (pdfSections), of at most limit bytes of text. The
-// title is its Info dictionary's /Title when that looks like one (pdfInfoTitle), else the largest
-// text on its first page with text (pageTitle), else "". A PDF with no headings, or with too many
-// lines to find them in, is one section.
-func pdfDocument(ctx context.Context, data []byte, limit int) (title string, sections []section, err error) {
-	r, pages, err := openPDF(ctx, data, limit)
-	if err != nil {
-		return "", nil, err
-	}
-	info, drawn := pdfInfoTitle(r), pageTitle(pages.first)
-	title = info
-	if title == "" {
-		title = drawn
-	}
-	if pages.lines == nil || len(pages.text) > limit {
-		return title, []section{{text: cutText(cleanText(pages.text), limit)}}, nil
-	}
-	return title, pdfSections(pages.text, pages.lines, info, drawn), nil
-}
-
-// pdfPages is what a PDF's pages hold: their text as drawn, not cleaned yet, its lines, or none when
-// there are more than maxPDFLines, and the pieces of the first page that has text.
-type pdfPages struct {
-	text  string
-	lines []textLine
-	first []pdf.Text
-}
-
-// openPDF opens a PDF and reads its pages until their text passes limit bytes.
-func openPDF(ctx context.Context, data []byte, limit int) (*pdf.Reader, pdfPages, error) {
+// pdfDocument is a PDF's text, as pdfText, and its title: its Info dictionary's /Title when that
+// looks like one (pdfInfoTitle), else the largest text on its first page with text (pageTitle),
+// else "".
+func pdfDocument(ctx context.Context, data []byte, limit int) (text, title string, err error) {
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if errors.Is(err, pdf.ErrInvalidPassword) {
-		return nil, pdfPages{}, invalid("the PDF is encrypted")
+		return "", "", invalid("the PDF is encrypted")
 	}
 	if err != nil {
-		return nil, pdfPages{}, invalid("the PDF couldn't be read")
+		return "", "", invalid("the PDF couldn't be read")
 	}
-	pages, err := readPages(ctx, r, len(data), limit)
-	return r, pages, err
+	title = pdfInfoTitle(r)
+	text, first, err := readPages(ctx, r, len(data), limit)
+	if err != nil {
+		return "", "", err
+	}
+	if title == "" {
+		title = pageTitle(first)
+	}
+	return text, title, nil
 }
 
-// readPages reads a PDF of size bytes a page at a time, until its text passes limit bytes.
-func readPages(ctx context.Context, r *pdf.Reader, size, limit int) (pdfPages, error) {
+// readPages is a PDF's text, at most limit bytes, and the pieces of the first page that has text.
+func readPages(ctx context.Context, r *pdf.Reader, size, limit int) (string, []pdf.Text, error) {
 	var out strings.Builder
-	var pages pdfPages
-	many := false
+	var first []pdf.Text
 	read, broken := 0, 0
 	b := &budget{ctx: ctx, ops: opsPerByte*size + minOps, text: limit}
-	for i := 1; i <= r.NumPage() && b.stopped == nil && out.Len() <= limit; i++ {
+	for i := 1; i <= r.NumPage() && b.stopped == nil; i++ {
 		if err := ctx.Err(); err != nil {
-			return pdfPages{}, err
+			return "", nil, err
 		}
 		p := r.Page(i)
 		if p.V.IsNull() {
 			continue
 		}
-		texts, rules, ok := pageText(p, b)
+		texts, ok := pageText(p, b)
 		if !ok {
 			broken++
 			continue
 		}
 		read++
-		if pages.first == nil && hasText(texts) {
-			pages.first = texts
+		if first == nil && hasText(texts) {
+			first = texts
 		}
 		if out.Len() > 0 {
 			out.WriteString("\n\n")
 		}
-		var cells []cell
-		from := len(pages.lines)
-		writeLines(&out, texts, func(line []pdf.Text, start int) {
-			if many = many || len(pages.lines) >= maxPDFLines; !many {
-				pages.lines = append(pages.lines, lineOf(line, start, out.Len(), i))
-				cells = append(cells, cellsOf(line)...)
-			}
-		})
-		markTables(pages.lines[from:], cells, rules)
+		writePage(&out, texts)
+		if out.Len() > limit {
+			return cutText(cleanText(out.String()), limit), first, nil
+		}
 	}
 	if err := ctx.Err(); err != nil {
-		return pdfPages{}, err
+		return "", nil, err
+	}
+	if out.Len() > limit {
+		return cutText(cleanText(out.String()), limit), first, nil
 	}
 	if read == 0 && broken > 0 {
-		return pdfPages{}, invalid("the PDF's pages couldn't be read")
+		return "", nil, invalid("the PDF's pages couldn't be read")
 	}
-	pages.text = out.String()
-	if errors.Is(b.stopped, errTooMuch) && strings.TrimSpace(pages.text) == "" {
+	if errors.Is(b.stopped, errTooMuch) && strings.TrimSpace(out.String()) == "" {
 		// Not ErrNoText: the PDF may well have text, past what it was stopped at.
-		return pdfPages{}, invalid("the PDF draws too much to read")
+		return "", nil, invalid("the PDF draws too much to read")
 	}
-	if many {
-		pages.lines = nil
-	}
-	return pages, nil
+	return cleanText(out.String()), first, nil
 }
 
-// pageText is a page's pieces of text and the lines drawn on it, or false when the library panics on
-// the page.
-func pageText(p pdf.Page, b *budget) (texts []pdf.Text, rules []box, ok bool) {
+// pageText is a page's pieces of text, or false when the library panics on the page.
+func pageText(p pdf.Page, b *budget) (texts []pdf.Text, ok bool) {
 	defer func() {
 		if recover() != nil {
-			texts, rules, ok = nil, nil, false
+			texts, ok = nil, false
 		}
 	}()
-	texts, rules = pdfPageText(p, b)
-	return texts, rules, true
+	return pdfPageText(p, b), true
 }
 
 // The operators a PDF may run when it draws a stream again, opsPerByte for each byte of the file
@@ -251,14 +220,14 @@ func streamOffset(v pdf.Value) (int64, bool) {
 // operator with the wrong operands, or a Q with nothing saved, is skipped rather than panicking, and
 // a form that panics is skipped with the state it changed undone. What it does is bounded by b: once
 // b stops the reading, the page's text so far is returned.
-func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text, rules []box) {
+func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text) {
 	in := &contentReader{g: textState{Th: 1, CTM: identity}, b: b}
 	defer func() {
 		if r := recover(); r != nil {
 			if r != errStop {
 				panic(r)
 			}
-			text, rules = in.text, in.path.rules
+			text = in.text
 		}
 	}()
 	res := p.Resources()
@@ -271,7 +240,7 @@ func pdfPageText(p pdf.Page, b *budget) (text []pdf.Text, rules []box) {
 	} else if !contents.IsNull() {
 		in.run(contents, res, 0)
 	}
-	return in.text, in.path.rules
+	return in.text
 }
 
 // maxSaved is how many graphics states q may save at once: far past real PDFs (Acrobat's limit is
@@ -333,7 +302,6 @@ type contentReader struct {
 	base    int                  // the saved states the current form may not pop
 	fonts   map[string]*pdf.Font // the current resources' fonts by name, each parsed once
 	text    []pdf.Text
-	path    path
 }
 
 // font is the current resources' font by name, parsed once, so its decoder is built once too.
@@ -395,9 +363,6 @@ func (in *contentReader) run(strm, res pdf.Value, depth int) {
 		}
 		one := len(args) == 1
 		g := &in.g
-		if in.path.draw(op, args, g.CTM) {
-			return
-		}
 		switch op {
 		case "cm":
 			if m, ok := toMatrix(args); ok {
@@ -537,29 +502,17 @@ var inlineHyphen = regexp.MustCompile(`\p{L}+(?:-\p{L}+)+`)
 // inside a line elsewhere in the text ("pre-training"), or the word already has a hyphen on either
 // side of the break ("state-of-" and "the-art"). Each break is decided on its own, so a word broken
 // over three lines joins at both breaks.
-func cleanText(s string) string { return joinBroken(s, compoundWords(s)) }
-
-// compoundWords is the hyphenated pairs written inside s's lines, when s has a line to join.
-func compoundWords(s string) map[string]bool {
-	compounds := map[string]bool{}
-	if !strings.Contains(s, "-\n") {
-		return compounds
-	}
+func cleanText(s string) string {
 	s = ligatures.Replace(s)
+	if !strings.Contains(s, "-\n") {
+		return s
+	}
+	compounds := map[string]bool{}
 	for _, w := range inlineHyphen.FindAllString(s, -1) {
 		parts := strings.Split(strings.ToLower(w), "-")
 		for i := 1; i < len(parts); i++ {
 			compounds[parts[i-1]+"-"+parts[i]] = true
 		}
-	}
-	return compounds
-}
-
-// joinBroken is cleanText for a part of a text with these compounds.
-func joinBroken(s string, compounds map[string]bool) string {
-	s = ligatures.Replace(s)
-	if !strings.Contains(s, "-\n") {
-		return s
 	}
 	var b strings.Builder
 	b.Grow(len(s))
@@ -632,18 +585,7 @@ func wordAfter(s string, start int) string {
 // writePage writes one page's pieces of text, a line at a time. A piece that's only a line break
 // is dropped: line breaks come from where pieces are.
 func writePage(out *strings.Builder, texts []pdf.Text) {
-	writeLines(out, texts, func([]pdf.Text, int) {})
-}
-
-// writeLines is writePage, calling each with every line's pieces, once written, and where the line
-// starts in out.
-func writeLines(out *strings.Builder, texts []pdf.Text, each func(line []pdf.Text, start int)) {
 	var line []pdf.Text
-	write := func() {
-		start := out.Len()
-		writeLine(out, line)
-		each(line, start)
-	}
 	for _, t := range texts {
 		if t.S == "" || strings.TrimSpace(t.S) == "" && strings.ContainsAny(t.S, "\r\n") {
 			continue
@@ -651,14 +593,14 @@ func writeLines(out *strings.Builder, texts []pdf.Text, each func(line []pdf.Tex
 		if n := len(line); n > 0 {
 			prev := line[n-1]
 			if size := math.Max(math.Max(prev.FontSize, t.FontSize), 1); math.Abs(t.Y-prev.Y) > size/2 {
-				write()
+				writeLine(out, line)
 				out.WriteString("\n")
 				line = line[:0]
 			}
 		}
 		line = append(line, t)
 	}
-	write()
+	writeLine(out, line)
 }
 
 // columnGap is how much longer than a line's usual step from one piece to the next a step must be
