@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 )
@@ -24,14 +25,179 @@ const (
 	maxOverlap  = 350  // the longest looked for
 )
 
-// expandSearch blends, picks the documents and returns each stitched. cands are in fused order,
-// each with its RerankScore.
-func (s *Service) expandSearch(ctx context.Context, datapack string, cands []KBResult, limit int) ([]KBResult, error) {
-	docs := pickDocs(blend(cands), min(max(limit, 1), expandDocs))
+// SearchPlan is the queries an ablation arm adds to the question, written by the caller's model.
+type SearchPlan struct {
+	// Rewrites are other wordings of the question (B2): their candidates join the question's.
+	Rewrites []string `json:"rewrites"`
+	// Subquestions are its parts (B3): each is searched and reranked on its own, and its best
+	// document is kept.
+	Subquestions []string `json:"subquestions"`
+}
+
+const (
+	rewritePool   = 15   // candidates each leg takes for a rewrite, where the question takes kbPool
+	rewriteWeight = 0.65 // a rewrite's RRF weight, over the square root of how many there are
+	subWeight     = 0.70 // a sub-question's share of a document's score
+)
+
+// expandSearch runs the A2e arm, with plan's queries when there are any (B2 and B3 on A2e).
+func (s *Service) expandSearch(ctx context.Context, datapack, query string, limit int, plan SearchPlan) ([]KBResult, error) {
+	legs := [][]string{append([]string{query}, plan.Rewrites...)}
+	for _, q := range plan.Subquestions {
+		legs = append(legs, []string{q})
+	}
+	ranked := make([][]docHits, len(legs))
+	for i, qs := range legs {
+		cands, err := s.expandCandidates(ctx, datapack, qs)
+		if err != nil {
+			return nil, err
+		}
+		if len(cands) > 0 {
+			ranked[i] = rankDocs(blend(cands))
+		}
+	}
+	return s.wholeDocs(ctx, datapack, chooseDocs(ranked, min(max(limit, 1), expandDocs)))
+}
+
+// expandCandidates is the fused candidates of queries[0] and its rewrites, each scored by the
+// reranker against queries[0].
+func (s *Service) expandCandidates(ctx context.Context, datapack string, queries []string) ([]KBResult, error) {
+	vecs, err := s.eng.Embed(ctx, queries)
+	if err != nil {
+		return nil, s.contextEngineErr(err)
+	}
+	var lists []rankedList
+	for i, q := range queries {
+		pool, weight := kbPool, 1.0
+		if i > 0 {
+			pool, weight = rewritePool, rewriteWeight/math.Sqrt(float64(len(queries)-1))
+		}
+		semantic, err := s.st.SearchKBVectors(ctx, datapack, vecs[i], pool)
+		if err != nil {
+			return nil, err
+		}
+		keyword, err := s.st.SearchKBKeywords(ctx, datapack, q, vecs[i], pool)
+		if err != nil {
+			return nil, err
+		}
+		lists = append(lists, rankedList{fuse(semantic, keyword), weight})
+	}
+	cands := lists[0].results
+	if len(lists) > 1 { // Cloud reranks the best 40 to 60, more with more rewrites
+		cands = fuseWeighted(lists)
+		cands = cands[:min(len(cands), 35+5*(len(lists)-1))]
+	}
+	if len(cands) == 0 {
+		return nil, nil
+	}
+	texts := make([]string, len(cands))
+	for i, c := range cands {
+		texts[i] = c.ChunkText
+	}
+	scores, err := s.eng.Rerank(ctx, queries[0], texts)
+	if err != nil {
+		return nil, s.contextEngineErr(err)
+	}
+	for i := range cands {
+		v := 1 / (1 + math.Exp(-scores[i]))
+		cands[i].RerankScore = &v
+	}
+	return cands, nil
+}
+
+// rankedList is one query's fused results, each with its RRF score, and the query's weight.
+type rankedList struct {
+	results []KBResult
+	weight  float64
+}
+
+// fuseWeighted merges several queries' fused results: a chunk adds up its RRF score in each list,
+// times the list's weight. Ties keep the first list's order.
+func fuseWeighted(lists []rankedList) []KBResult {
+	at := map[string]int{}
+	var out []KBResult
+	for _, l := range lists {
+		for _, r := range l.results {
+			i, ok := at[r.ID]
+			if !ok {
+				i, at[r.ID] = len(out), len(out)
+				score := r.fused
+				r.fused = 0
+				out = append(out, r)
+				out[i].fused += l.weight * score
+				continue
+			}
+			out[i].fused += l.weight * r.fused
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].fused > out[j].fused })
+	return out
+}
+
+// docHits is a document's chunks among a query's candidates, best first, and the document's score.
+type docHits struct {
+	key   string
+	hits  []scoredChunk
+	score float64
+}
+
+// chooseDocs picks at most n documents from each query's ranking, the question's first: every
+// query's best document is kept, and the rest go to the highest combined scores, a sub-question's
+// counting subWeight. They come back by combined score, with every query's hits.
+func chooseDocs(ranked [][]docHits, n int) []docHits {
+	at := map[string]int{}
+	var all []docHits
+	for i, docs := range ranked {
+		w := 1.0
+		if i > 0 {
+			w = subWeight
+		}
+		for _, d := range docs {
+			j, ok := at[d.key]
+			if !ok {
+				j, at[d.key] = len(all), len(all)
+				all = append(all, docHits{key: d.key})
+			}
+			all[j].hits = append(all[j].hits, d.hits...)
+			all[j].score += w * d.score
+		}
+	}
+	byScore := func(ds []docHits) {
+		sort.SliceStable(ds, func(i, j int) bool {
+			if ds[i].score != ds[j].score {
+				return ds[i].score > ds[j].score
+			}
+			return *ds[i].hits[0].RerankScore > *ds[j].hits[0].RerankScore
+		})
+	}
+	kept := map[string]bool{}
+	for _, docs := range ranked {
+		if len(docs) > 0 && len(kept) < n {
+			kept[docs[0].key] = true
+		}
+	}
+	byScore(all)
+	for _, d := range all {
+		if len(kept) >= n {
+			break
+		}
+		kept[d.key] = true
+	}
+	var out []docHits
+	for _, d := range all {
+		if kept[d.key] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// wholeDocs is each document as one result: its best hit, with the document's text for the chunk's.
+func (s *Service) wholeDocs(ctx context.Context, datapack string, docs []docHits) ([]KBResult, error) {
 	ids := make([]string, 0, len(docs))
 	for _, d := range docs {
-		if d[0].DocumentID != "" {
-			ids = append(ids, d[0].DocumentID)
+		if id := d.hits[0].DocumentID; id != "" {
+			ids = append(ids, id)
 		}
 	}
 	chunks, err := s.st.KBDocumentChunks(ctx, datapack, ids)
@@ -40,10 +206,10 @@ func (s *Service) expandSearch(ctx context.Context, datapack string, cands []KBR
 	}
 	out := make([]KBResult, len(docs))
 	for i, d := range docs {
-		out[i] = d[0].KBResult
-		if all := chunks[d[0].DocumentID]; len(all) > 1 {
-			hits := make([]string, len(d))
-			for j, h := range d {
+		out[i] = d.hits[0].KBResult
+		if all := chunks[out[i].DocumentID]; len(all) > 1 {
+			hits := make([]string, len(d.hits))
+			for j, h := range d.hits {
 				_, _, hits[j] = cutPrefix(h.ChunkText)
 			}
 			out[i].ChunkText = windowAround(stitch(all), hits, expandChars, expandHead)
@@ -72,11 +238,11 @@ func blend(cands []KBResult) []scoredChunk {
 	return out
 }
 
-// pickDocs groups blended chunks by document and keeps the best n documents, best first: a
-// document scores its best chunk plus a little for its second and third.
-func pickDocs(chunks []scoredChunk, n int) [][]scoredChunk {
+// rankDocs groups blended chunks by document, best document first: one scores its best chunk plus a
+// little for its second and third.
+func rankDocs(chunks []scoredChunk) []docHits {
 	at := map[string]int{}
-	var docs [][]scoredChunk
+	var docs []docHits
 	for _, c := range chunks {
 		key := c.DocumentID
 		if key == "" {
@@ -85,25 +251,23 @@ func pickDocs(chunks []scoredChunk, n int) [][]scoredChunk {
 		i, ok := at[key]
 		if !ok {
 			i, at[key] = len(docs), len(docs)
-			docs = append(docs, nil)
+			docs = append(docs, docHits{key: key})
 		}
-		docs[i] = append(docs[i], c)
-	}
-	score := func(d []scoredChunk) float64 {
-		v := d[0].score
-		for _, c := range d[1:min(len(d), 3)] {
-			v += siblingPart * c.score
+		switch len(docs[i].hits) {
+		case 0:
+			docs[i].score = c.score
+		case 1, 2:
+			docs[i].score += siblingPart * c.score
 		}
-		return v
+		docs[i].hits = append(docs[i].hits, c)
 	}
 	sort.SliceStable(docs, func(i, j int) bool {
-		a, b := score(docs[i]), score(docs[j])
-		if a != b {
-			return a > b
+		if docs[i].score != docs[j].score {
+			return docs[i].score > docs[j].score
 		}
-		return *docs[i][0].RerankScore > *docs[j][0].RerankScore
+		return *docs[i].hits[0].RerankScore > *docs[j].hits[0].RerankScore
 	})
-	return docs[:min(len(docs), n)]
+	return docs
 }
 
 // cutPrefix splits a chunk into the "Document:" and "Section:" lines sectionChunks puts before its

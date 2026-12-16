@@ -21,10 +21,34 @@ func TestBlendAndPickDocs(t *testing.T) {
 	if ids != "dcba" {
 		t.Errorf("blended order %q", ids)
 	}
-	docs := pickDocs(got, 2)
+	docs := chooseDocs([][]docHits{rankDocs(got)}, 2)
 	// A has two chunks, so its .04457+.2x.04435 beats D's .04494; B is cut.
-	if len(docs) != 2 || docs[0][0].DocumentID != "A" || docs[1][0].DocumentID != "D" || len(docs[0]) != 2 {
+	if len(docs) != 2 || docs[0].key != "A" || docs[1].key != "D" || len(docs[0].hits) != 2 {
 		t.Errorf("picked %+v", docs)
+	}
+}
+
+func TestFuseWeighted(t *testing.T) {
+	r := func(id string, f float64) KBResult { return KBResult{ID: id, fused: f} }
+	got := fuseWeighted([]rankedList{{[]KBResult{r("a", .03), r("b", .02)}, 1}, {[]KBResult{r("b", .03), r("c", .03)}, .5}})
+	if len(got) != 3 || got[0].ID != "b" || got[1].ID != "a" || got[2].ID != "c" || got[0].fused < .0349 || got[0].fused > .0351 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// TestChooseDocs checks every query's best document is kept, even one the combined score would drop.
+func TestChooseDocs(t *testing.T) {
+	one := 1.0
+	d := func(k string, v float64) docHits {
+		return docHits{key: k, score: v, hits: []scoredChunk{{KBResult{DocumentID: k, RerankScore: &one}, v}}}
+	}
+	got := chooseDocs([][]docHits{{d("A", .9), d("B", .8), d("C", .7)}, {d("X", .1)}, {d("B", .5), d("C", .4)}}, 3)
+	var keys string
+	for _, g := range got {
+		keys += g.key
+	}
+	if keys != "BAX" { // B .8+.35, A .9, C .98 loses its place to X, which is reserved
+		t.Errorf("chose %s", keys)
 	}
 }
 

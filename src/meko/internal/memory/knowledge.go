@@ -771,6 +771,8 @@ type KBResult struct {
 	// RerankScore is the cross-encoder's 0-1 score; absent when the reranker couldn't run, as in Cloud.
 	RerankScore *float64 `json:"rerank_score,omitempty"`
 	Rank        *float64 `json:"rank,omitempty"` // a keyword or hybrid match's BM25 score
+
+	fused float64 // its reciprocal-rank fusion score
 }
 
 // SearchKnowledge searches a datapack's knowledge base as Meko Cloud does:
@@ -831,6 +833,9 @@ func (s *Service) SearchKnowledgeMode(ctx context.Context, datapack, query strin
 	if err := s.needDatapack(ctx, datapack); err != nil {
 		return nil, err
 	}
+	if mode == SearchExpand {
+		return s.expandSearch(ctx, datapack, query, limit, SearchPlan{})
+	}
 	vecs, err := s.eng.Embed(ctx, []string{query})
 	if err != nil {
 		return nil, s.contextEngineErr(err)
@@ -855,9 +860,6 @@ func (s *Service) SearchKnowledgeMode(ctx context.Context, datapack, query strin
 		return capResults(cands, limit), nil
 	}
 	top := cands[:min(len(cands), max(maxReranked, limit), contextengine.MaxRerank)]
-	if mode == SearchExpand { // Cloud reranks the whole fused pool for this arm
-		top = cands[:min(len(cands), contextengine.MaxRerank)]
-	}
 	texts := make([]string, len(top))
 	for i, c := range top {
 		texts[i] = c.ChunkText
@@ -883,14 +885,23 @@ func (s *Service) SearchKnowledgeMode(ctx context.Context, datapack, query strin
 		v := 1 / (1 + math.Exp(-scores[i]))
 		top[i].RerankScore = &v
 	}
-	if mode == SearchExpand {
-		return s.expandSearch(ctx, datapack, top, limit)
-	}
 	sort.SliceStable(top, func(i, j int) bool { return *top[i].RerankScore > *top[j].RerankScore })
 	if mode == SearchHybridRRFRerankFixed {
 		return capResults(top, limit), nil
 	}
 	return trimResults(top), nil
+}
+
+// SearchKnowledgePlan is the SearchExpand arm with the queries plan adds to query.
+func (s *Service) SearchKnowledgePlan(ctx context.Context, datapack, query string, limit int,
+	plan SearchPlan) ([]KBResult, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, fmt.Errorf("%w: query must not be empty", ErrBadRequest)
+	}
+	if err := s.needDatapack(ctx, datapack); err != nil {
+		return nil, err
+	}
+	return s.expandSearch(ctx, datapack, query, limit, plan)
 }
 
 // capResults keeps the first limit results.
@@ -939,6 +950,7 @@ func fuse(semantic, keyword []store.KBHit) []KBResult {
 	out := make([]KBResult, len(order))
 	for i, c := range order {
 		out[i] = c.r
+		out[i].fused = c.fused
 	}
 	return out
 }

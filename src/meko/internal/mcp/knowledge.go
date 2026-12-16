@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,6 +36,9 @@ func knowledgeTools() []*tool {
 				{name: "search_mode", typ: "string", hidden: true,
 					desc: "Retrieval ablations only: default, dense, hybrid_rrf, hybrid_rrf_rerank, " +
 						"hybrid_rrf_rerank_fixed or hybrid_rrf_rerank_expand8."},
+				{name: "search_plan", typ: "string", hidden: true,
+					desc: "Retrieval ablations only, with hybrid_rrf_rerank_expand8: JSON with rewrites and " +
+						"subquestions, lists of queries to search too."},
 			},
 			run: knowledgeSearch,
 		},
@@ -121,6 +125,17 @@ func knowledgeSearch(ctx context.Context, c *call, a args) (any, error) {
 			return nil, err
 		}
 	}
+	planJSON, err := a.optStr("search_plan")
+	if err != nil {
+		return nil, err
+	}
+	var plan memory.SearchPlan
+	if planJSON != nil {
+		if mode != memory.SearchExpand || json.Unmarshal([]byte(*planJSON), &plan) != nil {
+			return nil, fmt.Errorf("%w: search_plan must be JSON, with search_mode hybrid_rrf_rerank_expand8",
+				memory.ErrBadRequest)
+		}
+	}
 	if _, err = c.agent(a); err != nil {
 		return nil, err
 	}
@@ -128,7 +143,12 @@ func knowledgeSearch(ctx context.Context, c *call, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.svc.SearchKnowledgeMode(ctx, dp, query, max(limit, 1), mode)
+	var res []memory.KBResult
+	if planJSON != nil {
+		res, err = c.svc.SearchKnowledgePlan(ctx, dp, query, max(limit, 1), plan)
+	} else {
+		res, err = c.svc.SearchKnowledgeMode(ctx, dp, query, max(limit, 1), mode)
+	}
 	if err != nil {
 		return nil, err
 	}

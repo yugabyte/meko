@@ -367,6 +367,19 @@ func TestKnowledgeSearchMode(t *testing.T) {
 			t.Errorf("%s: %s", mode, r.Text)
 		}
 	}
+	planned := func(mode, plan string) callResult {
+		return call(t, e, "knowledgebase_search", map[string]any{"query": "roll back a bad deploy",
+			"conversation_id": "c", "datapack_id": "", "search_mode": mode, "search_plan": plan})
+	}
+	if r := planned("hybrid_rrf_rerank_expand8", `{"rewrites":["undo a release"],"subquestions":["who is on the pager"]}`); r.IsError ||
+		len(arr(r.JSON["results"])) != 1 {
+		t.Errorf("a planned search: %s", r.Text)
+	}
+	for _, c := range [][2]string{{"hybrid_rrf", `{}`}, {"hybrid_rrf_rerank_expand8", "not json"}} {
+		if r := planned(c[0], c[1]); !r.IsError && r.JSON["error"] == nil {
+			t.Errorf("search_plan %v was accepted: %s", c, r.Text)
+		}
+	}
 	if r := search("bm25"); !r.IsError && r.JSON["error"] == nil {
 		t.Errorf("an unknown search_mode was accepted: %s", r.Text)
 	}
@@ -376,6 +389,9 @@ func TestKnowledgeSearchMode(t *testing.T) {
 		if m := obj(tl); m["name"] == "knowledgebase_search" {
 			if _, shown := obj(obj(m["inputSchema"])["properties"])["search_mode"]; shown {
 				t.Error("tools/list advertises search_mode")
+			}
+			if _, shown := obj(obj(m["inputSchema"])["properties"])["search_plan"]; shown {
+				t.Error("tools/list advertises search_plan")
 			}
 		}
 	}
