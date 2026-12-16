@@ -360,7 +360,7 @@ func TestKnowledgeSearchMode(t *testing.T) {
 			t.Errorf("%s: %s", mode, r.Text)
 		}
 	}
-	for _, mode := range []string{"default", "hybrid_rrf_rerank_fixed"} {
+	for _, mode := range []string{"default", "hybrid_rrf_rerank_fixed", "hybrid_rrf_rerank_expand8"} {
 		r := search(mode)
 		res := arr(r.JSON["results"])
 		if r.IsError || len(res) == 0 || obj(res[0])["rerank_score"] == nil {

@@ -621,6 +621,35 @@ func (s *Store) SearchKBVectors(ctx context.Context, datapack string, query []fl
 	return out, rows.Err()
 }
 
+// KBDocumentChunks is the text of every chunk of each of the datapack's documents ids names, in
+// the document's order, by document id.
+func (s *Store) KBDocumentChunks(ctx context.Context, datapack string, ids []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, datapack)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := s.r.QueryContext(ctx, "SELECT d.id, c.text FROM kb_documents d JOIN kb_chunks c "+
+		"ON c.document_rowid = d.rowid WHERE d.datapack_id = ? AND d.id IN (?"+strings.Repeat(",?", len(ids)-1)+
+		") ORDER BY c.document_rowid, c.chunk_index", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, text string
+		if err = rows.Scan(&id, &text); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], text)
+	}
+	return out, rows.Err()
+}
+
 // SearchKBKeywords is the datapack's k chunks best matching any of query's words, best first by
 // BM25 (as rank), each with its cosine distance from queryVector. Stop words are left out, and so
 // are words in half or more of all chunks, which BM25 weighs at nothing (as memory search drops

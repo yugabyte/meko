@@ -802,6 +802,9 @@ const (
 	SearchHybridRRFRerank SearchMode = "hybrid_rrf_rerank"
 	// SearchHybridRRFRerankFixed reranks as the default does but skips the trim (A2b).
 	SearchHybridRRFRerankFixed SearchMode = "hybrid_rrf_rerank_fixed"
+	// SearchExpand reranks every candidate, blends the two orders and returns the best documents
+	// whole, at most 8 (A2e). See expand.go.
+	SearchExpand SearchMode = "hybrid_rrf_rerank_expand8"
 )
 
 // ParseSearchMode accepts a mode's name; "" and "default" are the default.
@@ -809,11 +812,11 @@ func ParseSearchMode(name string) (SearchMode, error) {
 	switch m := SearchMode(strings.TrimSpace(name)); m {
 	case SearchDefault, "default", SearchHybridRRFRerank:
 		return SearchDefault, nil
-	case SearchDense, SearchHybridRRF, SearchHybridRRFRerankFixed:
+	case SearchDense, SearchHybridRRF, SearchHybridRRFRerankFixed, SearchExpand:
 		return m, nil
 	}
 	return "", fmt.Errorf("%w: search_mode must be one of default, dense, hybrid_rrf, hybrid_rrf_rerank, "+
-		"hybrid_rrf_rerank_fixed", ErrBadRequest)
+		"hybrid_rrf_rerank_fixed, hybrid_rrf_rerank_expand8", ErrBadRequest)
 }
 
 // SearchKnowledgeMode is SearchKnowledge with the stages mode picks. Every mode but the default
@@ -852,6 +855,9 @@ func (s *Service) SearchKnowledgeMode(ctx context.Context, datapack, query strin
 		return capResults(cands, limit), nil
 	}
 	top := cands[:min(len(cands), max(maxReranked, limit), contextengine.MaxRerank)]
+	if mode == SearchExpand { // Cloud reranks the whole fused pool for this arm
+		top = cands[:min(len(cands), contextengine.MaxRerank)]
+	}
 	texts := make([]string, len(top))
 	for i, c := range top {
 		texts[i] = c.ChunkText
@@ -876,6 +882,9 @@ func (s *Service) SearchKnowledgeMode(ctx context.Context, datapack, query strin
 	for i := range top {
 		v := 1 / (1 + math.Exp(-scores[i]))
 		top[i].RerankScore = &v
+	}
+	if mode == SearchExpand {
+		return s.expandSearch(ctx, datapack, top, limit)
 	}
 	sort.SliceStable(top, func(i, j int) bool { return *top[i].RerankScore > *top[j].RerankScore })
 	if mode == SearchHybridRRFRerankFixed {

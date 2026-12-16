@@ -33,8 +33,8 @@ func knowledgeTools() []*tool {
 					desc: "Widens the candidates searched; how many results come back depends on how well they match."},
 				{name: "skip_conversation", typ: "boolean", def: false, desc: "Ignored; kept for clients that send it."},
 				{name: "search_mode", typ: "string", hidden: true,
-					desc: "Retrieval ablations only: default, dense, hybrid_rrf, hybrid_rrf_rerank or " +
-						"hybrid_rrf_rerank_fixed."},
+					desc: "Retrieval ablations only: default, dense, hybrid_rrf, hybrid_rrf_rerank, " +
+						"hybrid_rrf_rerank_fixed or hybrid_rrf_rerank_expand8."},
 			},
 			run: knowledgeSearch,
 		},
