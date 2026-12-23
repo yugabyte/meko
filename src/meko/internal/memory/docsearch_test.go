@@ -235,7 +235,8 @@ func TestPassageWindows(t *testing.T) {
 	// At every size and place: valid text, never past the size, and the best hit in when there's room.
 	for _, n := range []int{1, 300, 360, 370, 1000, 1001, 5000, 40000} {
 		for _, h := range [][]span{nil, {one}, {{0, 1000}}, {{29000, 30000}}, {{0, 30000}}, {two, one}} {
-			for name, f := range map[string]func([]rune, []span, int) string{"all": aroundAll, "one": aroundOne} {
+			for name, f := range map[string]func([]rune, []span, int) string{
+				"all": aroundAll, "one": aroundOne, "rows": aroundRows} {
 				if name == "one" && n < 1000 { // it's always asked for passageChars
 					continue
 				}
@@ -397,81 +398,6 @@ func TestMemoriesAndFilesTogether(t *testing.T) {
 	res, err = h.svc.SearchKnowledge(ctx, h.dp, "pump inlet seal kits cabinet", 10)
 	if err != nil || len(res) == 0 || res[0].MetadataFilters["memory_id"] != id {
 		t.Errorf("among many files: %+v %v", res, err)
-	}
-}
-
-// A record far down a long list comes back, though the list's first chunk, the only one with a table's
-// column names, matches the question best. Records come back whole, and so do the column names.
-func TestRecordOfLongList(t *testing.T) {
-	const note = "seen by the crew of the night shift, who left it running until the morning"
-	const wide = 40 // columns, whose names take more than passageHead characters
-	var header, csv, xml, jsn, tiny strings.Builder
-	header.WriteString("machine,fault code recorded for machine")
-	for i := range wide {
-		fmt.Fprintf(&header, ",a column name %d", i)
-	}
-	csv.WriteString(header.String() + "\n")
-	xml.WriteString("<machines>\n<m fault=\"fault code recorded for machine\"/>\n")
-	jsn.WriteString(`[{"machine": "none", "fault code": "fault code recorded for machine"}`)
-	tiny.WriteString(jsn.String()) // too many values for its size to be read as records
-	for i := range 1500 {
-		fmt.Fprintf(&csv, "MC%d,E%d%s\n", 1000+i, 100000+i, strings.Repeat(",5", wide))
-		fmt.Fprintf(&xml, "<m><id>MC%d</id><fault>E%d</fault></m>\n", 1000+i, 100000+i)
-		fmt.Fprintf(&jsn, `,{"machine": "MC%d", "fault code": "E%d", "note": "%s"}`, 1000+i, 100000+i, note)
-		fmt.Fprintf(&tiny, `,{"machine": "MC%d", "fault code": "E%d"}`, 1000+i, 100000+i)
-	}
-	xml.WriteString("</machines>\n")
-	jsn.WriteString("]")
-	tiny.WriteString("]")
-	for _, c := range []struct{ name, text, start, record, end string }{
-		{"m.csv", csv.String(), header.String() + "\n", "MC2200,E101200" + strings.Repeat(",5", wide), "\n"},
-		{"m.xml", xml.String(), "<machines>\n", "<m><id>MC2200</id><fault>E101200</fault></m>", "\n"},
-		{"m.json", jsn.String(), "m\n", "machine: MC2200\nfault code: E101200\nnote: " + note, "\n\n"},
-		{"tiny.json", tiny.String(), `[{"machine": "none"`, `{"machine": "MC2200", "fault code": "E101200"},`, "},"},
-	} {
-		h := newHarness(t, hashEmbedder)
-		h.upload(c.name, []byte(c.text))
-		h.index()
-		res, err := h.svc.SearchKnowledge(context.Background(), h.dp, "fault code recorded for machine MC2200", 10)
-		if err != nil || len(res) != 1 {
-			t.Fatal(c.name, len(res), err)
-		}
-		got := res[0].ChunkText
-		if !strings.HasPrefix(got, c.start) || !strings.Contains(got, c.record) || !strings.Contains(got, gap) ||
-			utf8.RuneCountInString(got) > passageChars {
-			t.Errorf("%s: %d characters, %.200q", c.name, len(got), got)
-		}
-		whole := map[string]bool{"": true}
-		doc := c.text
-		if c.name == "m.json" {
-			doc = "m\n\nmachine: none\nfault code: fault code recorded for machine\n\n"
-			for i := range 1500 {
-				doc += fmt.Sprintf("machine: MC%d\nfault code: E%d\nnote: %s\n\n", 1000+i, 100000+i, note)
-			}
-		}
-		for _, r := range strings.Split(doc, c.end) {
-			whole[strings.TrimSpace(r)] = true
-		}
-		// Two chunks of a list join at a line break, so their records read as one there.
-		got = strings.ReplaceAll(got, "\nmachine: ", "\n\nmachine: ")
-		for _, part := range strings.Split(got, gap) {
-			for _, r := range strings.Split(part, c.end) {
-				if !whole[strings.TrimSpace(r)] {
-					t.Errorf("%s: a cut record %q", c.name, r)
-				}
-			}
-		}
-	}
-}
-
-// Text with no record's end near is cut as prose, and within the size.
-func TestAroundRecordsOfOneLine(t *testing.T) {
-	text := []rune(strings.Repeat("word ", 4000))
-	for _, size := range []int{1000, 8000} {
-		got := aroundRecords(text, []span{{9000, 9900}}, size, "\n")
-		if n := utf8.RuneCountInString(got); n > size || n < size/2 {
-			t.Errorf("%d characters of %d", n, size)
-		}
 	}
 }
 

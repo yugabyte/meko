@@ -197,19 +197,19 @@ func (p *packer) chunk() string {
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
-// packLines packs a CSV's lines into chunks of at most size characters overlapping by overlap, as
+// packLines packs a CSV's lines into chunks of at most ChunkSize characters overlapping by ChunkOverlap, as
 // Meko Cloud's line splitter does (the header isn't repeated). A line longer than a chunk is split
 // like text.
-func packLines(text string, size, overlap int) []string { //nolint:unparam // the tests pack to other sizes
-	p := newPacker(text, "\n", size, overlap)
+func packLines(text string) []string {
+	p := newPacker(text, "\n", ChunkSize, ChunkOverlap)
 	eachPiece(text, "\n", func(start, end int) {
 		line := strings.TrimRight(text[start:end], "\r")
-		if n := runes(line); n <= size {
+		if n := runes(line); n <= ChunkSize {
 			p.add(start, start+len(line), n)
 			return
 		}
 		p.flush()
-		p.out = append(p.out, splitText(line, size, overlap)...)
+		p.out = append(p.out, splitText(line, ChunkSize, ChunkOverlap)...)
 	})
 	p.flush()
 	return p.out

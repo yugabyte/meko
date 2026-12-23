@@ -259,7 +259,6 @@ func TestJSONEscapedLineEnds(t *testing.T) {
 		}
 		for _, c := range got {
 			body := strings.TrimSpace(strings.TrimPrefix(c, "T\n"))
-			body = strings.TrimPrefix(body, "body:\n")
 			if body != "T" && !strings.HasPrefix(body, "alpha") && !strings.HasPrefix(body, "note") {
 				t.Errorf("%s: a chunk starts mid-paragraph: %.80q", name, body)
 			}
@@ -327,7 +326,7 @@ func TestJSONNestedRecord(t *testing.T) {
 	checkPlain(t, "page", d.Chunks)
 	joined := strings.Join(texts(d.Chunks), "\n")
 	for _, w := range []string{"Q3 launch plan\nspace: ENG; author: Alice; created_at: 2026-01-02",
-		"labels: launch, q3", "reviewers[0].name: Bob\nreviewers[0].role: lead\nreviewers[1].name: Cara",
+		"labels: launch, q3", "reviewers.name: Bob\nreviewers.role: lead\nreviewers.name: Cara",
 		"related_pages.title: Spec\nrelated_pages.url: https://example.com/spec", body[:200]} {
 		if !strings.Contains(joined, w) {
 			t.Errorf("page chunks lack %q:\n%s", w, joined)
@@ -387,20 +386,6 @@ func TestLongTitleCut(t *testing.T) {
 		if d := read(t, name, data); runes(d.Title) > maxHeading || runes(d.Card()) > 2*maxHeading {
 			t.Errorf("%s: a title of %d characters, a card of %d", name, runes(d.Title), runes(d.Card()))
 		}
-	}
-}
-
-// Two long fields keep their names, so a reader can tell them apart; one alone is its record's text.
-func TestJSONLongFieldNames(t *testing.T) {
-	now, old := words(40, "thirty"), words(40, "ninety")
-	got := strings.Join(chunksOf(t, "a.json",
-		fmt.Sprintf(`{"title": "Refunds", "current_policy": %q, "retired_policy": %q}`, now, old)), "|")
-	if !strings.Contains(got, "current_policy:\n"+now) || !strings.Contains(got, "retired_policy:\n"+old) {
-		t.Errorf("two long fields: %s", got)
-	}
-	got = strings.Join(chunksOf(t, "a.json", fmt.Sprintf(`{"title": "Refunds", "policy": %q}`, now)), "|")
-	if strings.Contains(got, "policy") {
-		t.Errorf("one long field: %s", got)
 	}
 }
 

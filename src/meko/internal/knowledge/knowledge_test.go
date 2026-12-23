@@ -231,7 +231,7 @@ func TestPackLinesMatchesReference(t *testing.T) {
 			b.WriteString(strings.Repeat("\r", rng.IntN(3)/2+rng.IntN(5)/4))
 		}
 		text := b.String()
-		got, want := packLines(text, ChunkSize, ChunkOverlap), refPackLines(text, ChunkSize, ChunkOverlap)
+		got, want := packLines(text), refPackLines(text, ChunkSize, ChunkOverlap)
 		if !slices.Equal(got, want) {
 			t.Errorf("packLines(%q):\n got %q\nwant %q", text, got, want)
 		}
@@ -253,7 +253,7 @@ func FuzzSplitText(f *testing.F) {
 func FuzzPackLines(f *testing.F) {
 	f.Add("name,city\nAda,London\r\nBob,Paris\r")
 	f.Fuzz(func(t *testing.T, text string) {
-		got, want := packLines(text, ChunkSize, ChunkOverlap), refPackLines(text, ChunkSize, ChunkOverlap)
+		got, want := packLines(text), refPackLines(text, ChunkSize, ChunkOverlap)
 		if !slices.Equal(got, want) {
 			t.Errorf("packLines(%q):\n got %q\nwant %q", text, got, want)
 		}
@@ -269,7 +269,7 @@ func FuzzPackLines(f *testing.F) {
 func TestSplitTextAllocs(t *testing.T) {
 	split := func(text string) []string { return splitText(text, ChunkSize, ChunkOverlap) }
 	refSplit := func(text string) []string { return refSplitText(text, ChunkSize, ChunkOverlap) }
-	pack := func(text string) []string { return packLines(text, ChunkSize, ChunkOverlap) }
+	pack := packLines
 	refPack := func(text string) []string { return refPackLines(text, ChunkSize, ChunkOverlap) }
 	csv := func(text string) []string {
 		d, err := extract(context.Background(), "a.csv", []byte(text))

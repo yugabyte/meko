@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
@@ -131,8 +130,8 @@ func aroundAll(text []rune, hits []span, size int) string {
 	return around(text, hits, size, passageHead, nil)
 }
 
-// around is aroundAll with a start of head characters. trim, if set, narrows a passage to whole records,
-// given the part of it that must stay.
+// around is aroundAll with a start of head characters. trim, if set, narrows a passage to whole rows,
+// given the part of it that must stay. The best hit is always in it, cut when it's too long.
 func around(text []rune, hits []span, size, head int, trim func(passage, keep span) span) string {
 	if len(text) <= size {
 		return string(text)
@@ -144,9 +143,16 @@ func around(text []rune, hits []span, size, head int, trim func(passage, keep sp
 	var chosen []span
 	used := 0
 	for _, h := range hits {
-		if n := h.to - h.from; n > 0 && used+n+2*gapChars*(len(chosen)+1) <= room {
+		n := h.to - h.from
+		if n <= 0 {
+			continue
+		}
+		if fits := used+n+2*gapChars*(len(chosen)+1) <= room; fits {
 			chosen = append(chosen, h)
 			used += n
+		} else if len(chosen) == 0 {
+			chosen = []span{{h.from, min(h.from+room, h.to)}}
+			break
 		}
 	}
 	if len(chosen) == 0 {
@@ -194,75 +200,118 @@ func around(text []rune, hits []span, size, head int, trim func(passage, keep sp
 	return cutChars(strings.Join(texts, gap), size)
 }
 
-// How a file made of records is cut, in characters.
+// How a table is cut, in characters.
 const (
-	recordHead = 2000 // the longest first line of a table kept whole: its column names
-	recordMost = 1000 // how far a passage's edge moves to reach a whole record
+	tableHead = 2000         // the longest first row kept whole: its column names
+	rowMost   = 1000         // how far a passage's edge moves to reach a whole row
+	cellMost  = passageChars // the longest quoted cell whose line breaks aren't taken for a row's end
 )
 
-// recordEnd is what ends a record in a file of that name: a line of a table or of XML, a blank line
-// between JSON's records or paragraphs, or an object's end in JSON kept as it was (knowledge's limits).
-// It's "" for the other types, which are prose.
-func recordEnd(filename string, text []rune) string {
-	switch strings.ToLower(filepath.Ext(filename)) {
-	case ".csv", ".xml":
-		return "\n"
-	case ".json":
-		if len(text) > 0 && (text[0] == '[' || text[0] == '{') {
-			return "},"
-		}
-		return "\n\n"
-	}
-	return ""
-}
-
-// aroundRecords is aroundAll for a file of records, each ended by end: passages start and end on whole
-// ones, since half a value reads as another one, and the first line is kept whole, since a table's holds
-// its column names. A record longer than recordMost is cut as prose is.
-func aroundRecords(text []rune, hits []span, size int, end string) string {
+// aroundRows is aroundAll for a CSV: passages start and end on whole rows, since half a value reads as
+// another one, and the first row is kept whole, since it holds the column names. A row that reaches over
+// rowMost past a passage's edge is cut at a line break in one of its cells, or as prose is.
+func aroundRows(text []rune, hits []span, size int) string {
 	if len(text) <= size {
 		return string(text)
 	}
-	// edge says whether a record starts at i.
-	edge := func(i int, end string) bool {
-		return i == 0 || i == len(text) || i >= len(end) && string(text[i-len(end):i]) == end
-	}
-	// find is the first edge from i on in steps of by, no further than to, or -1.
-	find := func(i, by, to int, end string) int {
-		for ; (to-i)*by >= 0 && i >= 0 && i <= len(text); i += by {
-			if edge(i, end) {
-				return i
-			}
+	rows, lines := rowEdges(text)
+	// next is the first edge from i on, and last the last one up to i, or -1 when it's past to: a row's,
+	// or with none near a line's.
+	nextOf := func(rows []int, i, to int) int {
+		if n := sort.SearchInts(rows, i); n < len(rows) && rows[n] <= to {
+			return rows[n]
 		}
 		return -1
 	}
+	lastOf := func(rows []int, i, to int) int {
+		if n := sort.SearchInts(rows, i+1) - 1; n >= 0 && rows[n] >= to {
+			return rows[n]
+		}
+		return -1
+	}
+	next := func(i, to int) int {
+		if at := nextOf(rows, i, to); at >= 0 {
+			return at
+		}
+		return nextOf(lines, i, to)
+	}
+	last := func(i, to int) int {
+		if at := lastOf(rows, i, to); at >= 0 {
+			return at
+		}
+		return lastOf(lines, i, to)
+	}
 	head := passageHead
-	if line := find(1, 1, min(recordHead, size/2), "\n"); line > head {
-		head = line
-	} else if at := find(head, -1, 1, end); at > 0 {
+	if at := nextOf(rows, 1, min(tableHead, size/2)); at >= passageHead {
 		head = at
-	} else if at = find(head, -1, 1, "\n"); at > 0 {
+	} else if at = last(passageHead, 1); at > 0 {
 		head = at
 	}
+	room := size - head - 2*gapChars
 	whole := make([]span, len(hits))
 	for i, h := range hits {
-		whole[i] = h
-		if at := find(h.from, -1, h.from-recordMost, end); at >= 0 {
-			whole[i].from = at
+		w := h
+		if at := last(h.from, h.from-rowMost); at >= 0 {
+			w.from = at
 		}
-		if at := find(h.to, 1, h.to+recordMost, end); at >= 0 {
-			whole[i].to = at
+		if at := next(h.to, h.to+rowMost); at >= 0 {
+			w.to = at
 		}
+		if w.to-w.from > room { // the rest of its rows would take what the search found's place
+			w = h
+		}
+		whole[i] = w
 	}
 	return around(text, whole, size, head, func(p, keep span) span {
-		if at := find(p.from, 1, keep.from, end); at >= 0 {
+		if at := next(p.from, keep.from); at >= 0 {
 			p.from = at
 		}
-		if at := find(p.to, -1, keep.to, end); at >= 0 {
+		if at := last(p.to, keep.to); at >= 0 {
 			p.to = at
 		}
 		return p
 	})
+}
+
+// rowEdges is where a CSV's rows start, and its end. A line break in a quoted cell starts no row, only a
+// line.
+func rowEdges(text []rune) (rows, lines []int) {
+	rows, lines = []int{0}, []int{0}
+	for i := 0; i < len(text); i++ {
+		switch {
+		case text[i] == '\n':
+			rows, lines = append(rows, i+1), append(lines, i+1)
+		case text[i] == '"' && (i == 0 || strings.ContainsRune(",;\t\n", text[i-1])):
+			end := cellEnd(text, i)
+			for ; i < end; i++ {
+				if text[i] == '\n' {
+					lines = append(lines, i+1)
+				}
+			}
+		}
+	}
+	if rows[len(rows)-1] != len(text) {
+		rows = append(rows, len(text))
+	}
+	return rows, lines
+}
+
+// cellEnd is where the quoted cell that starts at i ends, or i when it doesn't within cellMost or
+// text was left out of it: then the quote is only a character.
+func cellEnd(text []rune, i int) int {
+	for j := i + 1; j < min(len(text), i+cellMost); j++ {
+		if text[j] == '\n' && strings.HasPrefix(string(text[j:min(len(text), j+gapChars)]), gap) {
+			return i
+		}
+		if text[j] != '"' {
+			continue
+		}
+		if j+1 == len(text) || text[j+1] != '"' {
+			return j
+		}
+		j++ // two quotes in a cell stand for one
+	}
+	return i
 }
 
 // aroundOne is text whole when it fits in size characters; otherwise its start and one passage

@@ -767,8 +767,8 @@ func cardOf(d knowledge.Document) store.Card {
 const maxWaitingCards = 2 * embedBatch
 
 // AddMissingCards gives files indexed before cards theirs, oldest first, reading each file again; its
-// chunks stay as they are. It stops when a file is queued or enough cards wait for the embedder, which
-// wakes the indexer to go on.
+// chunks stay as they are. It stops while a new file is indexed or enough cards wait for the embedder,
+// which wakes the indexer to go on.
 func (s *Service) AddMissingCards(ctx context.Context) error {
 	for n := 0; !s.cardsDone.Load(); n++ {
 		if n%embedBatch == 0 {
@@ -777,7 +777,7 @@ func (s *Service) AddMissingCards(ctx context.Context) error {
 				return err
 			}
 		}
-		if queued, err := s.st.DocumentQueued(ctx); err != nil || queued {
+		if waiting, err := s.st.KBWaiting(ctx); err != nil || waiting {
 			return err
 		}
 		d, err := s.st.CardlessDocument(ctx, s.cardsAfter)
@@ -834,11 +834,10 @@ func (s *Service) embedKnowledgeBatch(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	put := s.st.PutKBCardVectors
-	if len(pending) > 0 {
-		if !s.cardsDone.Load() {
-			defer s.kickIndexer()
-		}
-	} else {
+	if !s.cardsDone.Load() {
+		defer s.kickIndexer()
+	}
+	if len(pending) == 0 {
 		put = s.st.PutKBChunkVectors
 		if pending, err = s.st.PendingKBChunks(ctx, embedBatch); err != nil || len(pending) == 0 {
 			return 0, err

@@ -209,11 +209,16 @@ func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, q
 // Each term is ranked on its own and scaled from the weight FTS5's bm25() gives it to rarity within the
 // datapack. bm25() counts a word over every datapack's files, so a word all of one datapack's files
 // share would count as rare because the others don't have it, and it weighs a word in half or more of
-// the files at nothing. That makes a query as slow as its common words: about 4 s for
-// 500,000 files, where one query for every term takes 0.7 s but ranks a little differently.
+// the files at nothing. Files deleted since count in its rarity too (wordRows). That makes a query as
+// slow as its common words: about 4 s for 500,000 files, where one query for every term takes 0.7 s but
+// ranks a little differently.
 func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (string, []any, error) {
 	const ranked = "bm25(kb_docs_fts, 0.0, " + titleWeight + ", 1.0) AS rank FROM kb_docs_fts WHERE kb_docs_fts MATCH ?"
 	all, own, err := s.cardCounts(ctx, datapack)
+	if err != nil {
+		return "", nil, err
+	}
+	indexed, err := s.wordRows(ctx)
 	if err != nil {
 		return "", nil, err
 	}
@@ -235,7 +240,7 @@ func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (
 			}
 		}
 		parts = append(parts, "SELECT rowid, ? * "+ranked)
-		args = append(args, rarity(own, n)/bm25Rarity(all, everywhere), match)
+		args = append(args, rarity(own, n)/bm25Rarity(indexed, everywhere), match)
 	}
 	switch len(parts) {
 	case 0:
@@ -255,6 +260,27 @@ func rarity(rows, n int) float64 {
 // bm25Rarity is how much FTS5's bm25() counts a word that n of rows rows hold.
 func bm25Rarity(rows, n int) float64 {
 	return max(math.Log((float64(rows-n)+0.5)/(float64(n)+0.5)), 1e-6)
+}
+
+// wordRows is how many rows bm25() takes the whole-file index to have, by which it weighs a word. That's
+// all it was ever given: deleting one from an index that keeps no text doesn't lower it. FTS5 keeps the
+// count first in the record with id 1 of its data table, as a varint.
+func (s *Store) wordRows(ctx context.Context) (int, error) {
+	var totals []byte
+	err := s.r.QueryRowContext(ctx, "SELECT block FROM kb_docs_fts_data WHERE id = 1").Scan(&totals)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i, b := range totals {
+		if i == 8 { // more than any count takes
+			break
+		}
+		if n = n<<7 | int(b&0x7f); b < 0x80 {
+			break
+		}
+	}
+	return n, nil
 }
 
 // cardCounts is how many cards there are, and how many are the datapack's.

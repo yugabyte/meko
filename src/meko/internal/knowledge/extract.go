@@ -110,7 +110,7 @@ func extract(ctx context.Context, filename string, data []byte) (Document, error
 	switch ext {
 	case ".csv":
 		d := Document{Title: stem(filename), Text: cutText(text, maxIndexedText)}
-		d.Chunks = layout("", text, packLines(text, ChunkSize, ChunkOverlap))
+		d.Chunks = layout("", text, packLines(text))
 		return d, nil
 	case ".md":
 		title, sections, err := markdownSections(ctx, text)

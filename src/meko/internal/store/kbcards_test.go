@@ -296,6 +296,49 @@ func TestDocumentWordsWeighWithinTheDatapack(t *testing.T) {
 	}
 }
 
+// Files deleted since don't change how the rest rank: FTS5 goes on counting them in a word's rarity.
+func TestDocumentWordsAfterDeletes(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	add := func(n int, body string) {
+		addDoc(t, s, "a", fmt.Sprintf("%064d", n), fmt.Sprintf("f%d.txt", n))
+		c, err := s.ClaimDocument(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddCard(ctx, c.Rowid, Card{Text: "c", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddChunks(ctx, *c, 0, nil, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 8 {
+		add(i, strings.Repeat("customer ", 1+i))
+	}
+	add(8, "flange")
+	add(9, "plain")
+	embedCards(t, s, unit(1, 0, 0))
+	search := func() []KBKey {
+		hits, err := s.SearchKBDocuments(ctx, "a", "customer flange", unit(1, 0, 0), 9)
+		if err != nil || len(hits) != 9 {
+			t.Fatalf("hits %+v %v", hits, err)
+		}
+		return keys(hits)
+	}
+	fresh := search()
+	for i := range 200 {
+		add(100+i, "customer flange")
+	}
+	embedCards(t, s, unit(1, 0, 0))
+	if _, err := s.w.Exec("DELETE FROM kb_documents WHERE rowid > 10"); err != nil {
+		t.Fatal(err)
+	}
+	if got := search(); !reflect.DeepEqual(got, fresh) {
+		t.Errorf("deleted files changed the order: %v, was %v", got, fresh)
+	}
+}
+
 // Whole files are searched by the words themselves: stems match too many files in a large datapack.
 func TestDocumentWordsArentStemmed(t *testing.T) {
 	ctx := context.Background()

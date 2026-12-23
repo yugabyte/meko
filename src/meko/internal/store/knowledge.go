@@ -180,10 +180,11 @@ func (s *Store) HasDocumentFile(ctx context.Context, datapack, hash string) (boo
 	return err == nil, err
 }
 
-// DocumentQueued says whether a file waits to be indexed.
-func (s *Store) DocumentQueued(ctx context.Context) (queued bool, err error) {
-	err = s.r.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM kb_documents WHERE status = 'QUEUED')").Scan(&queued)
-	return queued, err
+// KBWaiting says whether a file waits to be indexed, or a chunk of one to be embedded.
+func (s *Store) KBWaiting(ctx context.Context) (waiting bool, err error) {
+	err = s.r.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM kb_documents WHERE status = 'QUEUED') OR "+
+		"EXISTS (SELECT 1 FROM kb_chunks WHERE embedded = 0)").Scan(&waiting)
+	return waiting, err
 }
 
 // ClaimDocument marks the oldest QUEUED file PROCESSING and returns it, or nil when none waits.
