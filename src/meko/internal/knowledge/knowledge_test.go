@@ -265,28 +265,21 @@ func FuzzPackLines(f *testing.F) {
 // 148 MB. Single characters between spaces or newlines did the same one level up: on 1 MiB about
 // 3,600 allocations and 71 MB. Packing by position takes a few dozen, whatever the pieces. The
 // chunks are checked against the reference on 64 KiB, since the reference is the slow splitter. A
-// CRLF CSV goes through extract, which turns \r\n into \n, so its chunks are sliced, not joined;
-// extract then prefixes each with the file's title, one string per chunk, not per piece.
+// CRLF CSV goes through extract, which turns \r\n into \n, so its chunks are sliced, not joined.
 func TestSplitTextAllocs(t *testing.T) {
 	split := func(text string) []string { return splitText(text, ChunkSize, ChunkOverlap) }
 	refSplit := func(text string) []string { return refSplitText(text, ChunkSize, ChunkOverlap) }
 	pack := func(text string) []string { return packLines(text, ChunkSize, ChunkOverlap) }
 	refPack := func(text string) []string { return refPackLines(text, ChunkSize, ChunkOverlap) }
-	const csvPrefix = "Document: a\n\n"
 	csv := func(text string) []string {
 		d, err := extract(context.Background(), "a.csv", []byte(text))
 		if err != nil {
 			t.Fatal(err)
 		}
-		chunks := texts(d.Chunks)
-		for i, c := range chunks {
-			chunks[i] = strings.TrimPrefix(c, csvPrefix)
-		}
-		return chunks
+		return texts(d.Chunks)
 	}
 	refCSV := func(text string) []string {
-		size, overlap := room(csvPrefix)
-		return refPackLines(strings.ReplaceAll(text, "\r\n", "\n"), size, overlap)
+		return refPack(strings.ReplaceAll(text, "\r\n", "\n"))
 	}
 	for _, c := range []struct {
 		name      string
@@ -306,12 +299,8 @@ func TestSplitTextAllocs(t *testing.T) {
 			t.Errorf("%s: %d chunks differ from the reference's %d", c.name, len(got), len(want))
 		}
 		big := text(1 << 20)
-		limit := 100.0
-		if c.name == "CRLF CSV of one-character lines" {
-			limit += float64(len(c.got(big))) // the title prefix, once per chunk
-		}
-		if allocs := testing.AllocsPerRun(5, func() { c.got(big) }); allocs > limit {
-			t.Errorf("%s: 1 MiB took %.0f allocations, want at most %.0f", c.name, allocs, limit)
+		if allocs := testing.AllocsPerRun(5, func() { c.got(big) }); allocs > 100 {
+			t.Errorf("%s: 1 MiB took %.0f allocations, want at most 100", c.name, allocs)
 		}
 	}
 }
@@ -379,13 +368,13 @@ func TestChunksByType(t *testing.T) {
 		t.Errorf("scripts or styles leaked into the text:\n%s", joined)
 	}
 
-	// Text, XML and JSON get a title on every chunk; text loses its BOM and CRs, and JSON that isn't
-	// objects is chunked as text is.
+	// Text, XML and JSON chunks have no prefix, and JSON's start with its title; text loses
+	// its BOM and CRs, and JSON that isn't objects is chunked as text is.
 	for name, c := range map[string]struct{ data, want string }{
-		"a.json": {`{"k": "v"}`, "Document: a\n\nk: v"},
-		"b.json": {`[1, 2]`, "Document: b\n\n[1, 2]"},
-		"a.xml":  {"<a>b</a>", "Document: a\n\n<a>b</a>"},
-		"a.txt":  {"\ufeffhi\r\nthere", "Document: hi\n\nhi\nthere"},
+		"a.json": {`{"k": "v"}`, "a\n\nk: v"},
+		"b.json": {`[1, 2]`, "[1, 2]"},
+		"a.xml":  {"<a>b</a>", "<a>b</a>"},
+		"a.txt":  {"\ufeffhi\r\nthere", "hi\nthere"},
 	} {
 		got, err = Chunks(ctx, name, []byte(c.data))
 		if err != nil || len(got) != 1 || got[0] != c.want {

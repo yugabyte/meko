@@ -20,7 +20,7 @@ const (
 	minValues     = 1024
 	// smallRecord is the mean length, in characters, under which a file's records are packed into
 	// shared chunks instead of a section each, so a file of tiny records ({"id": 1, "tag": "a"})
-	// doesn't become a prefixed chunk per record, many times the file's size.
+	// doesn't become a chunk per record.
 	smallRecord = 2 * minBody
 	// shortValue is the longest string, in characters, that's a fact about a record (its source, its
 	// date) rather than its text.
@@ -108,7 +108,7 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 	}
 	for _, r := range records {
 		name, meta, body := record(r, shared)
-		if single { // one record names the document, unless its wrapper does
+		if single && (title == "" || name == "") { // one record names the document, unless its wrapper does
 			title = cmp.Or(title, name)
 			sections = append(sections, section{meta: meta, text: body})
 			continue

@@ -109,28 +109,31 @@ func extract(ctx context.Context, filename string, data []byte) (Document, error
 	switch ext {
 	case ".csv":
 		d := Document{Title: stem(filename), Text: cutText(text, maxIndexedText)}
-		d.Chunks = titledLines(d.Title, text)
+		d.Chunks = layout("", text, packLines(text, ChunkSize, ChunkOverlap))
 		return d, nil
 	case ".md":
 		title, sections, err := markdownSections(ctx, text)
 		if err != nil {
 			return Document{}, err
 		}
-		return sectionedDocument(titleOr(title, filename), sections), nil
+		title = titleOr(title, filename)
+		return sectionedDocument(title, sections, sectionChunks(title, sections)), nil
 	case ".html", ".htm":
 		title, sections, err := htmlSections(text)
 		if err != nil {
 			return Document{}, err
 		}
-		return sectionedDocument(titleOr(title, filename), sections), nil
+		title = titleOr(title, filename)
+		return sectionedDocument(title, sections, sectionChunks(title, sections)), nil
 	case ".json":
 		title, sections, ok := jsonSections(text)
 		if !ok { // not JSON objects, or past jsonSections' limits: chunked as plain text is
 			return titledDocument(stem(filename), text), nil
 		}
-		d := sectionedDocument(titleOr(title, filename), sections)
-		// No record has text ({"results": []}, [{}]): the file's text is all there is. Or its
-		// records' prefixes outweigh it, past the text cap: keep all its text.
+		title = titleOr(title, filename)
+		d := sectionedDocument(title, sections, recordChunks(title, sections))
+		// No record has text ({"results": []}, [{}]): the file's text is all there is. Or the facts
+		// its records share outweigh it, past the text cap: keep all its text.
 		if len(d.Chunks) == 0 || total(d.Chunks) > textCap(len(data)) {
 			return titledDocument(stem(filename), text), nil
 		}
@@ -141,20 +144,19 @@ func extract(ctx context.Context, filename string, data []byte) (Document, error
 	title, meta := textHeader(text)
 	d := Document{Title: titleOr(title, filename), Meta: meta,
 		Text: cutText(afterOpening(text, title, meta), maxIndexedText)}
-	d.Chunks = sectionChunks(d.Title, []section{{meta: meta, text: text}})
+	d.Chunks = textChunks(text)
 	return d, nil
 }
 
-// titledDocument is a document with a title and no sections of its own (plain text, XML, a PDF):
-// one section, so every chunk says which document it's from.
+// titledDocument is a document with a title and no sections of its own (plain text, XML, a PDF).
 func titledDocument(title, text string) Document {
 	return Document{Title: title, Text: cutText(text, maxIndexedText),
-		Chunks: sectionChunks(title, []section{{text: text}})}
+		Chunks: textChunks(text)}
 }
 
 // sectionedDocument is a document of sections. The facts of a document's only section are its own.
-func sectionedDocument(title string, sections []section) Document {
-	d := Document{Title: title, Chunks: sectionChunks(title, sections)}
+func sectionedDocument(title string, sections []section, chunks []Chunk) Document {
+	d := Document{Title: title, Chunks: chunks}
 	if len(sections) == 1 && len(sections[0].path) == 0 {
 		d.Meta = sections[0].meta
 		sections = []section{{text: sections[0].text}}
@@ -177,7 +179,7 @@ func stem(filename string) string {
 }
 
 // maxOpening is the most lines a text file's opening block may have for its lines after the first
-// to be its header's meta line: a headline over a byline and a date, not a paragraph or a stanza.
+// to be its meta line: a headline over a byline and a date, not a paragraph or a stanza.
 const maxOpening = 4
 
 // textHeader is plain text's title and meta line. The title is its first line that isn't blank,

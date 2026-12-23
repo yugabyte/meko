@@ -164,7 +164,7 @@ func TestRebuild(t *testing.T) {
 	for _, old := range []bool{false, true} {
 		pieces := piecesOf(t, "f.xml", body, old)
 		doc := rebuild(pieces)
-		if got, want := squash(string(doc.text)), "Document: f "+squash(body); got != want {
+		if got, want := squash(string(doc.text)), squash(body); got != want {
 			t.Errorf("old=%v: rebuilt %d characters, want %d", old, len(got), len(want))
 		}
 		for i, p := range pieces {
@@ -180,9 +180,9 @@ func TestRebuild(t *testing.T) {
 			t.Errorf("old=%v Markdown: %.200q ... %.80q", old, md, md[len(md)-80:])
 		}
 	}
-	// A meta line is told from the text by its kept length.
+	// A text file's byline is only in its text.
 	news := string(rebuild(piecesOf(t, "a.txt", "Rates rise\nExample Wire · Alice\n\n"+body, false)).text)
-	if n := strings.Count(news, "Example Wire"); n != 2 { // the prefix's and the text's own
+	if n := strings.Count(news, "Example Wire"); n != 1 {
 		t.Errorf("the byline is there %d times", n)
 	}
 	if doc := rebuild(nil); len(doc.text) != 0 {
@@ -291,7 +291,7 @@ func TestSearchByDocument(t *testing.T) {
 		seen[r.DocumentID]++
 		if r.DocumentID == h.status(long.Key).Document.ID {
 			if !strings.Contains(r.ChunkText, "ninety newton meters") || !strings.Contains(r.ChunkText, gap) ||
-				!strings.HasPrefix(r.ChunkText, "Document: Turbine manual\n\nTurbine manual") ||
+				!strings.HasPrefix(r.ChunkText, "Turbine manual") ||
 				utf8.RuneCountInString(r.ChunkText) > passageChars {
 				t.Errorf("the manual's text: %d characters, %.80q", len(r.ChunkText), r.ChunkText)
 			}

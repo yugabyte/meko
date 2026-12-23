@@ -200,7 +200,7 @@ func runes(s string) int { return utf8.RuneCountInString(s) }
 // packLines packs a CSV's lines into chunks of at most size characters overlapping by overlap, as
 // Meko Cloud's line splitter does (the header isn't repeated). A line longer than a chunk is split
 // like text.
-func packLines(text string, size, overlap int) []string {
+func packLines(text string, size, overlap int) []string { //nolint:unparam // the tests pack to other sizes
 	p := newPacker(text, "\n", size, overlap)
 	eachPiece(text, "\n", func(start, end int) {
 		line := strings.TrimRight(text[start:end], "\r")
@@ -216,22 +216,20 @@ func packLines(text string, size, overlap int) []string {
 }
 
 // section is a run of a document's text under one heading path ("" for the text before the first
-// heading). meta, when set, is a line of short facts about it (a JSON record's source and date),
-// repeated in each of its chunks' prefixes.
+// heading). meta, when set, is a line of short facts about it (a JSON record's source and date).
 type section struct {
 	path []string
 	meta string
 	text string
 }
 
-// maxMeta caps a section's meta line in a chunk's prefix, in characters.
+// maxMeta caps a section's meta line, in characters.
 const maxMeta = 200
 
 // sectionChunks chunks a document's sections, prefixing each chunk with the document's title and
 // its section's heading path, as Meko Cloud's Markdown chunker does: "Document: <title>" and
-// "Section: h1 > h2", then the section's meta line if it has one. A blank title gives no
-// "Document:" line. The prefix counts toward the chunk's size and is repeated on every chunk of a
-// section that's cut.
+// "Section: h1 > h2". A blank title gives no "Document:" line. The prefix counts toward the chunk's
+// size and is repeated on every chunk of a section that's cut.
 func sectionChunks(title string, sections []section) []Chunk {
 	var out []Chunk
 	if strings.TrimSpace(title) == "" {
@@ -250,9 +248,6 @@ func sectionChunks(title string, sections []section) []Chunk {
 		if len(s.path) > 0 { // each heading was cut as it was read (headings.enter)
 			prefix += "Section: " + shorten(strings.Join(s.path, " > "), 2*maxHeading) + "\n"
 		}
-		if s.meta != "" {
-			prefix += shorten(s.meta, maxMeta) + "\n"
-		}
 		if prefix != "" {
 			prefix += "\n"
 		}
@@ -269,16 +264,38 @@ func room(prefix string) (size, overlap int) {
 	return size, min(ChunkOverlap, size/4)
 }
 
-// titledLines chunks a CSV's lines (packLines) with "Document: <title>" on every chunk, or with no
-// prefix when the title is blank.
-func titledLines(title, text string) []Chunk {
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return layout("", text, packLines(text, ChunkSize, ChunkOverlap))
+// textChunks chunks text as it is, with no prefix: what the file is, its card says.
+func textChunks(text string) []Chunk {
+	text = strings.TrimSpace(text)
+	return layout("", text, splitText(text, ChunkSize, ChunkOverlap))
+}
+
+// recordChunks chunks a JSON file's sections with no prefix, each apart from the others. jsonSections
+// took the title, the records' names and their short fields out of the text, so each section starts
+// with its own, and the first with the file's title (or name): once, so a search still finds and
+// returns them.
+func recordChunks(title string, sections []section) []Chunk {
+	var out []Chunk
+	for i, s := range sections {
+		body := strings.TrimSpace(s.text)
+		if body == "" {
+			continue
+		}
+		var head []string
+		first, _, _ := strings.Cut(body, "\n")
+		if i == 0 && title != "" && !strings.HasSuffix(first, title) { // short fields alone hold it already
+			head = append(head, title)
+		}
+		head = append(head, s.path...)
+		if s.meta != "" {
+			head = append(head, s.meta)
+		}
+		if len(head) > 0 {
+			body = strings.Join(head, "\n") + "\n\n" + body
+		}
+		out = append(out, textChunks(body)...)
 	}
-	prefix := "Document: " + shorten(title, maxHeading) + "\n\n"
-	size, overlap := room(prefix)
-	return layout(prefix, text, packLines(text, size, overlap))
+	return out
 }
 
 // headings tracks the heading path while walking a document's headings.

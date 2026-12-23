@@ -32,33 +32,36 @@ func chunksOf(t *testing.T, name, data string) []string {
 	return got
 }
 
-// checkPrefix fails unless every chunk starts with prefix and fits in ChunkSize.
-func checkPrefix(t *testing.T, name string, chunks []string, prefix string) {
+// checkPlain fails unless the chunks fit in ChunkSize and none has a prefix.
+func checkPlain(t *testing.T, name string, chunks []Chunk) {
 	t.Helper()
 	if len(chunks) == 0 {
 		t.Fatalf("%s: no chunks", name)
 	}
 	for i, c := range chunks {
-		if !strings.HasPrefix(c, prefix) {
-			t.Errorf("%s chunk %d lacks %q: %.120q", name, i, prefix, c)
+		if c.Prefix != 0 || strings.Contains(c.Text, "Document: ") {
+			t.Errorf("%s chunk %d has a prefix: %.120q", name, i, c.Text)
 		}
-		if runes(c) > ChunkSize {
-			t.Errorf("%s chunk %d has %d characters", name, i, runes(c))
+		if runes(c.Text) > ChunkSize {
+			t.Errorf("%s chunk %d has %d characters", name, i, runes(c.Text))
 		}
 	}
 }
 
 func TestTextTitle(t *testing.T) {
 	body := words(600, "market")
-	got := chunksOf(t, "a1b2.txt", "\n\n  Fed holds rates steady  \n"+body)
-	checkPrefix(t, "headline", got, "Document: Fed holds rates steady\n\n")
-	if len(got) < 3 || !strings.HasPrefix(got[0], "Document: Fed holds rates steady\n\nFed holds rates steady") {
-		t.Errorf("the text isn't kept whole: %d chunks, %.120q", len(got), got[0])
-	}
-
 	long := strings.Repeat("A sentence that runs on. ", 10) // 250 characters on its first line
-	checkPrefix(t, "long first line", chunksOf(t, "notes.txt", long+"\n"+body), "Document: notes\n\n")
-	checkPrefix(t, ".text", chunksOf(t, "log.text", "Build log\nok"), "Document: Build log\n\n")
+	for _, c := range []struct{ file, text, title, start string }{
+		{"a1b2.txt", "\n\n  Fed holds rates steady  \n" + body, "Fed holds rates steady", "Fed holds rates steady"},
+		{"notes.txt", long + "\n" + body, "notes", "A sentence"},
+		{"log.text", "Build log\nok", "Build log", "Build log\nok"},
+	} {
+		d := read(t, c.file, c.text)
+		checkPlain(t, c.file, d.Chunks)
+		if d.Title != c.title || !strings.HasPrefix(d.Chunks[0].Text, c.start) { // the text is kept whole
+			t.Errorf("%s: title %q, first chunk %.80q", c.file, d.Title, d.Chunks[0].Text)
+		}
+	}
 }
 
 // A blank title found in a file falls back to the file's name; a padded one is kept as it is.
@@ -90,43 +93,50 @@ func TestNoTitle(t *testing.T) {
 	}
 }
 
-// A text file's opening block (a headline over a byline) is its header: the first line the title,
-// the others its meta line, without URLs. Prose, a long block or a lone block gets a title only.
+// A text file's opening block (a headline over a byline) names it: the first line is its title, the
+// others its meta line, without URLs. Prose, a long block or a lone block gives a title only.
 func TestTextHeader(t *testing.T) {
 	body := words(400, "story")
 	article := "Apple unveils new chips\nTechCrunch · Alice · 2023-10-31T17:21:47+00:00 · technology\n" +
 		"https://example.com/2023/10/31/apple-chips\n\n" + body
-	got := chunksOf(t, "a.txt", article)
-	checkPrefix(t, "article", got,
-		"Document: Apple unveils new chips\nTechCrunch · Alice · 2023-10-31T17:21:47+00:00 · technology\n\n")
-	if len(got) < 2 || !strings.Contains(got[0], "https://example.com") {
-		t.Errorf("the text isn't kept whole: %d chunks, %.200q", len(got), got[0])
+	d := read(t, "a.txt", article)
+	checkPlain(t, "article", d.Chunks)
+	if d.Title != "Apple unveils new chips" || d.Meta != "TechCrunch · Alice · 2023-10-31T17:21:47+00:00 · technology" ||
+		!strings.HasPrefix(d.Chunks[0].Text, "Apple unveils new chips\nTechCrunch") ||
+		!strings.Contains(d.Chunks[0].Text, "https://example.com") {
+		t.Errorf("article: title %q, meta %q, first chunk %.200q", d.Title, d.Meta, d.Chunks[0].Text)
 	}
 
-	for name, c := range map[string]struct{ text, want string }{
-		"two facts":           {"Title\nThe Daily\n2023-10-02\n\n" + body, "Document: Title\nThe Daily; 2023-10-02\n\n"},
-		"title only":          {"Title\n\n" + body, "Document: Title\n\n"},
-		"no blank line after": {"Title\nThe Daily", "Document: Title\n\n"},
-		"block too long":      {"Title\na\nb\nc\nd\n\n" + body, "Document: Title\n\n"},
-		"a long line in it":   {"Title\n" + strings.Repeat("prose ", 50) + "\n\n" + body, "Document: Title\n\n"},
-		"only urls":           {"Title\nhttps://example.com/x\n\n" + body, "Document: Title\n\n"},
+	for name, c := range map[string]struct{ text, meta string }{
+		"two facts":           {"Title\nThe Daily\n2023-10-02\n\n" + body, "The Daily; 2023-10-02"},
+		"title only":          {"Title\n\n" + body, ""},
+		"no blank line after": {"Title\nThe Daily", ""},
+		"block too long":      {"Title\na\nb\nc\nd\n\n" + body, ""},
+		"a long line in it":   {"Title\n" + strings.Repeat("prose ", 50) + "\n\n" + body, ""},
+		"only urls":           {"Title\nhttps://example.com/x\n\n" + body, ""},
 		"meta cap": {"Title\n" + strings.Repeat("m", 150) + "\n" + strings.Repeat("n", 150) + "\n\n" + body,
-			"Document: Title\n" + strings.Repeat("m", 150) + "\n\n"},
+			strings.Repeat("m", 150)},
 	} {
-		checkPrefix(t, name, chunksOf(t, "t.txt", c.text), c.want)
+		if d := read(t, "t.txt", c.text); d.Title != "Title" || d.Meta != c.meta {
+			t.Errorf("%s: title %q, meta %q, want meta %q", name, d.Title, d.Meta, c.meta)
+		}
 	}
 }
 
 func TestXMLAndCSVTitles(t *testing.T) {
-	checkPrefix(t, "xml", chunksOf(t, "feed.xml", "<feed>"+words(500, "<item>x</item>")+"</feed>"),
-		"Document: feed\n\n")
+	d := read(t, "feed.xml", "<feed>"+words(500, "<item>x</item>")+"</feed>")
+	checkPlain(t, "xml", d.Chunks)
+	if d.Title != "feed" {
+		t.Errorf("xml title %q", d.Title)
+	}
 
-	csv := "name,city\n" + strings.Repeat("Ada Lovelace,London\n", 300)
-	got := chunksOf(t, "people.csv", csv)
-	checkPrefix(t, "csv", got, "Document: people\n\n")
-	for _, c := range got {
-		body := strings.TrimPrefix(c, "Document: people\n\n")
-		for _, line := range strings.Split(body, "\n") {
+	d = read(t, "people.csv", "name,city\n"+strings.Repeat("Ada Lovelace,London\n", 300))
+	checkPlain(t, "csv", d.Chunks)
+	if d.Title != "people" {
+		t.Errorf("csv title %q", d.Title)
+	}
+	for _, c := range d.Chunks {
+		for _, line := range strings.Split(c.Text, "\n") {
 			if line != "name,city" && line != "Ada Lovelace,London" {
 				t.Fatalf("a csv chunk cuts a line: %q", line)
 			}
@@ -138,16 +148,22 @@ func TestJSONArticle(t *testing.T) {
 	para := func(w string) string { return words(120, w) }
 	article := fmt.Sprintf(`{"source": "The Daily", "Headline": "Rates  steady", "published_at": "2023-10-02",
 "rank": 3, "live": false, "body": %q, "url": null}`, para("alpha")+"\n\n"+para("beta")+"\n\n"+para("gamma"))
-	got := chunksOf(t, "x.json", article)
-	prefix := "Document: Rates steady\nsource: The Daily; published_at: 2023-10-02; rank: 3; live: false\n\n"
-	checkPrefix(t, "article", got, prefix)
+	d := read(t, "x.json", article)
+	checkPlain(t, "article", d.Chunks)
+	got := texts(d.Chunks)
+	// The title and facts are in the text once, at its top.
+	const head = "Rates steady\nsource: The Daily; published_at: 2023-10-02; rank: 3; live: false"
 	joined := strings.Join(got, "\n")
+	if !strings.HasPrefix(got[0], head) || strings.Count(joined, "Rates steady") != 1 {
+		t.Errorf("the title and facts: %.200q", joined)
+	}
 	if strings.Contains(joined, `\n`) || strings.Contains(joined, "url") {
 		t.Errorf("escapes or nulls left in the text: %.200q", joined)
 	}
 	for _, c := range got { // cut at paragraphs: each chunk's text starts a paragraph
-		body := strings.TrimPrefix(c, prefix)
-		if !strings.HasPrefix(body, "alpha") && !strings.HasPrefix(body, "beta") && !strings.HasPrefix(body, "gamma") {
+		body := strings.TrimSpace(strings.TrimPrefix(c, head))
+		if body != "" && !strings.HasPrefix(body, "alpha") && !strings.HasPrefix(body, "beta") &&
+			!strings.HasPrefix(body, "gamma") {
 			t.Errorf("a chunk starts mid-paragraph: %.80q", body)
 		}
 	}
@@ -160,10 +176,10 @@ func TestJSONRecords(t *testing.T) {
 		story, story, story)
 	got := chunksOf(t, "stories.json", arr)
 	want := []string{
-		"Document: stories\nSection: One\nsource: A\n\n" + story,
-		"Document: stories\nSection: Two\n\n" + story,
-		"Document: stories\n\n" + story + "\n\ntags: x, y",
-		"Document: stories\nSection: Three\n\ntitle: Three\nsource: B", // short fields only
+		"stories\nOne\nsource: A\n\n" + story,
+		"Two\n\n" + story,
+		story + "\n\ntags: x, y",
+		"Three\n\ntitle: Three\nsource: B", // short fields only
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("records:\n%q\nwant\n%q", got, want)
@@ -173,9 +189,9 @@ func TestJSONRecords(t *testing.T) {
 {"headline": "Up", "body": %q}, {"headline": "Down", "body": %q}]}`, story, story)
 	got = chunksOf(t, "feed.json", wrapped)
 	want = []string{
-		"Document: Feed\n\nsource: Wire\nmeta.page: 2",
-		"Document: Feed\nSection: Up\nsource: Wire\n\n" + story,
-		"Document: Feed\nSection: Down\nsource: Wire\n\n" + story,
+		"Feed\n\nsource: Wire\nmeta.page: 2",
+		"Up\nsource: Wire\n\n" + story,
+		"Down\nsource: Wire\n\n" + story,
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("wrapped records:\n%q\nwant\n%q", got, want)
@@ -186,13 +202,13 @@ func TestJSONRecords(t *testing.T) {
 	// An article whose list of objects holds little of its text is one record, not a list of them.
 	nested := fmt.Sprintf(`{"title": "T", "z": {"b": 1, "a": {"note": %q}}, "authors": [{"name": "Ada"}]}`, long)
 	got = chunksOf(t, "n.json", nested)
-	if len(got) != 1 || got[0] != "Document: T\n\nz.b: 1\n\nz.a.note:\n"+long+"\n\nauthors.name: Ada" {
+	if len(got) != 1 || got[0] != "T\n\nz.b: 1\n\nz.a.note:\n"+long+"\n\nauthors.name: Ada" {
 		t.Errorf("nested: %q", got)
 	}
 }
 
-// Small records share chunks: written out whole, a blank line apart, under one prefix with the
-// wrapper's facts, so the file's chunks hold about its own size, not a chunk per record.
+// Small records share chunks: written out whole, a blank line apart, under the wrapper's facts,
+// so the file's chunks hold about its own size, not a chunk per record.
 func TestJSONSmallRecordsPacked(t *testing.T) {
 	const tag = "a short label for the record, of the kind a feed gives every item it lists"
 	var b strings.Builder
@@ -205,11 +221,13 @@ func TestJSONSmallRecordsPacked(t *testing.T) {
 	}
 	b.WriteString("]}")
 	data := b.String()
-	got := chunksOf(t, "results.json", data)
-	if got[0] != "Document: results\n\nsource: Example Wire\nstatus: ok" {
+	d := read(t, "results.json", data)
+	checkPlain(t, "packed", d.Chunks)
+	got := texts(d.Chunks)
+	if got[0] != "results\n\nsource: Example Wire\nstatus: ok" ||
+		!strings.HasPrefix(got[1], "source: Example Wire; status: ok\n\nid: 0") {
 		t.Errorf("the wrapper's fields: %q", got[0])
 	}
-	checkPrefix(t, "packed", got[1:], "Document: results\nsource: Example Wire; status: ok\n\n")
 	if !strings.Contains(got[1], "id: 0\ntag: "+tag+"\n\nid: 1\ntag: "+tag) {
 		t.Errorf("records aren't packed: %.120q", got[1])
 	}
@@ -220,12 +238,12 @@ func TestJSONSmallRecordsPacked(t *testing.T) {
 		t.Errorf("the last record is missing: %.120q", last)
 	}
 
-	// Records so small they'd pass the value budget are chunked as the file's text, titled.
+	// Records so small they'd pass the value budget are chunked as the file's text.
 	tiny := "[" + strings.Repeat(`{"id": 1, "tag": "a"},`, 5000) + `{"id": 1, "tag": "a"}]`
-	got = chunksOf(t, "tiny.json", tiny)
-	checkPrefix(t, "tiny records", got, "Document: tiny\n\n")
-	if !strings.HasPrefix(got[0], "Document: tiny\n\n[{\"id\": 1") {
-		t.Errorf("tiny records aren't the file's text: %.80q", got[0])
+	d = read(t, "tiny.json", tiny)
+	checkPlain(t, "tiny records", d.Chunks)
+	if d.Title != "tiny" || !strings.HasPrefix(d.Chunks[0].Text, "[{\"id\": 1") {
+		t.Errorf("tiny records aren't the file's text: title %q, %.80q", d.Title, d.Chunks[0].Text)
 	}
 }
 
@@ -239,8 +257,8 @@ func TestJSONEscapedLineEnds(t *testing.T) {
 			t.Errorf("%s: a CR is left: %.120q", name, joined)
 		}
 		for _, c := range got {
-			body := c[strings.Index(c, "\n\n")+2:]
-			if !strings.HasPrefix(body, "alpha") && !strings.HasPrefix(body, "note") {
+			body := strings.TrimSpace(strings.TrimPrefix(c, "T\n"))
+			if body != "T" && !strings.HasPrefix(body, "alpha") && !strings.HasPrefix(body, "note") {
 				t.Errorf("%s: a chunk starts mid-paragraph: %.80q", name, body)
 			}
 		}
@@ -248,7 +266,7 @@ func TestJSONEscapedLineEnds(t *testing.T) {
 }
 
 // The title by shape: a file of one record, whether a top-level object, an array of one or a
-// wrapper of one, takes its title with no Section line; a wrapper's own title comes first.
+// wrapper of one, takes its title; a wrapper's own title comes before it, and the record's is kept too.
 func TestJSONOneRecord(t *testing.T) {
 	body := words(90, "story")
 	for name, data := range map[string]string{
@@ -257,12 +275,13 @@ func TestJSONOneRecord(t *testing.T) {
 		"wrapper":    fmt.Sprintf(`{"items": [{"title": "Solo", "body": %q}]}`, body),
 		"wrapper of": fmt.Sprintf(`{"name": "Feed", "items": [{"title": "Solo", "body": %q}]}`, body),
 	} {
-		want := "Document: Solo\n\n" + body
+		title, head := "Solo", "Solo"
 		if name == "wrapper of" {
-			want = "Document: Feed\n\n" + body
+			title, head = "Feed", "Feed\nSolo"
 		}
-		if got := chunksOf(t, "f.json", data); len(got) != 1 || got[0] != want {
-			t.Errorf("%s: %q", name, got)
+		d := read(t, "f.json", data)
+		if len(d.Chunks) != 1 || d.Title != title || d.Chunks[0].Text != head+"\n\n"+body {
+			t.Errorf("%s: title %q, %q", name, d.Title, texts(d.Chunks))
 		}
 	}
 }
@@ -288,7 +307,7 @@ func TestJSONSharedFactsKept(t *testing.T) {
 func TestJSONNoRecordText(t *testing.T) {
 	for _, data := range []string{`{"results": [], "next": null}`, `[{}]`, `[{"a": null}, {}]`} {
 		got := chunksOf(t, "e.json", data)
-		if len(got) != 1 || got[0] != "Document: e\n\n"+data {
+		if len(got) != 1 || got[0] != data {
 			t.Errorf("%s: %q", data, got)
 		}
 	}
@@ -302,11 +321,11 @@ func TestJSONNestedRecord(t *testing.T) {
 	page := fmt.Sprintf(`{"title": "Q3 launch plan", "space": "ENG", "author": "Alice", "created_at": "2026-01-02",
 "labels": ["launch", "q3"], "reviewers": [{"name": "Bob", "role": "lead"}, {"name": "Cara"}],
 "related_pages": [{"title": "Spec", "url": "https://example.com/spec"}], "body": %q}`, body)
-	got := chunksOf(t, "page.json", page)
-	prefix := "Document: Q3 launch plan\nspace: ENG; author: Alice; created_at: 2026-01-02\n\n"
-	checkPrefix(t, "page", got, prefix)
-	joined := strings.Join(got, "\n")
-	for _, w := range []string{"labels: launch, q3", "reviewers.name: Bob\nreviewers.role: lead\nreviewers.name: Cara",
+	d := read(t, "page.json", page)
+	checkPlain(t, "page", d.Chunks)
+	joined := strings.Join(texts(d.Chunks), "\n")
+	for _, w := range []string{"Q3 launch plan\nspace: ENG; author: Alice; created_at: 2026-01-02",
+		"labels: launch, q3", "reviewers.name: Bob\nreviewers.role: lead\nreviewers.name: Cara",
 		"related_pages.title: Spec\nrelated_pages.url: https://example.com/spec", body[:200]} {
 		if !strings.Contains(joined, w) {
 			t.Errorf("page chunks lack %q:\n%s", w, joined)
@@ -368,7 +387,7 @@ func TestJSONMetaCap(t *testing.T) {
 	b.WriteString("}")
 	got := chunksOf(t, "m.json", b.String())
 	head, body, _ := strings.Cut(got[0], "\n\n")
-	meta := strings.TrimPrefix(head, "Document: Many\n")
+	meta := strings.TrimPrefix(head, "Many\n")
 	if runes(meta) > maxMeta || !strings.HasPrefix(meta, "field00: value number 00; ") {
 		t.Errorf("meta line (%d characters): %q", runes(meta), meta)
 	}
@@ -378,7 +397,7 @@ func TestJSONMetaCap(t *testing.T) {
 
 	// A record of short fields only keeps them as its text, so it still makes a chunk.
 	got = chunksOf(t, "p.json", `{"name": "Ada", "city": "London"}`)
-	if len(got) != 1 || got[0] != "Document: Ada\n\nname: Ada\ncity: London" {
+	if len(got) != 1 || got[0] != "name: Ada\ncity: London" {
 		t.Errorf("short fields only: %q", got)
 	}
 }
@@ -444,7 +463,10 @@ func TestPDFTitle(t *testing.T) {
 		{"no info", "", paper, "Attention Over Layer Units"},
 		{"nothing stands out", "", []pdfLine{{10, "Plain memo text"}, {10, "More of it here"}}, "memo"},
 	} {
-		got := chunksOf(t, "memo.pdf", string(sizedPDF(c.info, c.lines...)))
-		checkPrefix(t, c.name, got, "Document: "+c.want+"\n\n")
+		d := read(t, "memo.pdf", string(sizedPDF(c.info, c.lines...)))
+		checkPlain(t, c.name, d.Chunks)
+		if d.Title != c.want {
+			t.Errorf("%s: title %q, want %q", c.name, d.Title, c.want)
+		}
 	}
 }

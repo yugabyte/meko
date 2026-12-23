@@ -144,7 +144,7 @@ func TestLoneCarriageReturns(t *testing.T) {
 		t.Errorf("lone \\r: %q %v, want %q %v", mac, err, unix, err2)
 	}
 	got, err := Chunks(ctx, "a.txt", []byte("one\rtwo"))
-	if err != nil || len(got) != 1 || got[0] != "Document: one\n\none\ntwo" {
+	if err != nil || len(got) != 1 || got[0] != "one\ntwo" {
 		t.Errorf("a .txt with lone \\r: %q %v", got, err)
 	}
 }

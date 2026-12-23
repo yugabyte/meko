@@ -57,7 +57,7 @@ func TestChunkLayout(t *testing.T) {
 			d := read(t, file, text)
 			var b strings.Builder
 			for i, c := range d.Chunks {
-				if c.Text[:c.Prefix] != "Document: f\n\n" || i == 0 && c.Overlap != 0 {
+				if c.Prefix != 0 || i == 0 && c.Overlap != 0 {
 					t.Fatalf("%s %s chunk %d: %+v", file, name, i, c)
 				}
 				b.WriteString(c.Text[c.Prefix+c.Overlap:])
