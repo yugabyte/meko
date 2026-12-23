@@ -108,12 +108,12 @@ func TestCards(t *testing.T) {
 	}
 
 	// Its chunks come back in order, with how they were cut.
-	src, err := s.KBSourceOf(ctx, "a", k1)
+	src, err := s.KBSourceOf(ctx, "a", k1, nil)
 	if err != nil || src.DocumentID != d.ID || len(src.Pieces) != 2 || src.Pieces[1].Text != "P\n\nlions slept" ||
 		src.Pieces[1].Prefix != 3 || src.Pieces[1].Overlap != 5 {
 		t.Errorf("source %+v %v", src, err)
 	}
-	if _, err = s.KBSourceOf(ctx, "b", k1); !errors.Is(err, ErrNotFound) {
+	if _, err = s.KBSourceOf(ctx, "b", k1, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another datapack's file: %v", err)
 	}
 
@@ -352,8 +352,44 @@ func TestDocumentWordsInMostFilesCount(t *testing.T) {
 }
 
 func TestDocumentTerms(t *testing.T) {
-	got := strings.Join(documentTerms("What's the most latency per customer, and the customer's team?"), ",")
-	if got != "s,most,latency,customer,team" {
-		t.Errorf("got %q", got)
+	for q, want := range map[string]string{
+		"What's the most latency per customer, and the customer's team?":   "most,latency,customer,team",
+		"Why don’t we know if Alice’s server isn't up, or can't it start?": "know,alice,server,up,start",
+		"O'Brien's 5 s timeout": "o,brien,5,s,timeout",
+	} {
+		if got := strings.Join(documentTerms(q), ","); got != want {
+			t.Errorf("%q: got %q, want %q", q, got, want)
+		}
+	}
+}
+
+// A long file is read at its start and around the chunks found, not whole.
+func TestKBSourceOfLongFile(t *testing.T) {
+	s, ctx := openMem(t), context.Background()
+	addDoc(t, s, "a", hashOf('1'), "long.txt")
+	d, _ := s.ClaimDocument(ctx)
+	texts := make([]string, wholeChunks+100)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("chunk %d", i)
+	}
+	if err := s.AddChunks(ctx, *d, 0, chunkTexts(texts...), true); err != nil {
+		t.Fatal(err)
+	}
+	key := KBKey{Document: d.Rowid}
+	all, err := s.KBSourceOf(ctx, "a", key, nil)
+	if err != nil || len(all.Pieces) != len(texts) {
+		t.Fatalf("%d chunks with none found, %v", len(all.Pieces), err)
+	}
+	src, err := s.KBSourceOf(ctx, "a", key, []int64{all.Pieces[300].Rowid, all.Pieces[310].Rowid})
+	if err != nil || len(src.Pieces) != nearChunks+2*nearChunks+11 {
+		t.Fatalf("%d chunks around two, %v", len(src.Pieces), err)
+	}
+	for i, p := range src.Pieces {
+		if p.Gap != (i == nearChunks) {
+			t.Errorf("chunk %d (%s): gap %v", i, p.Text, p.Gap)
+		}
+	}
+	if got := src.Pieces[nearChunks].Text; got != "chunk 280" {
+		t.Errorf("after the gap: %q", got)
 	}
 }

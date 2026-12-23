@@ -103,11 +103,13 @@ func (s *Service) searchDocuments(ctx context.Context, datapack, query string, v
 			f.both = true
 		}
 	}
+	ranking, first := mergeRanks(orders), bestFile(wide, deep)
+	if within > 0 { // before choosing, so an irrelevant file takes no other's place
+		ranking, first = onlyRelevant(ranking, first, func(k store.KBKey) bool { return found[k].relevant(within) })
+	}
 	var chosen []*docFind
-	for _, k := range choose(mergeRanks(orders), bestFile(wide, deep), min(max(limit, 1), maxFiles)) {
-		if f := found[k]; within <= 0 || f.relevant(within) {
-			chosen = append(chosen, f)
-		}
+	for _, k := range choose(ranking, first, min(max(limit, 1), maxFiles)) {
+		chosen = append(chosen, found[k])
 	}
 	return s.passages(ctx, datapack, query, chosen, chars)
 }
@@ -150,23 +152,38 @@ func (f *docFind) result(src store.KBSource) KBResult {
 	return r
 }
 
-// passages gives each file and memory its text, in order, until chars run out.
+// passages gives each file and memory its text, in order, until chars run out. Memories come first, so
+// beside files they get at most half of it.
 func (s *Service) passages(ctx context.Context, datapack, query string, docs []*docFind, chars int) (
 	[]KBResult, error) {
 	out := []KBResult{}
 	var terms map[string]float64
+	forMemories := chars
+	if len(docs) > 0 && docs[len(docs)-1].key.Promoted == 0 {
+		forMemories = chars / 2
+	}
 	for _, f := range docs {
 		if chars <= passageLeast {
 			break
 		}
-		src, err := s.st.KBSourceOf(ctx, datapack, f.key)
+		room := chars
+		if f.key.Promoted != 0 {
+			if room = min(room, forMemories); room <= passageLeast {
+				continue
+			}
+		}
+		var near []int64
+		for _, h := range slices.Concat(f.hits, f.deep) {
+			near = append(near, h.rowid)
+		}
+		src, err := s.st.KBSourceOf(ctx, datapack, f.key, near)
 		if errors.Is(err, store.ErrNotFound) {
 			continue // deleted meanwhile
 		}
 		if err != nil {
 			return nil, err
 		}
-		r, doc, size := f.result(src), rebuild(src.Pieces), min(passageChars, chars)
+		r, doc, size := f.result(src), rebuild(src.Pieces), min(passageChars, room)
 		spans := func(hits []KBResult) []span {
 			at := map[int64]span{}
 			for i, p := range src.Pieces {
@@ -184,8 +201,7 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 		case len(doc.text) <= size:
 			r.ChunkText = string(doc.text)
 		case f.deepBest:
-			// Its text is chosen for a whole passageChars, then cut, as it was measured.
-			r.ChunkText = cutChars(aroundOne(doc.text, spans(f.deep), passageChars), size)
+			r.ChunkText = aroundOne(doc.text, spans(f.deep), size)
 		case len(f.hits) > 0:
 			r.ChunkText = aroundAll(doc.text, spans(f.hits), size)
 		default:
@@ -203,7 +219,11 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 			}
 			r.ChunkText = aroundAll(doc.text, []span{best}, size)
 		}
-		chars -= len([]rune(r.ChunkText))
+		used := len([]rune(r.ChunkText))
+		chars -= used
+		if f.key.Promoted != 0 {
+			forMemories -= used
+		}
 		out = append(out, r)
 	}
 	return out, nil
@@ -351,6 +371,15 @@ func bestFile(lists ...[]KBResult) store.KBKey {
 		}
 	}
 	return best
+}
+
+// onlyRelevant is a ranking without what isn't relevant, and first, or none when it isn't.
+func onlyRelevant(ranking []store.KBKey, first store.KBKey, relevant func(store.KBKey) bool) (
+	[]store.KBKey, store.KBKey) {
+	if first.Document != 0 && !relevant(first) {
+		first = store.KBKey{}
+	}
+	return slices.DeleteFunc(ranking, func(k store.KBKey) bool { return !relevant(k) }), first
 }
 
 // choose goes down a ranking until it has files files, and returns the promoted memories it passed, at

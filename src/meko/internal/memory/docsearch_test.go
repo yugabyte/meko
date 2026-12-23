@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -119,6 +120,19 @@ func TestMergeRanksAndChoose(t *testing.T) {
 	}
 }
 
+// Irrelevant files take no relevant one's place, not even with the best chunk.
+func TestOnlyRelevant(t *testing.T) {
+	odd := func(k store.KBKey) bool { return k.Document%2 == 1 }
+	ranking := []store.KBKey{file(2), file(4), file(1), file(6), file(3)}
+	if r, first := onlyRelevant(slices.Clone(ranking), file(4), odd); !reflect.DeepEqual(choose(r, first, 2),
+		[]store.KBKey{file(1), file(3)}) {
+		t.Errorf("chose from %v, first %v", r, first)
+	}
+	if _, first := onlyRelevant(slices.Clone(ranking), file(9), odd); first != file(9) {
+		t.Errorf("first %v, want file 9", first)
+	}
+}
+
 func TestBestFile(t *testing.T) {
 	hit := func(k store.KBKey, score float64) KBResult { return KBResult{key: k, RerankScore: &score} }
 	got := bestFile([]KBResult{hit(file(1), 0.4), {key: file(2)}}, []KBResult{hit(promo(1), 0.9), hit(file(3), 0.7)})
@@ -179,6 +193,15 @@ func TestRebuild(t *testing.T) {
 			!strings.HasSuffix(md, "\n\nSection: Ops > Backups\n\nNightly.") {
 			t.Errorf("old=%v Markdown: %.200q ... %.80q", old, md, md[len(md)-80:])
 		}
+	}
+	// Where chunks were left out, a gap says so, and what they shared with the next isn't cut from it.
+	pieces := piecesOf(t, "f.txt", body, false)
+	pieces = append(pieces[:1:1], pieces[5:]...)
+	pieces[1].Gap = true
+	doc := rebuild(pieces)
+	if want := pieces[0].Text + gap + pieces[1].Text; !strings.HasPrefix(string(doc.text), want) ||
+		string(doc.text[doc.at[1].from:doc.at[1].to]) != pieces[1].Text {
+		t.Errorf("with a gap: %.300q", string(doc.text))
 	}
 	// A text file's byline is only in its text.
 	news := string(rebuild(piecesOf(t, "a.txt", "Rates rise\nExample Wire · Alice\n\n"+body, false)).text)
@@ -316,6 +339,13 @@ func TestSearchByDocument(t *testing.T) {
 	if chars > 1500 || chars == 0 {
 		t.Errorf("%d characters with room for 1500", chars)
 	}
+	// A file cut short for want of room still shows what was found in it.
+	if res, err = h.svc.searchKnowledge(ctx, h.dp, "ninety newton meters", 1, 1600, 0); err != nil || len(res) == 0 {
+		t.Fatal(res, err)
+	}
+	if last := res[len(res)-1].ChunkText; !strings.Contains(last, "ninety newton meters") {
+		t.Errorf("with little room, the manual's text is %.200q", last)
+	}
 
 	// With search = "chunks", chunks come back.
 	h.svc.kbChunks = true
@@ -359,6 +389,28 @@ func TestMemoriesAndFilesTogether(t *testing.T) {
 	res, err = h.svc.SearchKnowledge(ctx, h.dp, "pump inlet seal kits cabinet", 10)
 	if err != nil || len(res) == 0 || res[0].MetadataFilters["memory_id"] != id {
 		t.Errorf("among many files: %+v %v", res, err)
+	}
+}
+
+// Long memories leave room for files.
+func TestLongMemoriesLeaveRoom(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, hashEmbedder)
+	guide := h.upload("pumps.txt", []byte("Pump guide\n\nThe pump inlet valve opens clockwise.\n"))
+	h.index()
+	for i := range maxMemories {
+		h.promote("c", fmt.Sprintf("Pump inlet valve notes %d. ", i)+numbered(1500))
+	}
+	res, err := h.svc.SearchKnowledge(ctx, h.dp, "pump inlet valve", 10)
+	if err != nil || len(res) < 3 {
+		t.Fatal(len(res), err)
+	}
+	used := 0
+	for _, r := range res[:len(res)-1] {
+		used += utf8.RuneCountInString(r.ChunkText)
+	}
+	if last := res[len(res)-1]; last.DocumentID != h.status(guide.Key).Document.ID || used > KnowledgeChars/2 {
+		t.Errorf("%d characters of memories, then %.80q", used, last.ChunkText)
 	}
 }
 

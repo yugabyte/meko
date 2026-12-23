@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -341,6 +342,49 @@ func TestJSONNestedRecord(t *testing.T) {
 		"users: Bob, Cara, Dan", "name: eyes"} {
 		if !strings.Contains(joined, w) {
 			t.Errorf("message chunks lack %q:\n%s", w, joined)
+		}
+	}
+}
+
+// The title is kept when the first record has no text.
+func TestJSONTitleAfterEmptyRecord(t *testing.T) {
+	body := words(500, "story")
+	got := chunksOf(t, "a.json", fmt.Sprintf(
+		`{"title": "Q3 report", "items": [{"note": null}, {"body": %q}, {"body": %q}]}`, body, body))
+	if !strings.HasPrefix(got[0], "Q3 report") || strings.Count(strings.Join(got, "|"), "Q3 report") != 1 {
+		t.Errorf("the title: %.80q", got[0])
+	}
+}
+
+// One very long key is written before each value under it, so it's bounded: the file is read as text.
+func TestJSONLongKey(t *testing.T) {
+	fields := strings.Repeat(`"k": 1, `, 3000) + `"k": 1`
+	for name, data := range map[string]string{
+		"nested":   `{"` + strings.Repeat("k", 300_000) + `": {` + fields + `}}`,
+		"no text":  `{"` + strings.Repeat("k", 300_000) + `": {` + strings.ReplaceAll(fields, "1", "null") + `}}`,
+		"in a row": `[{"` + strings.Repeat("k", 300_000) + `": [{` + fields + `}]}, {"a": 1}]`,
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, _, ok := jsonSections(data); ok {
+			t.Errorf("%s: read as records", name)
+		}
+		runtime.ReadMemStats(&after)
+		if n := after.TotalAlloc - before.TotalAlloc; n > 64<<20 {
+			t.Errorf("%s: %d MiB allocated for a %d-byte file", name, n>>20, len(data))
+		}
+	}
+}
+
+// A title without end is cut: it's embedded whole on the card.
+func TestLongTitleCut(t *testing.T) {
+	long := strings.Repeat("title ", 100_000)
+	for name, data := range map[string]string{
+		"a.html": "<html><head><title>" + long + "</title></head><body><p>Text.</p></body></html>",
+		"a.md":   "---\ntitle: " + long + "\n---\nText.",
+	} {
+		if d := read(t, name, data); runes(d.Title) > maxHeading || runes(d.Card()) > 2*maxHeading {
+			t.Errorf("%s: a title of %d characters, a card of %d", name, runes(d.Title), runes(d.Card()))
 		}
 	}
 }

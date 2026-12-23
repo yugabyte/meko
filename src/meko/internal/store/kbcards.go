@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -276,7 +277,7 @@ such only also there here`)
 func documentTerms(query string) []string {
 	seen := map[string]bool{}
 	var terms []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+	for _, w := range strings.FieldsFunc(withoutContractions(strings.ToLower(query)), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
 		if !documentStopWords[w] && !seen[w] && len(terms) < maxTerms {
@@ -287,9 +288,20 @@ func documentTerms(query string) []string {
 	return terms
 }
 
+// contraction is what an apostrophe leaves behind that says nothing: "don't" and the "'s" of "what's".
+// The index splits words at apostrophes, so they'd be looked up as "don", "t" and "s".
+var contraction = regexp.MustCompile(`\pL+n['’]t\b|['’](s|d|m|t|ll|re|ve)\b`)
+
+func withoutContractions(s string) string { return contraction.ReplaceAllString(s, " ") }
+
 // KBTermWeights is query's words, without stop words, each with how rare it is among the datapack's
 // files: the rarer, the more a passage holding it says.
 func (s *Store) KBTermWeights(ctx context.Context, datapack, query string) (map[string]float64, error) {
+	release, err := s.searchSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	_, own, err := s.cardCounts(ctx, datapack)
 	if err != nil {
 		return nil, err
@@ -345,7 +357,17 @@ type KBPiece struct {
 	Text  string
 	// Prefix and Overlap are ChunkText's; -1 when the chunk was indexed before they were kept.
 	Prefix, Overlap int
+	// Gap says chunks between the one before and this were left out.
+	Gap bool
 }
+
+// How much of a file KBSourceOf reads, in chunks: one of more than wholeChunks is read around the
+// chunks a search found, or without any, up to mostChunks from its start. A file can hold 50 MiB.
+const (
+	wholeChunks = 500
+	mostChunks  = 5000
+	nearChunks  = 20 // either side of a chunk found, and at the file's start: over twice what a result shows
+)
 
 // KBSource is a file or promoted memory with its chunks, in order.
 type KBSource struct {
@@ -355,27 +377,61 @@ type KBSource struct {
 }
 
 // KBSourceOf is the datapack's file or promoted memory with its chunks, or ErrNotFound when it has
-// none (it was deleted meanwhile).
-func (s *Store) KBSourceOf(ctx context.Context, datapack string, key KBKey) (KBSource, error) {
+// none (it was deleted meanwhile). Of a long file it's the start and the chunks around near, the rowids
+// of those a search found.
+func (s *Store) KBSourceOf(ctx context.Context, datapack string, key KBKey, near []int64) (KBSource, error) {
+	release, err := s.searchSlot(ctx)
+	if err != nil {
+		return KBSource{}, err
+	}
+	defer release()
 	where, id := "c.document_rowid = ?", key.Document
 	if key.Promoted != 0 {
 		where, id = "c.promoted_rowid = ?", key.Promoted
 	}
-	// G202: where is one of two fixed conditions, and every value is bound.
+	args := []any{id, datapack}
+	var chunks int
+	if err = s.r.QueryRowContext(ctx, "SELECT count(*) FROM kb_chunks c WHERE "+where, id).Scan(&chunks); err != nil {
+		return KBSource{}, err
+	}
+	if chunks > wholeChunks {
+		found, merr := json.Marshal(near)
+		if merr != nil {
+			return KBSource{}, merr
+		}
+		start := nearChunks
+		if len(near) == 0 {
+			start = mostChunks
+		}
+		where += " AND c.chunk_index < ?"
+		args = []any{id, start}
+		if len(near) > 0 {
+			where = strings.Replace(where, "c.chunk_index < ?", "(c.chunk_index < ? OR EXISTS (SELECT 1 FROM "+
+				"kb_chunks f WHERE f.rowid IN (SELECT value FROM json_each(?)) AND "+
+				"c.chunk_index BETWEEN f.chunk_index - ? AND f.chunk_index + ?))", 1)
+			args = append(args, string(found), nearChunks, nearChunks)
+		}
+		args = append(args, datapack)
+	}
+	// G202: where is made of fixed conditions, and every value is bound.
 	rows, err := s.r.QueryContext(ctx, "SELECT c.rowid, c.id, c.text, COALESCE(c.prefix_bytes, -1), "+ //nolint:gosec
-		"COALESCE(c.overlap_bytes, -1), COALESCE(d.id, p.conversation_id, ''), c.metadata FROM kb_chunks c"+kbHitJoins+
-		" WHERE "+where+" AND c.datapack_id = ? ORDER BY c.chunk_index, c.rowid", id, datapack)
+		"COALESCE(c.overlap_bytes, -1), c.chunk_index, "+
+		"COALESCE(d.id, p.conversation_id, ''), c.metadata FROM kb_chunks c"+kbHitJoins+
+		" WHERE "+where+" AND c.datapack_id = ? ORDER BY c.chunk_index, c.rowid", args...)
 	if err != nil {
 		return KBSource{}, err
 	}
 	defer rows.Close()
 	var out KBSource
 	var meta string
+	last := -1
 	for rows.Next() {
 		var p KBPiece
-		if err = rows.Scan(&p.Rowid, &p.ID, &p.Text, &p.Prefix, &p.Overlap, &out.DocumentID, &meta); err != nil {
+		var index int
+		if err = rows.Scan(&p.Rowid, &p.ID, &p.Text, &p.Prefix, &p.Overlap, &index, &out.DocumentID, &meta); err != nil {
 			return KBSource{}, err
 		}
+		p.Gap, last = index > last+1 && last >= 0, index
 		out.Pieces = append(out.Pieces, p)
 	}
 	if err = rows.Err(); err != nil {

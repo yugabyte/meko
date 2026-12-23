@@ -276,16 +276,18 @@ func textChunks(text string) []Chunk {
 // returns them.
 func recordChunks(title string, sections []section) []Chunk {
 	var out []Chunk
-	for i, s := range sections {
+	titled := title == ""
+	for _, s := range sections {
 		body := strings.TrimSpace(s.text)
 		if body == "" {
 			continue
 		}
 		var head []string
 		first, _, _ := strings.Cut(body, "\n")
-		if i == 0 && title != "" && !strings.HasSuffix(first, title) { // short fields alone hold it already
+		if !titled && !strings.HasSuffix(first, title) { // short fields alone hold it already
 			head = append(head, title)
 		}
+		titled = true
 		head = append(head, s.path...)
 		if s.meta != "" {
 			head = append(head, s.meta)

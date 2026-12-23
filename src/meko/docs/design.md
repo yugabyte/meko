@@ -161,7 +161,7 @@ Config precedence: flags > `MEKO_*` env > `config.toml` > defaults. An unknown k
 | `[context_engine] node`, `dir` | `MEKO_NODE`, `MEKO_CONTEXT_ENGINE_DIR` | found | Node and the built context engine ([context-engine.md](context-engine.md)). |
 | `[conversation_search] max_distance` | | 0.6 | Conversation search's cosine cutoff. |
 | `[knowledge_base] max_distance` | | 0.6 | `context_search`'s cutoff for knowledge-base results ([knowledge.md](knowledge.md)). |
-| `[knowledge_base] search` | | `documents` | What a knowledge-base search returns: `documents`, or `chunks` as before ([knowledge.md](knowledge.md#search)). |
+| `[knowledge_base] search` | | `documents` | What a knowledge-base search ranks and returns: `documents`, or `chunks` ([knowledge.md](knowledge.md#search)). |
 | `[storage] max_content_mb` | | 200 | The storage limit, in MB: the most content Meko keeps ([the storage limit](#the-storage-limit)). A whole number, 1 or more. Search slows above 200, the size it was measured at; Meko Cloud is for larger datasets. Read at start: `meko restart` applies a change. |
 | `[web_ui] dir` | `MEKO_WEB_UI_DIR` | found | The built web UI ([web-ui.md](web-ui.md)). |
 | `[secrets] store` | `MEKO_SECRETS` | `keychain` on macOS, else `file` | [install.md](install.md#secrets). |
@@ -258,6 +258,7 @@ newer than the binary knows is refused with a message saying so.
 | `0010_call_log_location.sql` | Where a call ran: this Meko, or the linked Meko Cloud | [api.md](api.md#the-call-log) |
 | `0011_questions.sql` | Context Gaps: the searches Meko answered poorly, and what was done about each | [api.md](api.md#context-gaps) |
 | `0013_call_contents.sql` | Which client sent a call, and what calls sent and got back while Settings keeps them | [api.md](api.md#call-contents) |
+| `0017_kb_cards.sql` | A card and a whole-text word index for each knowledge file and promoted memory | [knowledge.md](knowledge.md#storage-0006_knowledgesql) |
 
 ### Ids
 

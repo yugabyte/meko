@@ -148,7 +148,9 @@ A search ranks files and promoted memories, not chunks, and returns each one's t
    characters): all of it when it fits, else its first 350 and
    passages, with `...` between. A file among the deep list's best 8 gets one passage around its deep
    chunks; another, passages around its wide ones; one found with no candidate chunk, the 1,000
-   characters richest in the query's words, widened to fit.
+   characters richest in the query's words, widened to fit. With files to return too, memories
+   get half the room at most. Of a file over 500 chunks, only its start and the 20 chunks either side
+   of each candidate are read, or its first 5,000 chunks when it has none.
 
 Text is put back together from the stored chunks: the prefix lines appear where they change, and the
 overlap once. A result's `id`, `distance`, `match_type` and `rerank_score` are its best chunk's; found
@@ -162,8 +164,7 @@ match is any chunk sharing one of the query's words, so it isn't kept).
 
 **`[knowledge_base] search = "chunks"`** searches as Meko Cloud's default does, and returns chunks: the
 nearest `max(20, limit)` by cosine and as many by keyword, merged by RRF, the best `max(20, limit)`
-reranked, kept while each scores at least 0.3 of the one before and of the best, and at least one. It's there while the two
-are compared, then goes.
+reranked, kept while each scores at least 0.3 of the one before and of the best, and at least one.
 
 ## Context engine
 

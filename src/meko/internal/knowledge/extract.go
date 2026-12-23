@@ -65,6 +65,7 @@ func Read(ctx context.Context, filename string, data []byte) (doc Document, err 
 	if err != nil {
 		return Document{}, err
 	}
+	doc.Title = shorten(doc.Title, maxHeading) // it's embedded on the card
 	doc.Chunks = capChunks(doc.Chunks, textCap(len(data)))
 	if len(doc.Chunks) == 0 {
 		return Document{}, ErrNoText

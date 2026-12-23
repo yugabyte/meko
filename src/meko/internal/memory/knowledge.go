@@ -819,7 +819,7 @@ func (s *Service) missingCard(ctx context.Context, d store.Document) (store.Card
 	if s.log != nil {
 		s.log.Info("made a knowledge file's card from its chunks: the file can't be read", "document_id", d.ID)
 	}
-	src, err := s.st.KBSourceOf(ctx, d.DatapackID, store.KBKey{Document: d.Rowid})
+	src, err := s.st.KBSourceOf(ctx, d.DatapackID, store.KBKey{Document: d.Rowid}, nil)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return store.Card{}, err
 	}

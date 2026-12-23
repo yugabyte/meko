@@ -47,7 +47,7 @@ type jsonValue struct {
 // chunk says which record it's from; records shorter than smallRecord on average are packed
 // instead, one section of all of them, each written out whole, so chunks hold several. A wrapper's
 // other fields, its short ones too, are a section before the records. ok is false for text that
-// isn't JSON, isn't objects, or passes the limits.
+// isn't JSON, isn't objects, or passes the limits, one of them on the text its paths add up to.
 func jsonSections(text string) (title string, sections []section, ok bool) {
 	if len(text) > maxJSONBytes {
 		return "", nil, false
@@ -71,19 +71,20 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 		}
 	}
 	single := len(records) == 1
-	var shared []string // the wrapper's short fields, a fact about every record
+	room := textCap(len(text)) // what the paths written may add up to, in bytes
+	var shared []string        // the wrapper's short fields, a fact about every record
 	if wrapper != nil {
 		var t int
 		title, t = titleOf(wrapper)
 		// The wrapper's other fields are a section of their own, its short fields too: they're on
 		// each record's meta line only while it has room, so they're always in some chunk.
-		var rest textWriter
+		rest := textWriter{room: &room}
 		for i, k := range wrapper.keys {
 			v := wrapper.values[i]
 			if i == t || v.kind == 'a' && objects(v) && sameSlice(v.values, records) {
 				continue
 			}
-			if f, ok := fact(k, v); ok {
+			if f, ok := fact(k, v); ok && runes(f) <= maxMeta { // a longer one fits no meta line
 				shared = append(shared, f)
 			}
 			rest.value(k, v, true)
@@ -95,7 +96,7 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 	if !single && packed(records) {
 		blocks := make([]string, 0, len(records))
 		for _, r := range records {
-			var w textWriter
+			w := textWriter{room: &room}
 			for i, k := range r.keys {
 				w.value(k, r.values[i], true)
 			}
@@ -103,11 +104,14 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 				blocks = append(blocks, b)
 			}
 		}
-		_, meta, _ := record(&jsonValue{kind: 'o'}, shared)
+		if room < 0 {
+			return "", nil, false
+		}
+		_, meta, _ := record(&jsonValue{kind: 'o'}, shared, &room)
 		return title, append(sections, section{meta: meta, text: strings.Join(blocks, "\n\n")}), true
 	}
 	for _, r := range records {
-		name, meta, body := record(r, shared)
+		name, meta, body := record(r, shared, &room)
 		if single && (title == "" || name == "") { // one record names the document, unless its wrapper does
 			title = cmp.Or(title, name)
 			sections = append(sections, section{meta: meta, text: body})
@@ -119,7 +123,7 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 		}
 		sections = append(sections, s)
 	}
-	return title, sections, true
+	return title, sections, room >= 0
 }
 
 // packed says whether records are short enough on average to share chunks (smallRecord).
@@ -290,7 +294,7 @@ func fact(key string, v *jsonValue) (string, bool) {
 // shared ones, while they fit in maxMeta; the rest of its fields, in file order, are its text: a long
 // string as itself, anything nested as "path: value" lines. A record of short fields only has them
 // as its text too, so it still makes a chunk.
-func record(r *jsonValue, shared []string) (title, meta, body string) {
+func record(r *jsonValue, shared []string, room *int) (title, meta, body string) {
 	title, t := titleOf(r)
 	var metaParts, lines []string
 	used := 0
@@ -306,7 +310,7 @@ func record(r *jsonValue, shared []string) (title, meta, body string) {
 		metaParts = append(metaParts, f)
 		return true
 	}
-	var w textWriter
+	w := textWriter{room: room}
 	for i, k := range r.keys {
 		if i == t {
 			continue
@@ -337,6 +341,10 @@ func record(r *jsonValue, shared []string) (title, meta, body string) {
 type textWriter struct {
 	b      strings.Builder
 	inLine bool // the last thing written was a "path: value" line
+	// room is how many bytes of paths may still be written, for all of a file's writers. A path is
+	// written for each value under it, so one very long key could otherwise fill the memory. Below
+	// 0, nothing more is written.
+	room *int
 }
 
 func (w *textWriter) String() string { return w.b.String() }
@@ -364,6 +372,9 @@ func (w *textWriter) line(s string) {
 // value writes a field. A top-level long string is its text alone; a nested one gets its path on
 // the line before it. Objects and arrays are walked, their scalars written as "path: value".
 func (w *textWriter) value(path string, v *jsonValue, top bool) {
+	if *w.room -= len(path); *w.room < 0 {
+		return
+	}
 	switch v.kind {
 	case 'z':
 	case 's':
@@ -382,6 +393,9 @@ func (w *textWriter) value(path string, v *jsonValue, top bool) {
 		w.line(path + ": " + v.s)
 	case 'o':
 		for i, k := range v.keys {
+			if *w.room < 0 { // before joining a long path once more
+				return
+			}
 			w.value(path+"."+k, v.values[i], false)
 		}
 	case 'a':

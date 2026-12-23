@@ -137,8 +137,8 @@ text:
 
 Measured as Meko Cloud measures them, over the `context_search` calls that sent something (90 days):
 
-- **Sent:** 1,000 tokens a knowledge-base result, 200 a memory, and 1,000 when past conversations
-  matched.
+- **Sent:** 1,000 tokens per 1,000 characters of a knowledge-base result (or part of them), 200 a
+  memory, and 1,000 when past conversations matched.
 - **Baseline:** the datapack's whole knowledge base, 1,000 tokens a chunk (promoted memories'
   chunks included), or 10,000 when it has no knowledge-base chunks: what an agent would be sent
   without search. A call recorded without a baseline counts 10,000, its saving measured against it.
@@ -146,8 +146,8 @@ Measured as Meko Cloud measures them, over the `context_search` calls that sent 
   per-search averages beside it.
 - **Quality:** the share of those searches' results that are high or mid (0.5 and up).
 
-For example, with 14 knowledge-base chunks the baseline is 14,000 tokens. A search returning 1 chunk
-and 3 memories sends 1,000 + 3 × 200 = 1,600 and saves 12,400; one returning 2 memories sends 400 and
+For example, with 14 knowledge-base chunks the baseline is 14,000 tokens. A search returning one short
+file and 3 memories sends 1,000 + 3 × 200 = 1,600 and saves 12,400; one returning 2 memories sends 400 and
 saves 13,600. Together: 26,000 saved of 28,000, **93% saved**, ~1.0K sent vs ~14.0K baseline a search.
 Context size, the first tile, counts what the datapack holds with the same weights: 1,000 tokens a
 knowledge-base chunk (promoted memories' included) and 200 a memory, so it reads against efficiency,

@@ -33,7 +33,8 @@ type rebuilt struct {
 }
 
 // rebuild puts a file's chunks, in order, back together: text two neighbors repeat is kept once,
-// and the lines naming the document and its section where they change.
+// and the lines naming the document and its section where they change. Where chunks were left out, a
+// gap says so.
 func rebuild(pieces []store.KBPiece) rebuilt {
 	var b strings.Builder
 	n := 0 // characters written
@@ -46,14 +47,21 @@ func rebuild(pieces []store.KBPiece) rebuilt {
 	for i, p := range pieces {
 		prefix, body := cutPrefix(p)
 		repeats := max(p.Overlap, 0)
-		if i == 0 || prefix != lastPrefix {
+		switch {
+		case p.Gap:
+			write(gap)
+			repeats = 0
+			if head := newLines(prefix, lastPrefix); head != "" {
+				write(head + "\n\n")
+			}
+		case i == 0 || prefix != lastPrefix:
 			if i > 0 {
 				write("\n\n")
 			}
 			if head := newLines(prefix, lastPrefix); head != "" {
 				write(head + "\n\n")
 			}
-		} else {
+		default:
 			if p.Overlap < 0 {
 				repeats = overlap(last, body)
 			}
