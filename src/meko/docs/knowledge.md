@@ -44,7 +44,7 @@ Where Meko follows Cloud, the behavior is stated here and the code is written fr
 | **Whole files' words aren't stemmed; chunks' are** | A stem in a whole file matches too much. On EnterpriseRAG-Bench's 510,613 files (80 questions with a needed file), search returned 73.4% of the needed files with stems and 78.0% without; five sets of 48 to 769 files gained 1.0 ± 0.6 points together (Measured). The chunk search still finds a word's other forms |
 | **`context_search` and `knowledgebase_search` say how to answer from their results**, and the web UI's written answers follow the same rules | They're the rules of the answer prompt search was measured with: keep every fact that answers the question, exactly, combine all the results, prefer the latest. With the same search it scored about 10 points above a short prompt (80.4 against 70.3 on 100 questions over 510,000 documents; Measured, on the prototype). Agents have prompts of their own, so what the descriptions gain them isn't measured |
 | **The file with the best-scored chunk always comes back, first of the files** | A file that answers best by a chunk can still rank low by its card and words, or come up after the text has run out: of 65 questions on 265 Markdown pages, 5 lost the page they needed, and chunk search had put 4 of those first. With this rule 1 did, and no other test set found fewer of its files on average (2 to 3 points more on 609 news articles, none more on 510,000 documents; Measured) |
-| **40,000 characters in all, 20,000 for `context_search`** | 120,000 scored no better than 40,000 (80.4 against 81.8), and 20,000 lower (73.9; Measured). Agents call `context_search` often, even when a memory answers, so its cost repeats |
+| **40,000 characters in all, for `context_search` too** | 120,000 scored no better than 40,000 (80.4 against 81.8; Measured). `context_search` was tried at 20,000, since agents call it often, but that holds only 3 or 4 files. 40,000 scored higher on EnterpriseRAG-Bench (75.0 to 80.7, +5.7 ± 3.0) and got more of MultiHop-RAG's questions right (TXT 79.8% to 88.1%, +8.3 ± 3.5; JSON 82.1% to 86.9%, +4.8 ± 2.9; one run each, Measured), for about 3,900 more tokens a call |
 | **A promoted memory has a card and words of its own** | With chunks alone it would be in one of the three rankings, and files would push it out. It's never grouped by its `document_id`, which is its conversation and shared by others |
 | **Reranking on the machine**: ms-marco-MiniLM-L-6-v2, about 60 candidates | It costs about 11 ms a pair (Measured). |
 | **`context_search` keeps knowledge-base results within cosine distance 0.6** (`[knowledge_base] max_distance`), **and past it every keyword or hybrid match with a rerank score of at least 0.001** | With MiniLM a paraphrase measured 0.37 to 0.51 from its chunk and unrelated chunks 0.87 to 0.99. The cutoff is for meaning alone: a name or an id matches on its words while its chunk's embedding sits far from a short query (a resume's name measured 0.65), so a match on the query's own words is kept, as Cloud keeps it. Only a reranked one: while the reranker is loading or down, a word match is any chunk sharing one of the query's words. The minimum score is ours, not Cloud's: without it, 29 of 32 off-topic searches returned files, and with it 1 did. The cost: of 83 files needed on 465 other questions and found past the cutoff, 4 score lower (estimated from saved results). |
@@ -144,8 +144,8 @@ A search ranks files and promoted memories, not chunks, and returns each one's t
    it until `limit` files, 8 at most, are chosen; the promoted memories passed on the way come back too,
    5 at most, ahead of the files. The file whose candidate chunk the cross-encoder scored highest leads
    the files whatever its rank, taking the last one's place if it wasn't among them.
-6. Give each its text, up to 8,000 characters, until the search's room is spent (40,000 characters for
-   `knowledgebase_search`, 20,000 for `context_search`): all of it when it fits, else its first 350 and
+6. Give each its text, up to 8,000 characters, until the search's room is spent (40,000
+   characters): all of it when it fits, else its first 350 and
    passages, with `...` between. A file among the deep list's best 8 gets one passage around its deep
    chunks; another, passages around its wide ones; one found with no candidate chunk, the 1,000
    characters richest in the query's words, widened to fit.
@@ -203,6 +203,17 @@ them through the model would take half an hour and time the same searches). Rera
 and `context_search` runs it beside memory search's own embedding, both on the same cores (each
 ONNX session uses all of them). This misses a 500 ms p95 target; the levers are capping each worker's
 ONNX threads and reranking fewer candidates.
+
+Those searches rank chunks. Document search takes 2 to 3 times as long, most likely because it reranks more
+chunks a question. On a 15-core Mac, the same benchmark (p50):
+
+| What | By chunks | By document |
+|---|---|---|
+| `knowledgebase_search` with 10 MB of files | 103 ms | 232 ms |
+| `knowledgebase_search` with 50 MB | 153 ms | 439 ms |
+| `knowledgebase_search` over 609 news articles | 204 ms | 564 ms |
+| `context_search` at 50 MB | 158 ms | 378 ms |
+| the same while a 5 MB file indexes | 202 ms | 536 ms |
 
 The reranker costs about 11 ms per pair of a query and a 1000-character chunk, whatever the
 batch size (4, 8, 16 or 40): 10 pairs took about 180 ms, 20 about 260 ms, 40 about 440 ms. It

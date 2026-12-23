@@ -33,12 +33,9 @@ const (
 	siblingPart = 0.20 // how much a file's second and third chunks add to its best one's score
 )
 
-// KnowledgeChars and contextChars are how many characters of files and promoted memories a search
-// returns in all: knowledgebase_search's, and context_search's, which agents call more often.
-const (
-	KnowledgeChars = 40000
-	contextChars   = 20000
-)
+// KnowledgeChars is how many characters of files and promoted memories a search returns in all,
+// knowledgebase_search's and context_search's alike.
+const KnowledgeChars = 40000
 
 // rankedDoc is a file or promoted memory with its candidate chunks, best first.
 type rankedDoc struct {

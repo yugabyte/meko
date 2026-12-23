@@ -87,7 +87,7 @@ func (s *Service) ContextSearch(ctx context.Context, r ContextSearch) (ContextRe
 		go func() {
 			defer wg.Done()
 			start := time.Now()
-			res, err := s.searchKnowledge(ctx, r.DatapackID, r.Query, r.Limit, contextChars, s.kbMaxDistance)
+			res, err := s.searchKnowledge(ctx, r.DatapackID, r.Query, r.Limit, KnowledgeChars, s.kbMaxDistance)
 			if err != nil {
 				if s.sourceUnavailable("knowledge_base", err) {
 					return
