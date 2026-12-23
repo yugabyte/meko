@@ -331,7 +331,7 @@ The knowledge-file tools ([knowledge.md](knowledge.md)):
 - Its sources run at the same time (`memory.ContextSearch`), so it takes as long as the slowest:
   memory search (the context engine's hybrid search, Meko Cloud's 0-1 `score` and the cosine as
   `raw_similarity_score`), knowledge-base search ([knowledge.md](knowledge.md#search), keeping results within
-  cosine distance 0.6, and reranked keyword or hybrid matches past it), and conversation search
+  cosine distance 0.6, and past it keyword or hybrid matches with a rerank score of at least 0.001), and conversation search
   ([context-engine.md](context-engine.md#conversations-internalmemory), which leaves out the caller's
   own conversation).
 - A source is `null` when it wasn't asked for (`force_source`) or the context engine couldn't take the

@@ -42,6 +42,9 @@ const (
 	// all-MiniLM-L6-v2 a paraphrased question measured 0.37 to 0.51 from the chunk that answered it,
 	// and unrelated chunks 0.87 to 0.99.
 	DefaultKBMaxDistance = 0.6
+	// minWordScore is the lowest rerank score that keeps a word match past that distance. Off-topic
+	// questions' word matches measured about 0.001 and less; a few files a question did need score as low.
+	minWordScore = 0.001
 	// chunkInsertBatch is how many chunks one write transaction stores, so indexing a large file
 	// never holds the writer for long.
 	chunkInsertBatch = 500

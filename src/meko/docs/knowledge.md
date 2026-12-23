@@ -44,7 +44,7 @@ Where Meko follows Cloud, the behavior is stated here and the code is written fr
 | **40,000 characters in all, 20,000 for `context_search`** | 120,000 scored no better than 40,000 (80.4 against 81.8), and 20,000 lower (73.9; Measured). Agents call `context_search` often, even when a memory answers, so its cost repeats |
 | **A promoted memory has a card and words of its own** | With chunks alone it would be in one of the three rankings, and files would push it out. It's never grouped by its `document_id`, which is its conversation and shared by others |
 | **Reranking on the machine**: ms-marco-MiniLM-L-6-v2, about 60 candidates | It costs about 11 ms a pair (Measured). |
-| **`context_search` keeps knowledge-base results within cosine distance 0.6** (`[knowledge_base] max_distance`), **and every keyword or hybrid match the reranker scored** | With MiniLM a paraphrase measured 0.37 to 0.51 from its chunk and unrelated chunks 0.87 to 0.99. The cutoff is for meaning alone: a name or an id matches on its words while its chunk's embedding sits far from a short query (a resume's name measured 0.65), so a match on the query's own words is kept, as Cloud keeps it. Only a reranked one: while the reranker is loading or down, a word match is any chunk sharing one of the query's words. |
+| **`context_search` keeps knowledge-base results within cosine distance 0.6** (`[knowledge_base] max_distance`), **and past it every keyword or hybrid match with a rerank score of at least 0.001** | With MiniLM a paraphrase measured 0.37 to 0.51 from its chunk and unrelated chunks 0.87 to 0.99. The cutoff is for meaning alone: a name or an id matches on its words while its chunk's embedding sits far from a short query (a resume's name measured 0.65), so a match on the query's own words is kept, as Cloud keeps it. Only a reranked one: while the reranker is loading or down, a word match is any chunk sharing one of the query's words. The minimum score is ours, not Cloud's: without it, 29 of 32 off-topic searches returned files, and with it 1 did. The cost: of 83 files needed on 465 other questions and found past the cutoff, 4 score lower (estimated from saved results). |
 | **Promoted memories are chunks too**, with a new UUID, the conversation as `document_id`, and `metadata_filters` `{source: "memory", agent_id, memory_id}`; promotion copies the memory's vector to the chunk and the card | As Cloud stores them. The memory is searchable at once. |
 | **Counts as Cloud's**: `knowledge_chunk_count` is every chunk, promoted memories' too; `knowledge_base_file_count` is 1 when the datapack has a knowledge base, else 0 | Cloud counts knowledge-base sources there, not files. The REST metrics' `kb_*` fields have real file, chunk and byte counts. |
 | **Conversation hits aren't reranked** | It would add the reranker's time to every `context_search`. |
@@ -152,8 +152,8 @@ with no candidate chunk, it has its first or densest chunk's id, its card's dist
 keep their merged order.
 
 `context_search` keeps a file or memory whose card or a candidate chunk is within cosine distance 0.6,
-or with a keyword or hybrid match the reranker scored (an unranked word match is any chunk sharing one
-of the query's words, so it isn't kept).
+or with a keyword or hybrid match the reranker scored at least 0.001 (an unranked or lower-scored word
+match is any chunk sharing one of the query's words, so it isn't kept).
 
 **`[knowledge_base] search = "chunks"`** searches as Meko Cloud's default does, and returns chunks: the
 nearest `max(20, limit)` by cosine and as many by keyword, merged by RRF, the best `max(20, limit)`
