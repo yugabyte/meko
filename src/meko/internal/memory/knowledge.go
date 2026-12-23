@@ -823,7 +823,7 @@ func (s *Service) missingCard(ctx context.Context, d store.Document) (store.Card
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return store.Card{}, err
 	}
-	return cardOf(knowledge.Untitled(d.Filename, string(rebuild(src.Pieces).text))), nil
+	return cardOf(knowledge.Untitled(d.Filename, string(rebuild(d.Filename, src.Pieces).text))), nil
 }
 
 // embedKnowledgeBatch embeds up to embedBatch cards, or when none waits knowledge-base chunks, behind

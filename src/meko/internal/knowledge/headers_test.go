@@ -377,6 +377,23 @@ func TestJSONLongKey(t *testing.T) {
 }
 
 // A title without end is cut: it's embedded whole on the card.
+// A short line is kept as text of its own, though the paragraph before it ends with the same words.
+func TestShortLineAfterItsWords(t *testing.T) {
+	d := read(t, "a.txt", "Title\n\n"+words(250, "step")+" then Rollback\n\nRollback\n\n"+words(250, "last")+"\n")
+	found := false
+	for _, c := range d.Chunks {
+		if c.Text == "Rollback" {
+			found = true
+			if c.Overlap != 0 {
+				t.Errorf("the line counts as %d bytes of the chunk before", c.Overlap)
+			}
+		}
+	}
+	if !found {
+		t.Error("the line isn't a chunk of its own")
+	}
+}
+
 func TestLongTitleCut(t *testing.T) {
 	long := strings.Repeat("title ", 100_000)
 	for name, data := range map[string]string{

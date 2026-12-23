@@ -96,7 +96,8 @@ func afterOpening(text, title, meta string) string {
 
 // layout is texts, cut in order from body, as chunks under prefix. Each is found in body from at
 // most ChunkOverlap characters before the end of the one before, to see how much of it repeats that
-// one's end.
+// one's end. A repeat always goes on past that end: a short text that only happens to be in it (a
+// heading the paragraph before names) is looked for after it.
 func layout(prefix, body string, texts []string) []Chunk {
 	out := make([]Chunk, len(texts))
 	start, end := -1, 0
@@ -107,7 +108,13 @@ func layout(prefix, body string, texts []string) []Chunk {
 			_, w := utf8.DecodeLastRuneInString(body[:from])
 			from -= w
 		}
-		if at := strings.Index(body[from:], t); at >= 0 {
+		at := strings.Index(body[from:], t)
+		if at >= 0 && from+at < end && from+at+len(t) <= end {
+			if next := strings.Index(body[end:], t); next >= 0 {
+				from, at = end, next
+			}
+		}
+		if at >= 0 {
 			start = from + at
 			c.Overlap = min(max(end-start, 0), len(t))
 			end = max(end, start+len(t))

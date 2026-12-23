@@ -15,6 +15,9 @@ it("cuts a text around the query's words", () => {
   expect(got).toContain("flange torque to 40 Nm");
   expect(got.length).toBeLessThanOrEqual(202);
   expect(got.startsWith("…") && got.endsWith("…")).toBe(true);
+  // Short lines: the match would be under a limit of six of them.
+  const rows = Array.from({ length: 200 }, (_, i) => `MC${1000 + i},Oslo,E${i}`).join("\n");
+  expect(excerpt(rows, "MC1100", 200)).toMatch(/^[^\n]*MC1100,Oslo,E100[^\n]*$/);
   expect(excerpt("Short text.", "flange", 200)).toBe("Short text.");
   expect(excerpt(manual, "unrelated", 200).startsWith("The manual's start.")).toBe(true);
 });

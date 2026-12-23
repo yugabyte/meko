@@ -442,11 +442,12 @@ private let excerptStop = Set("""
     not this that these those with from into about our your their its you
     """.split(separator: " ").map(String.init))
 
-/// About max characters of a long text, around where it holds the most of the query's words: a result
-/// can be a file's text, and what was found far from its start.
+/// About max characters of a long text, on one line so a limit on lines can't hide the match, around
+/// where it holds the most of the query's words: a result can be a file's text, and what was found far
+/// from its start.
 func excerpt(_ text: String, _ query: String, max: Int = 360) -> String {
-    let t = Array(text)
-    guard t.count > max else { return text }
+    let t = Array(text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    guard t.count > max else { return String(t) }
     func words(_ s: [Character]) -> [(from: Int, to: Int, word: String)] {
         var out: [(from: Int, to: Int, word: String)] = []
         var i = 0

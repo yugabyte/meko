@@ -3,10 +3,8 @@ package memory
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/yugabyte/meko/src/meko/internal/contextengine"
@@ -196,7 +194,7 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 		if err != nil {
 			return nil, err
 		}
-		r, doc, size := f.result(src), rebuild(src.Pieces), min(passageChars, room)
+		r, doc, size := f.result(src), rebuild(src.Filename, src.Pieces), min(passageChars, room)
 		spans := func(hits []KBResult) []span {
 			at := map[int64]span{}
 			for i, p := range src.Pieces {
@@ -212,7 +210,7 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 		}
 		// A table's rows stand alone, and the one asked for can be anywhere in it. Only its first chunk
 		// has the column names, so that often scores best: one passage around it would leave the row out.
-		hits, table, all := f.hits, strings.EqualFold(filepath.Ext(src.Filename), ".csv"), aroundAll
+		hits, table, all := f.hits, isTable(src.Filename), aroundAll
 		if table {
 			hits, all = f.allHits(), aroundRows
 		}

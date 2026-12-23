@@ -163,8 +163,8 @@ compare with once every session does.
 
 **What Meko says it saved.** Each `context_search` reply carries Meko's own estimate,
 `token_savings.tokens_saved`: the datapack's whole knowledge base (1,000 tokens a chunk, or 10,000
-with none) less what the search sent (1,000 a knowledge-base result, 200 a memory, 1,000 for past
-conversations), the figure Meko's own Overview sums as context efficiency (Meko's `docs/api.md`).
+with none) less what the search sent (1,000 per 1,000 characters of a knowledge-base result, 200 a memory,
+1,000 for past conversations), the figure Meko's own Overview sums as context efficiency (Meko's `docs/api.md`).
 Meko leaves `tokens_saved` out for a search that sent nothing. `classifyResult` reads it
 (`tokensSavedOf` in `mekousage.ts`) into `meko_calls.tokens_saved` for every agent's calls alike: 0
 when the reply has `token_savings` without it, NULL when the reply has none (`memory_search`,

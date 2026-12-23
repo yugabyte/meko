@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
@@ -37,7 +38,7 @@ type rebuilt struct {
 // rebuild puts a file's chunks, in order, back together: text two neighbors repeat is kept once,
 // and the lines naming the document and its section where they change. Where chunks were left out, a
 // gap says so.
-func rebuild(pieces []store.KBPiece) rebuilt {
+func rebuild(filename string, pieces []store.KBPiece) rebuilt {
 	var b strings.Builder
 	n := 0 // characters written
 	write := func(s string) {
@@ -65,7 +66,9 @@ func rebuild(pieces []store.KBPiece) rebuilt {
 			}
 		default:
 			if p.Overlap < 0 {
-				repeats = overlap(last, body)
+				if repeats = overlap(last, body); isTable(filename) && !repeatsRows(last, repeats) {
+					repeats = 0
+				}
 			}
 			if repeats == 0 {
 				write("\n")
@@ -122,6 +125,17 @@ func overlap(a, b string) int {
 		}
 	}
 	return 0
+}
+
+// isTable says whether a file is a table, whose rows stand alone.
+func isTable(filename string) bool { return strings.EqualFold(filepath.Ext(filename), ".csv") }
+
+// repeatsRows says whether the last n bytes of a table's chunk are ones the next repeats: whole rows, or
+// much of a row too long for a chunk. Any less, such as a date that ends one row and starts the next, is
+// chance.
+func repeatsRows(chunk string, n int) bool {
+	const much = 40
+	return n >= much || n == len(chunk) || n > 0 && chunk[len(chunk)-n-1] == '\n'
 }
 
 // aroundAll is text whole when it fits in size characters; otherwise its start and the passages

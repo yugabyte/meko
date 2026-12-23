@@ -10,13 +10,14 @@ const words = (s: string) =>
   [...s.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ from: m.index, to: m.index + m[0].length, word: m[0].toLowerCase() }));
 
 /**
- * About max characters of a long text, around where it holds the most of the query's words, with "…"
+ * About max characters of a long text, on one line so a limit on lines can't hide the match, around where it holds the most of the query's words, with "…"
  * where some is left out: a search result can be a file's text, and what was found far from its start.
  */
 export function excerpt(text: string, query: string, max: number): string {
-  if (text.length <= max) return text;
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
   const asked = new Set(words(query).map((w) => w.word).filter((w) => w.length > 2 && !STOP.has(w)));
-  const found = words(text).filter((w) => asked.has(w.word));
+  const found = words(line).filter((w) => asked.has(w.word));
   const count = new Map<string, number>();
   for (const w of found) count.set(w.word, (count.get(w.word) ?? 0) + 1);
   let best = { score: 0, from: 0, to: 0 };
@@ -33,7 +34,7 @@ export function excerpt(text: string, query: string, max: number): string {
     if (score > best.score + 1e-9) best = { score, from: first.from, to };
   });
   let start = Math.max(0, Math.floor((best.from + best.to - max) / 2));
-  while (start > 0 && start < best.from && !/\s/.test(text[start - 1])) start++; // at a word
-  const end = Math.min(text.length, start + max);
-  return (start > 0 ? "…" : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
+  while (start > 0 && start < best.from && line[start - 1] !== " ") start++; // at a word
+  const end = Math.min(line.length, start + max);
+  return (start > 0 ? "…" : "") + line.slice(start, end).trim() + (end < line.length ? "…" : "");
 }

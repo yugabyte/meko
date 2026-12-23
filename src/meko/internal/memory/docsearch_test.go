@@ -177,7 +177,7 @@ func TestRebuild(t *testing.T) {
 	body := numbered(1500)
 	for _, old := range []bool{false, true} {
 		pieces := piecesOf(t, "f.xml", body, old)
-		doc := rebuild(pieces)
+		doc := rebuild("f.txt", pieces)
 		if got, want := squash(string(doc.text)), squash(body); got != want {
 			t.Errorf("old=%v: rebuilt %d characters, want %d", old, len(got), len(want))
 		}
@@ -188,7 +188,7 @@ func TestRebuild(t *testing.T) {
 			}
 		}
 		// Sections keep their headings, each once, and the document's name isn't repeated.
-		md := string(rebuild(piecesOf(t, "n.md", "# Ops\n\n"+body+"\n\n## Backups\n\nNightly.", old)).text)
+		md := string(rebuild("f.txt", piecesOf(t, "n.md", "# Ops\n\n"+body+"\n\n## Backups\n\nNightly.", old)).text)
 		if strings.Count(md, "Document: ") != 1 || strings.Count(md, "Section: Ops\n") != 1 ||
 			!strings.HasSuffix(md, "\n\nSection: Ops > Backups\n\nNightly.") {
 			t.Errorf("old=%v Markdown: %.200q ... %.80q", old, md, md[len(md)-80:])
@@ -198,17 +198,17 @@ func TestRebuild(t *testing.T) {
 	pieces := piecesOf(t, "f.txt", body, false)
 	pieces = append(pieces[:1:1], pieces[5:]...)
 	pieces[1].Gap = true
-	doc := rebuild(pieces)
+	doc := rebuild("f.txt", pieces)
 	if want := pieces[0].Text + gap + pieces[1].Text; !strings.HasPrefix(string(doc.text), want) ||
 		string(doc.text[doc.at[1].from:doc.at[1].to]) != pieces[1].Text {
 		t.Errorf("with a gap: %.300q", string(doc.text))
 	}
 	// A text file's byline is only in its text.
-	news := string(rebuild(piecesOf(t, "a.txt", "Rates rise\nExample Wire · Alice\n\n"+body, false)).text)
+	news := string(rebuild("f.txt", piecesOf(t, "a.txt", "Rates rise\nExample Wire · Alice\n\n"+body, false)).text)
 	if n := strings.Count(news, "Example Wire"); n != 1 {
 		t.Errorf("the byline is there %d times", n)
 	}
-	if doc := rebuild(nil); len(doc.text) != 0 {
+	if doc := rebuild("f.txt", nil); len(doc.text) != 0 {
 		t.Errorf("of nothing: %q", string(doc.text))
 	}
 }

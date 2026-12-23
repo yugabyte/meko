@@ -188,6 +188,30 @@ func TestRowOfLargeTable(t *testing.T) {
 	}
 }
 
+// Chunks of a table indexed before their overlap was kept join on the rows they repeat, not on a value
+// that happens to end one row and start the next.
+func TestRebuildOldTable(t *testing.T) {
+	old := func(texts ...string) (ps []store.KBPiece) {
+		for _, s := range texts {
+			ps = append(ps, store.KBPiece{Text: s, Prefix: -1, Overlap: -1})
+		}
+		return ps
+	}
+	long := strings.Repeat("a long cell of words ", 5)
+	for _, c := range []struct {
+		pieces []store.KBPiece
+		want   string
+	}{
+		{old("d,e\nAlice,2024-01-05", "2024-01-05,Bob"), "d,e\nAlice,2024-01-05\n2024-01-05,Bob"},
+		{old("d,e\n2024-01-05,Al", "2024-01-05,Al\n2024-01-06,Bo"), "d,e\n2024-01-05,Al\n2024-01-06,Bo"},
+		{old("start of it "+long, long+"and its end"), "start of it " + long + "and its end"},
+	} {
+		if got := string(rebuild("t.csv", c.pieces).text); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
+
 func TestRowEdges(t *testing.T) {
 	for text, want := range map[string]int{
 		"a,b\n1,2\n":                      2,
