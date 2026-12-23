@@ -262,6 +262,7 @@ final class Model: ObservableObject {
 
     @Published var query = ""
     @Published var hits: [Hit] = []
+    @Published var searched = ""  // the question hits answer
     @Published var searching = false
 
     @Published var message = ""
@@ -317,6 +318,7 @@ final class Model: ObservableObject {
         defer { searching = false }
         do {
             hits = try await client.search(dp, q)
+            searched = q
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -434,10 +436,53 @@ struct ListView: View {
     }
 }
 
-/// A result or a source: clicking it copies its text.
+/// Common words that say nothing about where in a text a question is answered.
+private let excerptStop = Set("""
+    the and for are was were how what when where which who why does did can could should would will has have had \
+    not this that these those with from into about our your their its you
+    """.split(separator: " ").map(String.init))
+
+/// About max characters of a long text, around where it holds the most of the query's words: a result
+/// can be a file's text, and what was found far from its start.
+func excerpt(_ text: String, _ query: String, max: Int = 360) -> String {
+    let t = Array(text)
+    guard t.count > max else { return text }
+    func words(_ s: [Character]) -> [(from: Int, to: Int, word: String)] {
+        var out: [(from: Int, to: Int, word: String)] = []
+        var i = 0
+        while i < s.count {
+            let from = i
+            while i < s.count, s[i].isLetter || s[i].isNumber { i += 1 }
+            if i > from { out.append((from, i, String(s[from..<i]).lowercased())) } else { i += 1 }
+        }
+        return out
+    }
+    let asked = Set(words(Array(query)).map(\.word).filter { $0.count > 2 && !excerptStop.contains($0) })
+    let found = words(t).filter { asked.contains($0.word) }
+    let count = Dictionary(grouping: found, by: \.word).mapValues { Double($0.count) }
+    var best = (score: 0.0, from: 0, to: 0)
+    for (i, first) in found.enumerated() {
+        var seen = Set<String>(), score = 0.0, to = first.to
+        for w in found[i...] {
+            if w.to - first.from > max { break }
+            if seen.insert(w.word).inserted {
+                score += 1 / count[w.word]!  // the fewer places a word is in, the more it says
+                to = w.to
+            }
+        }
+        if score > best.score + 1e-9 { best = (score, first.from, to) }
+    }
+    var start = Swift.max(0, (best.from + best.to - max) / 2)
+    while start > 0, start < best.from, !t[start - 1].isWhitespace { start += 1 }  // at a word
+    let end = Swift.min(t.count, start + max)
+    return (start > 0 ? "…" : "") + String(t[start..<end]) + (end < t.count ? "…" : "")
+}
+
+/// A result or a source, cut around the question's words: clicking it copies its text.
 struct HitRow: View {
     @ObservedObject var model: Model
     let hit: Hit
+    let query: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -448,7 +493,7 @@ struct HitRow: View {
                     Label("Copied", systemImage: "checkmark").font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            Text(hit.text).font(.callout).lineLimit(6)
+            Text(excerpt(hit.text, query)).font(.callout).lineLimit(6)
         }
         .contentShape(Rectangle())
         .onTapGesture { model.copied(hit.text, as: hit.id) }
@@ -471,7 +516,7 @@ struct SearchView: View {
         if model.searching {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(model.hits) { HitRow(model: model, hit: $0) }
+            List(model.hits) { HitRow(model: model, hit: $0, query: model.searched) }
                 .listStyle(.plain)
             if !model.hits.isEmpty {
                 Text("Click a result to copy it").font(.caption2).foregroundStyle(.secondary)
@@ -553,7 +598,7 @@ struct TurnView: View {
                 .font(.caption2).foregroundStyle(.secondary)
                 if showSources {
                     ForEach(Array(turn.sources.enumerated()), id: \.offset) { _, h in
-                        HitRow(model: model, hit: h).padding(.leading, 8)
+                        HitRow(model: model, hit: h, query: turn.question).padding(.leading, 8)
                     }
                 }
             } else if let e = turn.error {

@@ -196,7 +196,7 @@ export function SearchPage({ datapack }: { datapack: Datapack }) {
                       <Similarity value={1 - k.distance} />
                       {k.rerank_score !== undefined && <Badge>rerank {k.rerank_score.toFixed(2)}</Badge>}
                     </div>
-                    <ExpandableText text={k.chunk_text} lines={6} />
+                    <ExpandableText key={asked} text={k.chunk_text} lines={6} query={asked} />
                   </Card>
                 ))}
               </div>
