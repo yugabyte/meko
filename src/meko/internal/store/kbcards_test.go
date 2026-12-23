@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -86,11 +87,11 @@ func TestCards(t *testing.T) {
 	_ = s.PutKBChunkVectors(ctx, []int64{pending[0].Rowid}, [][]float32{unit(1, 0, 0)})
 	embedCards(t, s, unit(0, 0, 1))
 	k1, k2 := KBKey{Document: d.Rowid}, KBKey{Document: e.Rowid}
-	hits, err := s.SearchKBDocuments(ctx, "a", "which zebras?", unit(1, 0, 0), 5)
+	hits, err := s.SearchKBDocuments(ctx, "a", "which zebra?", unit(1, 0, 0), 5)
 	if err != nil || !reflect.DeepEqual(keys(hits), []KBKey{k1, k2}) {
 		t.Errorf("by words: %+v %v", hits, err)
 	}
-	if hits, _ = s.SearchKBDocuments(ctx, "a", "which zebras?", unit(1, 0, 0), 1); len(hits) != 1 {
+	if hits, _ = s.SearchKBDocuments(ctx, "a", "which zebra?", unit(1, 0, 0), 1); len(hits) != 1 {
 		t.Errorf("k isn't kept to: %+v", hits)
 	}
 	hits, err = s.SearchKBCards(ctx, "a", unit(0, 0, 1), 5)
@@ -211,7 +212,7 @@ func TestCardsAfterUpgrade(t *testing.T) {
 	}
 	for what, search := range map[string]func() ([]KBDocHit, error){
 		"card":  func() ([]KBDocHit, error) { return s.SearchKBCards(ctx, "a", unit(1, 0, 0), 5) },
-		"words": func() ([]KBDocHit, error) { return s.SearchKBDocuments(ctx, "a", "promotions", unit(1, 0, 0), 5) },
+		"words": func() ([]KBDocHit, error) { return s.SearchKBDocuments(ctx, "a", "promotion", unit(1, 0, 0), 5) },
 	} {
 		if hits, err := search(); err != nil || len(hits) != 1 || hits[0].Key.Promoted == 0 {
 			t.Errorf("the old promotion by its %s: %+v %v", what, hits, err)
@@ -291,5 +292,28 @@ func TestDocumentWordsWeighWithinTheDatapack(t *testing.T) {
 	w, err := s.KBTermWeights(ctx, "a", "server flange")
 	if err != nil || w["flange"] <= w["server"] {
 		t.Errorf("weights %v %v", w, err)
+	}
+}
+
+// Whole files are searched by the words themselves: stems match too many files in a large datapack.
+func TestDocumentWordsArentStemmed(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	addDoc(t, s, "a", strings.Repeat("0", 64), "f.txt")
+	c, err := s.ClaimDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddCard(ctx, c.Rowid, Card{Text: "c", Body: "Deployment notes"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddChunks(ctx, *c, 0, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	embedCards(t, s, unit(1, 0, 0))
+	for q, want := range map[string]int{"deployment": 1, "deployments": 0} {
+		if hits, err := s.SearchKBDocuments(ctx, "a", q, unit(1, 0, 0), 9); err != nil || len(hits) != want {
+			t.Errorf("%q: hits %+v %v, want %d", q, hits, err, want)
+		}
 	}
 }

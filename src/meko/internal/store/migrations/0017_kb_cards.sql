@@ -19,9 +19,10 @@ CREATE INDEX kb_cards_pending ON kb_cards(rowid) WHERE embedded = 0;
 CREATE INDEX kb_cards_datapack ON kb_cards(datapack_id);
 
 -- Keyword search over whole files, keyed by the card's rowid. title is a file's title and facts, body
--- its text; a promoted memory has no title. Only the index is kept, not the text.
+-- its text; a promoted memory has no title. Only the index is kept, not the text. Its words aren't
+-- stemmed, unlike kb_chunks_fts's: whole files hold so many words that stems match too many of them.
 CREATE VIRTUAL TABLE kb_docs_fts USING fts5(
-  datapack_id, title, body, content='', contentless_delete=1, tokenize='porter unicode61'
+  datapack_id, title, body, content='', contentless_delete=1, tokenize='unicode61'
 );
 CREATE TRIGGER kb_docs_fts_ad AFTER DELETE ON kb_cards BEGIN
   DELETE FROM kb_docs_fts WHERE rowid = old.rowid;

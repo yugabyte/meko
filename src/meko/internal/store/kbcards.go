@@ -282,8 +282,8 @@ func (s *Store) termRows(ctx context.Context, x ftsIndex, term string) (int, err
 	return s.matches(ctx, x, x.columns+":"+ftsQuote(term))
 }
 
-// matches is how many of the index's rows an FTS5 query matches. Counting with MATCH stems a word as
-// the index is.
+// matches is how many of the index's rows an FTS5 query matches. Counting with MATCH reads a word
+// as the index does.
 func (s *Store) matches(ctx context.Context, x ftsIndex, query string) (n int, err error) {
 	// G202: fixed names, and the query is bound.
 	err = s.r.QueryRowContext(ctx, "SELECT count(*) FROM "+x.table+" WHERE "+x.table+" MATCH ?", //nolint:gosec

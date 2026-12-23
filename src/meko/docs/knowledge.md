@@ -41,6 +41,7 @@ Where Meko follows Cloud, the behavior is stated here and the code is written fr
 | **Two lists of candidate chunks** | At most 3 chunks of a file in the first gives variety for choosing files, but in a long file they may miss the answer. The second has no such limit, so it says better where in a file the question is discussed: 6.6 ± 3.4 points on DocBench (Measured) |
 | **Whole files' words, not the cards'** | Indexing only card text found 8.4 ± 2.9 points fewer of the needed documents (Measured). Only the index is kept, not the text, and of at most a file's first 4 MiB of text, so one file can't hold the database's writer long |
 | **A word's rarity counted within the datapack** | FTS5's `bm25()` counts it over the whole index, so what one datapack holds would change how another's files rank. On 769 support pages beside other datapacks, whole-file words alone found 71% of the needed files that way and 73% with it (Measured). When a datapack holds nine tenths of all files, the two agree and one faster query does |
+| **Whole files' words aren't stemmed; chunks' are** | A stem in a whole file matches too much. On EnterpriseRAG-Bench's 510,613 files (80 questions with a needed file), search returned 73.4% of the needed files with stems and 78.0% without; five sets of 48 to 769 files gained 1.0 ± 0.6 points together (Measured). The chunk search still finds a word's other forms |
 | **40,000 characters in all, 20,000 for `context_search`** | 120,000 scored no better than 40,000 (80.4 against 81.8), and 20,000 lower (73.9; Measured). Agents call `context_search` often, even when a memory answers, so its cost repeats |
 | **A promoted memory has a card and words of its own** | With chunks alone it would be in one of the three rankings, and files would push it out. It's never grouped by its `document_id`, which is its conversation and shared by others |
 | **Reranking on the machine**: ms-marco-MiniLM-L-6-v2, about 60 candidates | It costs about 11 ms a pair (Measured). |
@@ -93,7 +94,7 @@ once, so a new file isn't held up behind them.
   when it was indexed before `0017_kb_cards.sql`: told by the text's looks).
 - `kb_cards` (`0017_kb_cards.sql`): a file's card (its title, facts and first 600 characters) or a
   promoted memory's (its whole text), and `embedded`. `kb_docs_fts`, keyed by the card, indexes the title
-  and facts, and the whole text. Deleting a card takes its words and vector along.
+  and facts, and the whole text, unstemmed. Deleting a card takes its words and vector along.
 - `kb_chunks_vec` and `kb_cards_vec` are `vec0` tables the store makes with the other vector tables, at the
   start after the update that adds them.
 - `promoted_memories.promoted_to_kb_at`: when a promoted memory's chunk became searchable.
@@ -129,7 +130,7 @@ A search ranks files and promoted memories, not chunks, and returns each one's t
 2. At the same time, search four ways, each in one of the store's search slots: the nearest 200 chunks
    by cosine, the best 100 by keyword, and 50 files and memories each by their cards and by the words
    of their whole text (BM25, a word in the title and facts counting 2.5 times). Keywords are the query's
-   words less stop words, OR'd, Porter-stemmed by FTS5; once an index holds 1000 rows, words in half
+   words less stop words, OR'd, and Porter-stemmed for chunks but not for whole files; once an index holds 1000 rows, words in half
    or more of them are dropped, as BM25 weighs them at nothing.
 3. Make two lists of candidate chunks, each merged by reciprocal-rank fusion (RRF): a *wide* one (36 from
    each chunk search, at most 3 of one file, the best 56) and a *deep* one (the first 20 from each).
