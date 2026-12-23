@@ -707,9 +707,7 @@ func (s *Store) SearchKBKeywords(ctx context.Context, datapack, query string, qu
 
 // stopWords are the English words a keyword query leaves out, standing in for Cloud's choice of
 // nouns and verbs (spaCy, which Meko doesn't have), and the verbs Cloud drops too.
-var stopWords = func() map[string]bool {
-	m := map[string]bool{}
-	for _, w := range strings.Fields(`a about above after again against all am an and any are aren't as at be
+var stopWords = wordSet(`a about above after again against all am an and any are aren't as at be
 because been before being below between both but by can can't cannot could couldn't did didn't do does
 doesn't doing don't down during each few for from further had hadn't has hasn't have haven't having he
 her here hers herself him himself his how i if in into is isn't it it's its itself let's me more most
@@ -718,11 +716,15 @@ shan't she should shouldn't so some such than that that's the their theirs them 
 there's these they this those through to too under until up very was wasn't we were weren't what what's
 when when's where where's which while who who's whom why why's with won't would wouldn't you your yours
 yourself yourselves get got make made go goes went come came also just like will shall may might must
-does done`) {
+does done`)
+
+func wordSet(words string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(words) {
 		m[w] = true
 	}
 	return m
-}()
+}
 
 // kbTerms is a query's distinct words, lowercased, without stop words, at most maxTerms, cut where
 // FTS5's tokenizer cuts (anything but letters and digits).

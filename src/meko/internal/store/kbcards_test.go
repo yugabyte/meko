@@ -317,3 +317,43 @@ func TestDocumentWordsArentStemmed(t *testing.T) {
 		}
 	}
 }
+
+// A word in most files still ranks one holding it above none, however many files there are.
+func TestDocumentWordsInMostFilesCount(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	var first KBKey
+	for i := range minWeighableRows + 10 {
+		d := addDoc(t, s, "a", fmt.Sprintf("%064d", i), "f.txt")
+		c, err := s.ClaimDocument(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := "customer"
+		switch i {
+		case 0:
+			body, first = "customer flange", KBKey{Document: d.Rowid}
+		case 1:
+			body = "padding flange"
+		}
+		if err = s.AddCard(ctx, c.Rowid, Card{Text: "c", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddChunks(ctx, *c, 0, nil, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for embedCards(t, s, unit(1, 0, 0)) > 0 {
+	}
+	hits, err := s.SearchKBDocuments(ctx, "a", "flange customer", unit(1, 0, 0), 3)
+	if err != nil || len(hits) != 3 || hits[0].Key != first {
+		t.Errorf("hits %+v %v", hits, err)
+	}
+}
+
+func TestDocumentTerms(t *testing.T) {
+	got := strings.Join(documentTerms("What's the most latency per customer, and the customer's team?"), ",")
+	if got != "s,most,latency,customer,team" {
+		t.Errorf("got %q", got)
+	}
+}

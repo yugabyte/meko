@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"unicode"
 )
 
 // KBKey says which file or promoted memory a chunk or card belongs to: one of the two is set. (A
@@ -173,7 +174,7 @@ func (s *Store) SearchKBCards(ctx context.Context, datapack string, query []floa
 const titleWeight = "2.5"
 
 // SearchKBDocuments is the datapack's k files and promoted memories whose whole text best matches any
-// of query's words, best first by BM25, leaving out stop words and words in half or more of its files.
+// of query's words, best first by BM25, leaving out stop words.
 // queryVector is for their distances.
 func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, queryVector []float32, k int) (
 	[]KBDocHit, error) {
@@ -190,7 +191,7 @@ func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, q
 	if err != nil {
 		return nil, err
 	}
-	hits, args, err := s.wordHits(ctx, datapack, kbTerms(query))
+	hits, args, err := s.wordHits(ctx, datapack, documentTerms(query))
 	if err != nil || hits == "" {
 		return nil, err
 	}
@@ -202,23 +203,18 @@ func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, q
 }
 
 // wordHits is a query for the rowid and rank (lower is better) of the datapack's files holding any of
-// the terms, with its arguments, or "" when no term is worth matching.
+// the terms, with its arguments, or "" when none does.
 //
-// FTS5's bm25() counts how rare a word is over the whole index, every datapack's files. A word all of
-// one datapack's files share would then count as rare because the others don't have it. So each term is
-// ranked on its own and scaled to its rarity within the datapack, unless the datapack holds nearly
-// all the files, where the two agree and one query for every term is faster.
+// Each term is ranked on its own and scaled from the weight FTS5's bm25() gives it to rarity within the
+// datapack. bm25() counts a word over every datapack's files, so a word all of one datapack's files
+// share would count as rare because the others don't have it, and it weighs a word in half or more of
+// the files at nothing. That makes a query as slow as its common words: about 4 s for
+// 500,000 files, where one query for every term takes 0.7 s but ranks a little differently.
 func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (string, []any, error) {
 	const ranked = "bm25(kb_docs_fts, 0.0, " + titleWeight + ", 1.0) AS rank FROM kb_docs_fts WHERE kb_docs_fts MATCH ?"
 	all, own, err := s.cardCounts(ctx, datapack)
 	if err != nil {
 		return "", nil, err
-	}
-	if own*10 >= all*9 {
-		if terms, err = s.weighableKBTerms(ctx, kbDocsIndex, terms); err != nil || len(terms) == 0 {
-			return "", nil, err
-		}
-		return "SELECT rowid, " + ranked, []any{kbDocsIndex.query(datapack, terms)}, nil
 	}
 	var parts []string
 	var args []any
@@ -228,15 +224,17 @@ func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (
 		if err != nil {
 			return "", nil, err
 		}
-		if n == 0 || own >= minWeighableRows && n*2 >= own {
+		if n == 0 {
 			continue
 		}
-		everywhere, err := s.termRows(ctx, kbDocsIndex, t)
-		if err != nil {
-			return "", nil, err
+		everywhere := n
+		if own < all {
+			if everywhere, err = s.termRows(ctx, kbDocsIndex, t); err != nil {
+				return "", nil, err
+			}
 		}
 		parts = append(parts, "SELECT rowid, ? * "+ranked)
-		args = append(args, bm25Rarity(own, n)/bm25Rarity(all, everywhere), match)
+		args = append(args, rarity(own, n)/bm25Rarity(all, everywhere), match)
 	}
 	switch len(parts) {
 	case 0:
@@ -245,6 +243,12 @@ func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (
 		return parts[0], args, nil
 	}
 	return "SELECT rowid, sum(rank) AS rank FROM (" + strings.Join(parts, " UNION ALL ") + ") GROUP BY rowid", args, nil
+}
+
+// rarity is how much a word that n of rows files hold says about one of them. It's never nothing: a
+// word in most files still counts a little.
+func rarity(rows, n int) float64 {
+	return math.Log(1 + (float64(rows-n)+0.5)/(float64(n)+0.5))
 }
 
 // bm25Rarity is how much FTS5's bm25() counts a word that n of rows rows hold.
@@ -259,6 +263,30 @@ func (s *Store) cardCounts(ctx context.Context, datapack string) (all, own int, 
 	return all, own, err
 }
 
+// documentStopWords are the words a search of whole files leaves out: only those that say nothing
+// about any file. It's the list the search was measured with, shorter than stopWords.
+var documentStopWords = wordSet(`a an the and or of to in on for with by at from is are was were be been
+it its this that these those what which who whom whose when where why how does do did can could should
+would will shall may might must has have had not no yes if then than as into about over under after
+before between during per via vs i we you they he she them our your their my me us any all each other
+such only also there here`)
+
+// documentTerms is a query's distinct words for a search of whole files, lowercased, without
+// documentStopWords, at most maxTerms.
+func documentTerms(query string) []string {
+	seen := map[string]bool{}
+	var terms []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if !documentStopWords[w] && !seen[w] && len(terms) < maxTerms {
+			seen[w] = true
+			terms = append(terms, w)
+		}
+	}
+	return terms
+}
+
 // KBTermWeights is query's words, without stop words, each with how rare it is among the datapack's
 // files: the rarer, the more a passage holding it says.
 func (s *Store) KBTermWeights(ctx context.Context, datapack, query string) (map[string]float64, error) {
@@ -267,12 +295,12 @@ func (s *Store) KBTermWeights(ctx context.Context, datapack, query string) (map[
 		return nil, err
 	}
 	out := map[string]float64{}
-	for _, t := range kbTerms(query) {
+	for _, t := range documentTerms(query) {
 		n, err := s.matches(ctx, kbDocsIndex, kbDocsIndex.query(datapack, []string{t}))
 		if err != nil {
 			return nil, err
 		}
-		out[t] = math.Log(1 + (float64(own-n)+0.5)/(float64(n)+0.5))
+		out[t] = rarity(own, n)
 	}
 	return out, nil
 }
