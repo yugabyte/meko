@@ -239,3 +239,51 @@ func TestCardsAfterUpgrade(t *testing.T) {
 		t.Errorf("after the first got its card: %+v %v", d, err)
 	}
 }
+
+// What one datapack holds doesn't change how another's files rank: a word all of its files share says
+// little about them, however rare it is elsewhere.
+func TestDocumentWordsWeighWithinTheDatapack(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t)
+	add := func(dp string, n int, body string) KBKey {
+		d := addDoc(t, s, dp, fmt.Sprintf("%064d", n), fmt.Sprintf("f%d.txt", n))
+		c, err := s.ClaimDocument(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddCard(ctx, c.Rowid, Card{Text: "c", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddChunks(ctx, *c, 0, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		return KBKey{Document: d.Rowid}
+	}
+	for i := range 6 {
+		add("a", i, "server server server server")
+	}
+	add("a", 6, "restart")
+	want := add("a", 7, "server flange")
+	add("a", 8, "flange restart")
+	embedCards(t, s, unit(1, 0, 0))
+	search := func() []KBDocHit {
+		hits, err := s.SearchKBDocuments(ctx, "a", "server flange", unit(1, 0, 0), 9)
+		if err != nil || len(hits) != 8 || hits[0].Key != want {
+			t.Fatalf("hits %+v %v", hits, err)
+		}
+		return hits
+	}
+	alone := search()
+	// Another datapack full of flanges, with no servers.
+	for i := range 40 {
+		add("b", i, "flange flange")
+	}
+	embedCards(t, s, unit(1, 0, 0))
+	if got := search(); !reflect.DeepEqual(keys(got), keys(alone)) {
+		t.Errorf("another datapack changed the order: %v, was %v", keys(got), keys(alone))
+	}
+	w, err := s.KBTermWeights(ctx, "a", "server flange")
+	if err != nil || w["flange"] <= w["server"] {
+		t.Errorf("weights %v %v", w, err)
+	}
+}

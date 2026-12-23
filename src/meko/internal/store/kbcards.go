@@ -173,8 +173,8 @@ func (s *Store) SearchKBCards(ctx context.Context, datapack string, query []floa
 const titleWeight = "2.5"
 
 // SearchKBDocuments is the datapack's k files and promoted memories whose whole text best matches any
-// of query's words, best first by BM25, leaving out the words SearchKBKeywords does. queryVector is
-// for their distances.
+// of query's words, best first by BM25, leaving out stop words and words in half or more of its files.
+// queryVector is for their distances.
 func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, queryVector []float32, k int) (
 	[]KBDocHit, error) {
 	release, err := s.searchSlot(ctx)
@@ -190,41 +190,101 @@ func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, q
 	if err != nil {
 		return nil, err
 	}
-	terms, err := s.weighableKBTerms(ctx, kbDocsIndex, kbTerms(query))
-	if err != nil || len(terms) == 0 {
+	hits, args, err := s.wordHits(ctx, datapack, kbTerms(query))
+	if err != nil || hits == "" {
 		return nil, err
 	}
-	return s.docHits(ctx, "WITH hits AS (SELECT rowid, bm25(kb_docs_fts, 0.0, "+titleWeight+", 1.0) AS rank "+
-		"FROM kb_docs_fts WHERE kb_docs_fts MATCH ? ORDER BY rank LIMIT ?) "+
+	args = append(args, max(k, 1)*unfinishedRoom, blob, k)
+	return s.docHits(ctx, "WITH hits AS MATERIALIZED ("+hits+" ORDER BY rank LIMIT ?) "+
 		"SELECT k.document_rowid, k.promoted_rowid, "+
 		"vec_distance_cosine((SELECT v.embedding FROM kb_cards_vec v WHERE v.rowid = hits.rowid), ?) FROM hits "+
-		finishedCard+" ORDER BY hits.rank, hits.rowid LIMIT ?", kbDocsIndex.query(datapack, terms),
-		max(k, 1)*unfinishedRoom, blob, k)
+		finishedCard+" ORDER BY hits.rank, hits.rowid LIMIT ?", args...)
 }
 
-// KBTermWeights is query's words, without stop words, each with how rare it is among all files (BM25's
-// inverse document frequency): the rarer, the more a passage holding it says.
-func (s *Store) KBTermWeights(ctx context.Context, query string) (map[string]float64, error) {
-	var rows float64
-	if err := s.r.QueryRowContext(ctx, kbDocsIndex.count).Scan(&rows); err != nil {
+// wordHits is a query for the rowid and rank (lower is better) of the datapack's files holding any of
+// the terms, with its arguments, or "" when no term is worth matching.
+//
+// FTS5's bm25() counts how rare a word is over the whole index, every datapack's files. A word all of
+// one datapack's files share would then count as rare because the others don't have it. So each term is
+// ranked on its own and scaled to its rarity within the datapack, unless the datapack holds nearly
+// all the files, where the two agree and one query for every term is faster.
+func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (string, []any, error) {
+	const ranked = "bm25(kb_docs_fts, 0.0, " + titleWeight + ", 1.0) AS rank FROM kb_docs_fts WHERE kb_docs_fts MATCH ?"
+	all, own, err := s.cardCounts(ctx, datapack)
+	if err != nil {
+		return "", nil, err
+	}
+	if own*10 >= all*9 {
+		if terms, err = s.weighableKBTerms(ctx, kbDocsIndex, terms); err != nil || len(terms) == 0 {
+			return "", nil, err
+		}
+		return "SELECT rowid, " + ranked, []any{kbDocsIndex.query(datapack, terms)}, nil
+	}
+	var parts []string
+	var args []any
+	for _, t := range terms {
+		match := kbDocsIndex.query(datapack, []string{t})
+		n, err := s.matches(ctx, kbDocsIndex, match)
+		if err != nil {
+			return "", nil, err
+		}
+		if n == 0 || own >= minWeighableRows && n*2 >= own {
+			continue
+		}
+		everywhere, err := s.termRows(ctx, kbDocsIndex, t)
+		if err != nil {
+			return "", nil, err
+		}
+		parts = append(parts, "SELECT rowid, ? * "+ranked)
+		args = append(args, bm25Rarity(own, n)/bm25Rarity(all, everywhere), match)
+	}
+	if len(parts) == 0 {
+		return "", nil, nil
+	}
+	return "SELECT rowid, sum(rank) AS rank FROM (" + strings.Join(parts, " UNION ALL ") + ") GROUP BY rowid", args, nil
+}
+
+// bm25Rarity is how much FTS5's bm25() counts a word that n of rows rows hold.
+func bm25Rarity(rows, n int) float64 {
+	return max(math.Log((float64(rows-n)+0.5)/(float64(n)+0.5)), 1e-6)
+}
+
+// cardCounts is how many cards there are, and how many are the datapack's.
+func (s *Store) cardCounts(ctx context.Context, datapack string) (all, own int, err error) {
+	err = s.r.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM kb_cards), "+
+		"(SELECT count(*) FROM kb_cards WHERE datapack_id = ?)", datapack).Scan(&all, &own)
+	return all, own, err
+}
+
+// KBTermWeights is query's words, without stop words, each with how rare it is among the datapack's
+// files: the rarer, the more a passage holding it says.
+func (s *Store) KBTermWeights(ctx context.Context, datapack, query string) (map[string]float64, error) {
+	_, own, err := s.cardCounts(ctx, datapack)
+	if err != nil {
 		return nil, err
 	}
 	out := map[string]float64{}
 	for _, t := range kbTerms(query) {
-		n, err := s.termRows(ctx, kbDocsIndex, t)
+		n, err := s.matches(ctx, kbDocsIndex, kbDocsIndex.query(datapack, []string{t}))
 		if err != nil {
 			return nil, err
 		}
-		out[t] = math.Log(1 + (rows-float64(n)+0.5)/(float64(n)+0.5))
+		out[t] = math.Log(1 + (float64(own-n)+0.5)/(float64(n)+0.5))
 	}
 	return out, nil
 }
 
-// termRows is how many of the index's rows hold a term. MATCH counts them, so it's stemmed as they are.
-func (s *Store) termRows(ctx context.Context, x ftsIndex, term string) (n int, err error) {
-	// G202: fixed names, and the term is bound.
+// termRows is how many of the index's rows hold a term.
+func (s *Store) termRows(ctx context.Context, x ftsIndex, term string) (int, error) {
+	return s.matches(ctx, x, x.columns+":"+ftsQuote(term))
+}
+
+// matches is how many of the index's rows an FTS5 query matches. Counting with MATCH stems a word as
+// the index is.
+func (s *Store) matches(ctx context.Context, x ftsIndex, query string) (n int, err error) {
+	// G202: fixed names, and the query is bound.
 	err = s.r.QueryRowContext(ctx, "SELECT count(*) FROM "+x.table+" WHERE "+x.table+" MATCH ?", //nolint:gosec
-		x.columns+":"+ftsQuote(term)).Scan(&n)
+		query).Scan(&n)
 	return n, err
 }
 

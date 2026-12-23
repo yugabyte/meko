@@ -192,7 +192,7 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 			r.ChunkText = aroundAll(doc.text, spans(f.hits), size)
 		default:
 			if terms == nil {
-				if terms, err = s.st.KBTermWeights(ctx, query); err != nil {
+				if terms, err = s.st.KBTermWeights(ctx, datapack, query); err != nil {
 					return nil, err
 				}
 			}
