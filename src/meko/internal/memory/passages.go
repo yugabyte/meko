@@ -1,10 +1,13 @@
 package memory
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/yugabyte/meko/src/meko/internal/store"
 )
@@ -125,10 +128,16 @@ func overlap(a, b string) int {
 // aroundAll is text whole when it fits in size characters; otherwise its start and the passages
 // around hits (best first; as many as fit), each widened as far as fits.
 func aroundAll(text []rune, hits []span, size int) string {
+	return around(text, hits, size, passageHead, nil)
+}
+
+// around is aroundAll with a start of head characters. trim, if set, narrows a passage to whole records,
+// given the part of it that must stay.
+func around(text []rune, hits []span, size, head int, trim func(passage, keep span) span) string {
 	if len(text) <= size {
 		return string(text)
 	}
-	room := size - passageHead - 2*gapChars
+	room := size - head - 2*gapChars
 	if room <= 0 || len(hits) == 0 {
 		return string(text[:size])
 	}
@@ -145,7 +154,7 @@ func aroundAll(text []rune, hits []span, size int) string {
 	}
 	sort.Slice(chosen, func(i, j int) bool { return chosen[i].from < chosen[j].from })
 	widened := func(by int) []span {
-		out := []span{{0, passageHead}}
+		out := []span{{0, head}}
 		for _, c := range chosen {
 			from, to := max(0, c.from-by), min(len(text), c.to+by)
 			if last := &out[len(out)-1]; from <= last.to+2*gapChars {
@@ -168,9 +177,92 @@ func aroundAll(text []rune, hits []span, size int) string {
 	parts := widened(by)
 	texts := make([]string, len(parts))
 	for i, p := range parts {
+		if trim != nil {
+			keep := span{p.to, p.from}
+			if i == 0 {
+				keep = span{0, head}
+			}
+			for _, c := range chosen {
+				if c.from < p.to && c.to > p.from {
+					keep = span{min(keep.from, max(c.from, p.from)), max(keep.to, min(c.to, p.to))}
+				}
+			}
+			p = trim(p, keep)
+		}
 		texts[i] = string(text[p.from:p.to])
 	}
 	return cutChars(strings.Join(texts, gap), size)
+}
+
+// How a file made of records is cut, in characters.
+const (
+	recordHead = 2000 // the longest first line of a table kept whole: its column names
+	recordMost = 1000 // how far a passage's edge moves to reach a whole record
+)
+
+// recordEnd is what ends a record in a file of that name: a line of a table or of XML, a blank line
+// between JSON's records or paragraphs, or an object's end in JSON kept as it was (knowledge's limits).
+// It's "" for the other types, which are prose.
+func recordEnd(filename string, text []rune) string {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".csv", ".xml":
+		return "\n"
+	case ".json":
+		if len(text) > 0 && (text[0] == '[' || text[0] == '{') {
+			return "},"
+		}
+		return "\n\n"
+	}
+	return ""
+}
+
+// aroundRecords is aroundAll for a file of records, each ended by end: passages start and end on whole
+// ones, since half a value reads as another one, and the first line is kept whole, since a table's holds
+// its column names. A record longer than recordMost is cut as prose is.
+func aroundRecords(text []rune, hits []span, size int, end string) string {
+	if len(text) <= size {
+		return string(text)
+	}
+	// edge says whether a record starts at i.
+	edge := func(i int, end string) bool {
+		return i == 0 || i == len(text) || i >= len(end) && string(text[i-len(end):i]) == end
+	}
+	// find is the first edge from i on in steps of by, no further than to, or -1.
+	find := func(i, by, to int, end string) int {
+		for ; (to-i)*by >= 0 && i >= 0 && i <= len(text); i += by {
+			if edge(i, end) {
+				return i
+			}
+		}
+		return -1
+	}
+	head := passageHead
+	if line := find(1, 1, min(recordHead, size/2), "\n"); line > head {
+		head = line
+	} else if at := find(head, -1, 1, end); at > 0 {
+		head = at
+	} else if at = find(head, -1, 1, "\n"); at > 0 {
+		head = at
+	}
+	whole := make([]span, len(hits))
+	for i, h := range hits {
+		whole[i] = h
+		if at := find(h.from, -1, h.from-recordMost, end); at >= 0 {
+			whole[i].from = at
+		}
+		if at := find(h.to, 1, h.to+recordMost, end); at >= 0 {
+			whole[i].to = at
+		}
+	}
+	return around(text, whole, size, head, func(p, keep span) span {
+		if at := find(p.from, 1, keep.from, end); at >= 0 {
+			p.from = at
+		}
+		if at := find(p.to, -1, keep.to, end); at >= 0 {
+			p.to = at
+		}
+		return p
+	})
 }
 
 // aroundOne is text whole when it fits in size characters; otherwise its start and one passage
@@ -210,6 +302,11 @@ func aroundOne(text []rune, hits []span, size int) string {
 // densest is the denseWidth characters of text holding the most weight of terms, each counted at most
 // three times.
 func densest(text []rune, terms map[string]float64) span {
+	folded := make(map[string]float64, len(terms))
+	for t, w := range terms {
+		folded[withoutAccents(t)] = w
+	}
+	terms = folded
 	type word struct {
 		at   int
 		term string
@@ -221,10 +318,10 @@ func densest(text []rune, terms map[string]float64) span {
 			continue
 		}
 		from := i
-		for i < len(text) && (unicode.IsLetter(text[i]) || unicode.IsDigit(text[i])) {
+		for i < len(text) && (unicode.IsLetter(text[i]) || unicode.IsDigit(text[i]) || unicode.Is(unicode.Mn, text[i])) {
 			i++
 		}
-		if w := strings.ToLower(string(text[from:i])); terms[w] > 0 {
+		if w := withoutAccents(strings.ToLower(string(text[from:i]))); terms[w] > 0 {
 			words = append(words, word{from, w})
 		}
 	}
@@ -247,6 +344,21 @@ func densest(text []rune, terms map[string]float64) span {
 		}
 	}
 	return span{best, min(len(text), best+denseWidth)}
+}
+
+// withoutAccents is a word as the word index reads it: "müller" is "muller" there.
+func withoutAccents(w string) string {
+	for i := range len(w) {
+		if w[i] >= utf8.RuneSelf {
+			return strings.Map(func(r rune) rune {
+				if unicode.Is(unicode.Mn, r) {
+					return -1
+				}
+				return r
+			}, norm.NFD.String(w))
+		}
+	}
+	return w
 }
 
 // cutChars is s's first n characters.

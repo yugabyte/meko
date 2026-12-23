@@ -773,7 +773,7 @@ func (s *Service) AddMissingCards(ctx context.Context) error {
 	for n := 0; !s.cardsDone.Load(); n++ {
 		if n%embedBatch == 0 {
 			waiting, err := s.st.PendingKBCards(ctx, maxWaitingCards)
-			if err != nil || len(waiting) == maxWaitingCards {
+			if err != nil || len(waiting)+embedBatch > maxWaitingCards { // the next embedBatch wouldn't fit
 				return err
 			}
 		}

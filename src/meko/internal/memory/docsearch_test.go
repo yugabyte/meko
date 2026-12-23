@@ -258,6 +258,14 @@ func TestDensest(t *testing.T) {
 	if got := string([]rune(text)[at.from:at.to]); !strings.Contains(got, "Turbine blade") || at.to-at.from != denseWidth {
 		t.Errorf("chose %+v", at)
 	}
+	// Accents are ignored, as the word index does, precomposed or not.
+	for _, name := range []string{"M\u00fcller", "Mu\u0308ller", "Muller"} {
+		for _, term := range []string{"muller", "m\u00fcller"} {
+			if at = densest([]rune(strings.Repeat("filler ", 1000)+name), map[string]float64{term: 1}); at.from == 0 {
+				t.Errorf("%q isn't found by %q", name, term)
+			}
+		}
+	}
 	if at = densest([]rune("short"), map[string]float64{"short": 1}); at != (span{0, 5}) {
 		t.Errorf("a short text: %+v", at)
 	}
@@ -392,26 +400,111 @@ func TestMemoriesAndFilesTogether(t *testing.T) {
 	}
 }
 
-// A row far down a large table comes back with the column names, though the table's first chunk, the
-// only one that has them, matches the question best.
-func TestRowOfLargeTable(t *testing.T) {
+// A record far down a long list comes back, though the list's first chunk, the only one with a table's
+// column names, matches the question best. Records come back whole, and so do the column names.
+func TestRecordOfLongList(t *testing.T) {
+	const note = "seen by the crew of the night shift, who left it running until the morning"
+	const wide = 40 // columns, whose names take more than passageHead characters
+	var header, csv, xml, jsn, tiny strings.Builder
+	header.WriteString("machine,fault code recorded for machine")
+	for i := range wide {
+		fmt.Fprintf(&header, ",a column name %d", i)
+	}
+	csv.WriteString(header.String() + "\n")
+	xml.WriteString("<machines>\n<m fault=\"fault code recorded for machine\"/>\n")
+	jsn.WriteString(`[{"machine": "none", "fault code": "fault code recorded for machine"}`)
+	tiny.WriteString(jsn.String()) // too many values for its size to be read as records
+	for i := range 1500 {
+		fmt.Fprintf(&csv, "MC%d,E%d%s\n", 1000+i, 100000+i, strings.Repeat(",5", wide))
+		fmt.Fprintf(&xml, "<m><id>MC%d</id><fault>E%d</fault></m>\n", 1000+i, 100000+i)
+		fmt.Fprintf(&jsn, `,{"machine": "MC%d", "fault code": "E%d", "note": "%s"}`, 1000+i, 100000+i, note)
+		fmt.Fprintf(&tiny, `,{"machine": "MC%d", "fault code": "E%d"}`, 1000+i, 100000+i)
+	}
+	xml.WriteString("</machines>\n")
+	jsn.WriteString("]")
+	tiny.WriteString("]")
+	for _, c := range []struct{ name, text, start, record, end string }{
+		{"m.csv", csv.String(), header.String() + "\n", "MC2200,E101200" + strings.Repeat(",5", wide), "\n"},
+		{"m.xml", xml.String(), "<machines>\n", "<m><id>MC2200</id><fault>E101200</fault></m>", "\n"},
+		{"m.json", jsn.String(), "m\n", "machine: MC2200\nfault code: E101200\nnote: " + note, "\n\n"},
+		{"tiny.json", tiny.String(), `[{"machine": "none"`, `{"machine": "MC2200", "fault code": "E101200"},`, "},"},
+	} {
+		h := newHarness(t, hashEmbedder)
+		h.upload(c.name, []byte(c.text))
+		h.index()
+		res, err := h.svc.SearchKnowledge(context.Background(), h.dp, "fault code recorded for machine MC2200", 10)
+		if err != nil || len(res) != 1 {
+			t.Fatal(c.name, len(res), err)
+		}
+		got := res[0].ChunkText
+		if !strings.HasPrefix(got, c.start) || !strings.Contains(got, c.record) || !strings.Contains(got, gap) ||
+			utf8.RuneCountInString(got) > passageChars {
+			t.Errorf("%s: %d characters, %.200q", c.name, len(got), got)
+		}
+		whole := map[string]bool{"": true}
+		doc := c.text
+		if c.name == "m.json" {
+			doc = "m\n\nmachine: none\nfault code: fault code recorded for machine\n\n"
+			for i := range 1500 {
+				doc += fmt.Sprintf("machine: MC%d\nfault code: E%d\nnote: %s\n\n", 1000+i, 100000+i, note)
+			}
+		}
+		for _, r := range strings.Split(doc, c.end) {
+			whole[strings.TrimSpace(r)] = true
+		}
+		// Two chunks of a list join at a line break, so their records read as one there.
+		got = strings.ReplaceAll(got, "\nmachine: ", "\n\nmachine: ")
+		for _, part := range strings.Split(got, gap) {
+			for _, r := range strings.Split(part, c.end) {
+				if !whole[strings.TrimSpace(r)] {
+					t.Errorf("%s: a cut record %q", c.name, r)
+				}
+			}
+		}
+	}
+}
+
+// Text with no record's end near is cut as prose, and within the size.
+func TestAroundRecordsOfOneLine(t *testing.T) {
+	text := []rune(strings.Repeat("word ", 4000))
+	for _, size := range []int{1000, 8000} {
+		got := aroundRecords(text, []span{{9000, 9900}}, size, "\n")
+		if n := utf8.RuneCountInString(got); n > size || n < size/2 {
+			t.Errorf("%d characters of %d", n, size)
+		}
+	}
+}
+
+// Cards for files indexed before them never fill more of the embedder's queue than maxWaitingCards.
+func TestMissingCardsLimit(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t, hashEmbedder)
-	var b strings.Builder
-	b.WriteString("machine,site,fault code\nmachine zero,Oslo,fault code recorded\n")
-	for i := range 1500 {
-		fmt.Fprintf(&b, "MC%d,Lima,E%d\n", 1000+i, i)
+	for i := range maxWaitingCards + 100 {
+		h.upload(fmt.Sprintf("f%d.txt", i), []byte(fmt.Sprintf("Note %d\n\nThe heron %d nests.\n", i, i)))
 	}
-	h.upload("machines.csv", []byte(b.String()))
 	h.index()
-	res, err := h.svc.SearchKnowledge(ctx, h.dp, "fault code recorded for machine MC2200", 10)
-	if err != nil || len(res) != 1 {
-		t.Fatal(len(res), err)
+	db, err := sql.Open("sqlite3", "file:"+h.l.DB+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := res[0].ChunkText
-	if !strings.HasPrefix(got, "machine,site,fault code\n") || !strings.Contains(got, "MC2200,Lima,E1200\n") ||
-		!strings.Contains(got, gap) || utf8.RuneCountInString(got) > passageChars {
-		t.Errorf("%d characters without the column names or the row: %.200q", len(got), got)
+	defer db.Close()
+	// All but one of the first group's cards wait already.
+	if _, err = db.Exec("DELETE FROM kb_cards WHERE rowid > ?", embedBatch-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE kb_cards SET embedded = 0"); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.cardsDone.Store(false)
+	h.svc.cardsAfter = 0
+	for range 3 { // it's woken again and again while they wait
+		if err = h.svc.AddMissingCards(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting, err := h.st.PendingKBCards(ctx, 10*maxWaitingCards)
+	if err != nil || len(waiting) > maxWaitingCards || len(waiting) <= embedBatch {
+		t.Errorf("%d cards wait, at most %d may: %v", len(waiting), maxWaitingCards, err)
 	}
 }
 

@@ -3,10 +3,8 @@ package memory
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/yugabyte/meko/src/meko/internal/contextengine"
@@ -210,19 +208,21 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 			}
 			return ss
 		}
-		// A table's rows stand alone, and the one asked for can be anywhere in it. Only its first chunk
-		// has the column names, so that often scores best: one passage around it would leave the row out.
-		hits, table := f.hits, strings.EqualFold(filepath.Ext(src.Filename), ".csv")
-		if table {
+		// A file of records (a table, a JSON list) can hold the one asked for anywhere, and its first chunk
+		// often scores best, as only that has a table's column names: one passage around it would leave the
+		// record out.
+		hits, end, all := f.hits, recordEnd(src.Filename, doc.text), aroundAll
+		if end != "" {
 			hits = f.allHits()
+			all = func(text []rune, hits []span, size int) string { return aroundRecords(text, hits, size, end) }
 		}
 		switch {
 		case len(doc.text) <= size:
 			r.ChunkText = string(doc.text)
-		case f.deepBest && !table:
+		case f.deepBest && end == "":
 			r.ChunkText = aroundOne(doc.text, spans(f.deep), size)
 		case len(hits) > 0:
-			r.ChunkText = aroundAll(doc.text, spans(hits), size)
+			r.ChunkText = all(doc.text, spans(hits), size)
 		default:
 			if terms == nil {
 				if terms, err = s.st.KBTermWeights(ctx, datapack, query); err != nil {
@@ -236,7 +236,7 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 					break
 				}
 			}
-			r.ChunkText = aroundAll(doc.text, []span{best}, size)
+			r.ChunkText = all(doc.text, []span{best}, size)
 		}
 		used := len([]rune(r.ChunkText))
 		chars -= used

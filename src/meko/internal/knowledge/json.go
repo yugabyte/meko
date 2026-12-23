@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -79,6 +80,7 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 		// The wrapper's other fields are a section of their own, its short fields too: they're on
 		// each record's meta line only while it has room, so they're always in some chunk.
 		rest := textWriter{room: &room}
+		alone := soleText(wrapper, t)
 		for i, k := range wrapper.keys {
 			v := wrapper.values[i]
 			if i == t || v.kind == 'a' && objects(v) && sameSlice(v.values, records) {
@@ -87,7 +89,7 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 			if f, ok := fact(k, v); ok && runes(f) <= maxMeta { // a longer one fits no meta line
 				shared = append(shared, f)
 			}
-			rest.value(k, v, true)
+			rest.value(k, v, alone)
 		}
 		if s := rest.String(); s != "" {
 			sections = append(sections, section{text: s})
@@ -97,8 +99,9 @@ func jsonSections(text string) (title string, sections []section, ok bool) {
 		blocks := make([]string, 0, len(records))
 		for _, r := range records {
 			w := textWriter{room: &room}
+			alone := soleText(r, -1)
 			for i, k := range r.keys {
-				w.value(k, r.values[i], true)
+				w.value(k, r.values[i], alone)
 			}
 			if b := w.String(); b != "" {
 				blocks = append(blocks, b)
@@ -291,9 +294,9 @@ func fact(key string, v *jsonValue) (string, bool) {
 }
 
 // record is a record's title, meta line and text. The meta line holds its short fields, then the
-// shared ones, while they fit in maxMeta; the rest of its fields, in file order, are its text: a long
-// string as itself, anything nested as "path: value" lines. A record of short fields only has them
-// as its text too, so it still makes a chunk.
+// shared ones, while they fit in maxMeta; the rest of its fields, in file order, are its text: its one
+// long string as itself, several each under its name, anything nested as "path: value" lines. A record of
+// short fields only has them as its text too, so it still makes a chunk.
 func record(r *jsonValue, shared []string, room *int) (title, meta, body string) {
 	title, t := titleOf(r)
 	var metaParts, lines []string
@@ -310,7 +313,7 @@ func record(r *jsonValue, shared []string, room *int) (title, meta, body string)
 		metaParts = append(metaParts, f)
 		return true
 	}
-	w := textWriter{room: room}
+	w, alone := textWriter{room: room}, soleText(r, t)
 	for i, k := range r.keys {
 		if i == t {
 			continue
@@ -322,7 +325,7 @@ func record(r *jsonValue, shared []string, room *int) (title, meta, body string)
 				continue
 			}
 		}
-		w.value(k, v, true)
+		w.value(k, v, alone)
 	}
 	body = w.String()
 	if strings.TrimSpace(body) == "" { // short fields only: they're its text, not its meta line
@@ -369,9 +372,22 @@ func (w *textWriter) line(s string) {
 	w.inLine = true
 }
 
-// value writes a field. A top-level long string is its text alone; a nested one gets its path on
-// the line before it. Objects and arrays are walked, their scalars written as "path: value".
-func (w *textWriter) value(path string, v *jsonValue, top bool) {
+// soleText says whether an object has at most one long string among its fields, not counting the title's
+// (its index, or -1). That one is the object's text and needs no name; two would run together.
+func soleText(o *jsonValue, title int) bool {
+	n := 0
+	for i, v := range o.values {
+		if _, short := fact("", v); i != title && v.kind == 's' && !short && strings.TrimSpace(v.s) != "" {
+			n++
+		}
+	}
+	return n <= 1
+}
+
+// value writes a field. A long string gets its path on the line before it, unless it's its record's
+// only one (alone). Objects and arrays are walked, their scalars written as "path: value", with an
+// element's place in its array in the path.
+func (w *textWriter) value(path string, v *jsonValue, alone bool) {
 	if *w.room -= len(path); *w.room < 0 {
 		return
 	}
@@ -383,7 +399,7 @@ func (w *textWriter) value(path string, v *jsonValue, top bool) {
 			return
 		}
 		if s := strings.TrimSpace(v.s); s != "" {
-			if top {
+			if alone {
 				w.block(s)
 			} else {
 				w.block(path + ":\n" + s)
@@ -410,8 +426,15 @@ func (w *textWriter) value(path string, v *jsonValue, top bool) {
 			w.line(path + ": " + strings.Join(short, ", "))
 			return
 		}
-		for _, e := range v.values {
-			w.value(path, e, false)
+		for i, e := range v.values {
+			if *w.room < 0 {
+				return
+			}
+			at := path
+			if len(v.values) > 1 { // says which one a value is of
+				at += "[" + strconv.Itoa(i) + "]"
+			}
+			w.value(at, e, false)
 		}
 	}
 }
