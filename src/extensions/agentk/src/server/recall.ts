@@ -73,16 +73,15 @@ export function recallQuery(name: string, task: string, issues: ({ number: numbe
 
 /**
  * The results worth giving Claude: the MAX_KB_ITEMS most relevant knowledge-base items first, of all
- * the datapacks (Meko puts promoted memories before files, whatever their relevance), then memories
- * scoring at least MIN_MEMORY_SCORE, best first. Conversation-cache hits are left out: they're replies
- * to other sessions' questions. Duplicates (same id, or same text) are dropped, and the items are
- * capped in number and in size. A longer knowledge-base item is cut around the query's words.
+ * the datapacks (Meko puts promoted memories before files, whatever their relevance), in Meko's order,
+ * then memories scoring at least MIN_MEMORY_SCORE, best first. Conversation-cache hits are left out:
+ * they're replies to other sessions' questions. Duplicates (same id, or same text) are dropped, and the
+ * items are capped in number and in size. A longer knowledge-base item is cut around the query's words.
  */
 export function pickResults(results: SearchResult[], query = ''): SearchResult[] {
-  const kb = results
-    .filter((r) => r.source === 'knowledge_base')
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
-    .slice(0, MAX_KB_ITEMS);
+  const found = results.filter((r) => r.source === 'knowledge_base');
+  const best = new Set([...found].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, MAX_KB_ITEMS));
+  const kb = found.filter((r) => best.has(r)); // in Meko's order
   const memories = results
     .filter((r) => r.source === 'memory' && (r.score === null || r.score >= MIN_MEMORY_SCORE))
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));

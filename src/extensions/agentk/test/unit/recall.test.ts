@@ -61,13 +61,13 @@ describe('picking what to give Claude', () => {
     expect(picked.map((r) => r.text)).toEqual(['design note 0', 'design note 1', 'design note 2', 'a relevant memory']);
   });
 
-  it('takes the most relevant knowledge-base items of all the datapacks, wherever they come', () => {
+  it('takes the most relevant knowledge-base items of all the datapacks, in Meko’s order', () => {
     const at = (text: string, score: number | null): SearchResult => ({ ...kb(text), score });
     const picked = pickResults([
       at('promoted memory 1', 0.02), at('promoted memory 2', 0.01), at('promoted memory 3', null), at('the design doc', 0.9),
       at('another datapack’s doc', 0.7),
     ]);
-    expect(picked.map((r) => r.text)).toEqual(['the design doc', 'another datapack’s doc', 'promoted memory 1']);
+    expect(picked.map((r) => r.text)).toEqual(['promoted memory 1', 'the design doc', 'another datapack’s doc']);
   });
 
   it('drops duplicates by id and by text', () => {
