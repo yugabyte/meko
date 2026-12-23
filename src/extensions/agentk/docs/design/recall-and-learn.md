@@ -18,7 +18,8 @@ while it's being created share the one `conversation_create`.
   (`MIN_MEMORY_SCORE` in `mekosavings.ts`, the same bar Meko's [Context Gaps](#mekos-context-gaps)
   judge a search by; it was 0.55 until off-topic memories were seen scoring 0.74–0.76), best
   first. Conversation-cache hits are left out. Duplicates (same id or same text) are dropped; at
-  most 6 items, each cut at a word to 500 characters, 2,500 in all. A datapack whose search fails
+  most 6 items, each cut at a word to 500 characters, 2,500 in all. A knowledge-base item can be a
+  whole file's text, so it's cut around where it holds the most of the query's words. A datapack whose search fails
   (15 seconds each) is skipped; the search fails only when every datapack's did.
 - **Delivery.** Claude's `SessionStart` hook (`context.sh`, source `startup` only) gets the items
   as `additionalContext`, headed "What Meko already knows about this task", each labelled with its

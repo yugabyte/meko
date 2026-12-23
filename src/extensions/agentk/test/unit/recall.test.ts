@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SearchResult } from '../../src/shared/types.js';
 import {
-  ITEM_CHARS, MAX_ITEMS, QUERY_MAX, RecallStore, TOTAL_CHARS, clip, formatRecall, issueRefs, pickResults, recallQuery, runRecall, withoutMekoLines,
+  ITEM_CHARS, MAX_ITEMS, QUERY_MAX, RecallStore, TOTAL_CHARS, clip, excerpt, formatRecall, issueRefs, pickResults, recallQuery, runRecall, withoutMekoLines,
   type PreloadRecord, type RecallRun,
 } from '../../src/server/recall.js';
 
@@ -72,6 +72,22 @@ describe('picking what to give Claude', () => {
     const picked = pickResults(long);
     expect(picked.every((r) => r.text.length <= ITEM_CHARS)).toBe(true);
     expect(picked.reduce((n, r) => n + r.text.length, 0)).toBeLessThanOrEqual(TOTAL_CHARS);
+  });
+
+  it('cuts a long file around the words of the query, and at its start without any', () => {
+    const pad = 'The team wrote notes on many things. '.repeat(60);
+    const answer = 'Rollback takes ten minutes in staging.';
+    const query = 'How long does a rollback in staging take?';
+    for (const text of [`${pad}${answer} ${pad}`, `${pad}${answer}`]) {
+      const [picked] = pickResults([kb(text)], query);
+      expect(picked.text).toContain(answer);
+      expect(picked.text.startsWith('…')).toBe(true);
+      expect(picked.text.length).toBeLessThanOrEqual(ITEM_CHARS);
+    }
+    expect(excerpt(`${answer} ${pad}`, query, 100).startsWith(answer)).toBe(true);
+    expect(excerpt(pad, 'zebra', 100)).toBe(clip(pad, 100));
+    expect(excerpt('a  b', 'zebra', 100)).toBe('a b');
+    expect(pickResults([mem(`${pad}${answer}`, 0.9)], query)[0].text.startsWith('The team')).toBe(true);
   });
 
   it('formats a block naming each source and its id, and nothing when nothing was found', () => {
