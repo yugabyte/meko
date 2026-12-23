@@ -147,7 +147,7 @@ A search ranks files and promoted memories, not chunks, and returns each one's t
 6. Give each its text, up to 8,000 characters, until the search's room is spent (40,000
    characters): all of it when it fits, else its first 350 and
    passages, with `...` between. A file among the deep list's best 8 gets one passage around its deep
-   chunks; another, passages around its wide ones; one found with no candidate chunk, the 1,000
+   chunks; another, passages around its wide ones; a CSV, whose rows stand alone, passages around both; one found with no candidate chunk, the 1,000
    characters richest in the query's words, widened to fit. With files to return too, memories
    get half the room at most. Of a file over 500 chunks, only its start and the 20 chunks either side
    of each candidate are read, or its first 5,000 chunks when it has none.

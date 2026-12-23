@@ -372,6 +372,7 @@ const (
 // KBSource is a file or promoted memory with its chunks, in order.
 type KBSource struct {
 	DocumentID string // as KBHit's
+	Filename   string // "" for a promoted memory
 	Metadata   map[string]any
 	Pieces     []KBPiece
 }
@@ -416,7 +417,7 @@ func (s *Store) KBSourceOf(ctx context.Context, datapack string, key KBKey, near
 	// G202: where is made of fixed conditions, and every value is bound.
 	rows, err := s.r.QueryContext(ctx, "SELECT c.rowid, c.id, c.text, COALESCE(c.prefix_bytes, -1), "+ //nolint:gosec
 		"COALESCE(c.overlap_bytes, -1), c.chunk_index, "+
-		"COALESCE(d.id, p.conversation_id, ''), c.metadata FROM kb_chunks c"+kbHitJoins+
+		"COALESCE(d.id, p.conversation_id, ''), COALESCE(d.filename, ''), c.metadata FROM kb_chunks c"+kbHitJoins+
 		" WHERE "+where+" AND c.datapack_id = ? ORDER BY c.chunk_index, c.rowid", args...)
 	if err != nil {
 		return KBSource{}, err
@@ -428,7 +429,8 @@ func (s *Store) KBSourceOf(ctx context.Context, datapack string, key KBKey, near
 	for rows.Next() {
 		var p KBPiece
 		var index int
-		if err = rows.Scan(&p.Rowid, &p.ID, &p.Text, &p.Prefix, &p.Overlap, &index, &out.DocumentID, &meta); err != nil {
+		if err = rows.Scan(&p.Rowid, &p.ID, &p.Text, &p.Prefix, &p.Overlap, &index, &out.DocumentID, &out.Filename,
+			&meta); err != nil {
 			return KBSource{}, err
 		}
 		p.Gap, last = index > last+1 && last >= 0, index

@@ -109,7 +109,8 @@ func TestCards(t *testing.T) {
 
 	// Its chunks come back in order, with how they were cut.
 	src, err := s.KBSourceOf(ctx, "a", k1, nil)
-	if err != nil || src.DocumentID != d.ID || len(src.Pieces) != 2 || src.Pieces[1].Text != "P\n\nlions slept" ||
+	if err != nil || src.DocumentID != d.ID || src.Filename != "one.txt" ||
+		len(src.Pieces) != 2 || src.Pieces[1].Text != "P\n\nlions slept" ||
 		src.Pieces[1].Prefix != 3 || src.Pieces[1].Overlap != 5 {
 		t.Errorf("source %+v %v", src, err)
 	}

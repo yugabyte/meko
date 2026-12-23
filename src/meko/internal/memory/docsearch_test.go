@@ -392,6 +392,29 @@ func TestMemoriesAndFilesTogether(t *testing.T) {
 	}
 }
 
+// A row far down a large table comes back with the column names, though the table's first chunk, the
+// only one that has them, matches the question best.
+func TestRowOfLargeTable(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, hashEmbedder)
+	var b strings.Builder
+	b.WriteString("machine,site,fault code\nmachine zero,Oslo,fault code recorded\n")
+	for i := range 1500 {
+		fmt.Fprintf(&b, "MC%d,Lima,E%d\n", 1000+i, i)
+	}
+	h.upload("machines.csv", []byte(b.String()))
+	h.index()
+	res, err := h.svc.SearchKnowledge(ctx, h.dp, "fault code recorded for machine MC2200", 10)
+	if err != nil || len(res) != 1 {
+		t.Fatal(len(res), err)
+	}
+	got := res[0].ChunkText
+	if !strings.HasPrefix(got, "machine,site,fault code\n") || !strings.Contains(got, "MC2200,Lima,E1200\n") ||
+		!strings.Contains(got, gap) || utf8.RuneCountInString(got) > passageChars {
+		t.Errorf("%d characters without the column names or the row: %.200q", len(got), got)
+	}
+}
+
 // Long memories leave room for files.
 func TestLongMemoriesLeaveRoom(t *testing.T) {
 	ctx := context.Background()

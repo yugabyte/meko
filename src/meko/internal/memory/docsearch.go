@@ -3,8 +3,10 @@ package memory
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/yugabyte/meko/src/meko/internal/contextengine"
@@ -134,6 +136,17 @@ func (f *docFind) relevant(within float64) bool {
 	return len(keptKB(f.hits, within)) > 0 || len(keptKB(f.deep, within)) > 0
 }
 
+// allHits is f's ranked chunks from both lists, each once, the deep ones first.
+func (f *docFind) allHits() []KBResult {
+	all := slices.Clone(f.deep)
+	for _, h := range f.hits {
+		if !slices.ContainsFunc(all, func(d KBResult) bool { return d.rowid == h.rowid }) {
+			all = append(all, h)
+		}
+	}
+	return all
+}
+
 // result is f's result, but for its text: its best chunk's, or without one its card's.
 func (f *docFind) result(src store.KBSource) KBResult {
 	if len(f.hits) > 0 {
@@ -173,7 +186,7 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 			}
 		}
 		var near []int64
-		for _, h := range slices.Concat(f.hits, f.deep) {
+		for _, h := range f.allHits() {
 			near = append(near, h.rowid)
 		}
 		src, err := s.st.KBSourceOf(ctx, datapack, f.key, near)
@@ -197,13 +210,19 @@ func (s *Service) passages(ctx context.Context, datapack, query string, docs []*
 			}
 			return ss
 		}
+		// A table's rows stand alone, and the one asked for can be anywhere in it. Only its first chunk
+		// has the column names, so that often scores best: one passage around it would leave the row out.
+		hits, table := f.hits, strings.EqualFold(filepath.Ext(src.Filename), ".csv")
+		if table {
+			hits = f.allHits()
+		}
 		switch {
 		case len(doc.text) <= size:
 			r.ChunkText = string(doc.text)
-		case f.deepBest:
+		case f.deepBest && !table:
 			r.ChunkText = aroundOne(doc.text, spans(f.deep), size)
-		case len(f.hits) > 0:
-			r.ChunkText = aroundAll(doc.text, spans(f.hits), size)
+		case len(hits) > 0:
+			r.ChunkText = aroundAll(doc.text, spans(hits), size)
 		default:
 			if terms == nil {
 				if terms, err = s.st.KBTermWeights(ctx, datapack, query); err != nil {
