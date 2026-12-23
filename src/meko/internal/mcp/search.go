@@ -13,7 +13,7 @@ func searchTools() []*tool {
 		desc: "Find what Meko knows about something: searches memories, the knowledge base (uploaded files and " +
 			"promoted memories) and past conversations at once, and returns each source's results in its own " +
 			"bucket. Start here for any \"what do we know about...\" question. A bucket is null when it wasn't " +
-			"searched, empty when nothing matched.",
+			"searched, empty when nothing matched." + answerRules,
 		params: []param{
 			{name: "query", typ: "string", required: true, desc: "What to find, in plain language."},
 			pConversation, pAgent, pDatapack,

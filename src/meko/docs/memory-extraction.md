@@ -55,7 +55,8 @@ The web UI's Search can write an answer from its results through the same CLI, s
 the Settings page's switch, or `meko answers use claude [--model haiku]`, `off` and `status`. Search sends the question and up to 10
 of its results, taken in turn from each source, to `POST /datapacks/:id/answer`; Claude Code runs as
 extraction runs it (no tools, MCP servers or saved session, in an empty folder) with a prompt to
-answer from the numbered passages only, cite them as [n], and say so when they don't answer. Its
+answer from the numbered passages only, keep every fact in them that answers the question, cite them
+as [n], and say so when they don't answer. Its
 reply is held to `{"answer", "cited"}` by a JSON schema, and citations of passages it wasn't given
 are dropped. Each search costs one call of the user's quota, which is why it's off until set up.
 The menu bar app's chat ([menubar.md](menubar.md)) answers each question the same way. The route

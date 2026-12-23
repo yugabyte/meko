@@ -151,6 +151,16 @@ func TestClaudeCodesHandshake(t *testing.T) {
 	if status != 200 {
 		t.Errorf("tools/list answered %d", status)
 	}
+	// The searches that return files say how to answer from them. Claude Code cuts descriptions and
+	// instructions at 2 KB.
+	for _, name := range []string{"context_search", "knowledgebase_search"} {
+		if d := str(names[name]["description"]); !strings.Contains(d, "When you answer from the results") || len(d) > 2048 {
+			t.Errorf("%s's description, %d bytes: %s", name, len(d), d)
+		}
+	}
+	if n := len(str(res["instructions"])); n > 2048 {
+		t.Errorf("the instructions are %d bytes", n)
+	}
 	add := names["memory_add"]
 	schema := obj(add["inputSchema"])
 	if add["title"] != "Add Memory" || obj(add["annotations"])["readOnlyHint"] != false ||

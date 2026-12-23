@@ -24,7 +24,7 @@ func knowledgeTools() []*tool {
 				"holds all of its text, or a long file's start and the passages that fit the query, with \"...\" " +
 				"where text is left out (up to 8,000 characters each, 40,000 in all). It also carries " +
 				"document_id, distance, match_type and usually a 0-1 rerank_score; a promoted memory's " +
-				"metadata_filters has source \"memory\" and its memory_id. Hits carry no filename.",
+				"metadata_filters has source \"memory\" and its memory_id. Hits carry no filename." + answerRules,
 			params: []param{
 				{name: "query", typ: "string", required: true, desc: "What to find, in plain language."},
 				pConversation,
