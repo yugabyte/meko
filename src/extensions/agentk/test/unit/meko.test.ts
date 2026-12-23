@@ -160,7 +160,7 @@ describe('Meko client', () => {
     });
   });
 
-  it("reads knowledge-base hits in Meko's shape: the text in chunk_text, the rerank score as the score", async () => {
+  it("reads knowledge-base hits in Meko's shape: the text in chunk_text, the rerank score as the score, never the distance", async () => {
     meko.tools.context_search = () => ({ results: { memory: [], knowledge_base: [
       { id: 'c1', chunk_text: 'Deploys need two approvals.', document_id: 'doc1', distance: 0.3, rerank_score: 0.97,
         match_type: 'hybrid', metadata_filters: {} },
@@ -169,7 +169,7 @@ describe('Meko client', () => {
     const { results: hits } = await client.search('deploys', { id: 'd1', name: 'dp' }, 'agent', 'conv');
     expect(hits.map((h) => [h.source, h.id, h.text, h.score])).toEqual([
       ['knowledge_base', 'c1', 'Deploys need two approvals.', 0.97],
-      ['knowledge_base', 'c2', 'No rerank score.', 0.4],
+      ['knowledge_base', 'c2', 'No rerank score.', null],
     ]);
   });
 

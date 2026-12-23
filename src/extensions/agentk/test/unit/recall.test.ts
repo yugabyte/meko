@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SearchResult } from '../../src/shared/types.js';
 import {
-  ITEM_CHARS, MAX_ITEMS, QUERY_MAX, RecallStore, TOTAL_CHARS, clip, excerpt, formatRecall, issueRefs, pickResults, recallQuery, runRecall, withoutMekoLines,
+  ITEM_CHARS, MAX_ITEMS, QUERY_MAX, RecallStore, TOTAL_CHARS, formatRecall, issueRefs, pickResults, recallQuery, runRecall, withoutMekoLines,
   type PreloadRecord, type RecallRun,
 } from '../../src/server/recall.js';
+import { clip, excerpt } from '../../src/shared/excerpt.js';
 
 const mem = (text: string, score: number | null, id?: string, datapackId?: string): SearchResult => ({ id, source: 'memory', text, score, datapackName: 'adlc/proj/demo', datapackId });
 const kb = (text: string): SearchResult => ({ source: 'knowledge_base', text, score: 0.2, datapackName: 'adlc/repo/demo' });
@@ -58,6 +59,15 @@ describe('picking what to give Claude', () => {
   it('takes at most three knowledge-base items, leaving room for memories', () => {
     const picked = pickResults([...Array.from({ length: 5 }, (_, i) => kb(`design note ${i}`)), mem('a relevant memory', 0.88)]);
     expect(picked.map((r) => r.text)).toEqual(['design note 0', 'design note 1', 'design note 2', 'a relevant memory']);
+  });
+
+  it('takes the most relevant knowledge-base items of all the datapacks, wherever they come', () => {
+    const at = (text: string, score: number | null): SearchResult => ({ ...kb(text), score });
+    const picked = pickResults([
+      at('promoted memory 1', 0.02), at('promoted memory 2', 0.01), at('promoted memory 3', null), at('the design doc', 0.9),
+      at('another datapack’s doc', 0.7),
+    ]);
+    expect(picked.map((r) => r.text)).toEqual(['the design doc', 'another datapack’s doc', 'promoted memory 1']);
   });
 
   it('drops duplicates by id and by text', () => {

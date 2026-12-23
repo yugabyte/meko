@@ -24,8 +24,8 @@ maintainer, so for a contributor or viewer on a datapack (by Meko's word on the 
 A project without a dedicated datapack says so in its Datapacks box, with **Add a dedicated
 datapack** (a new one, or one of yours; `POST /api/projects/:id/dedicated-datapack`), or **Add a
 Meko API key** while Meko is off. A shared datapack already attached can become the dedicated one.
-New sessions use it, each pinning it for its own agent id. Search is hidden for a project with no
-datapacks.
+New sessions use it, each pinning it for its own agent id. Search shows 500 characters of a long result,
+around the query's words, with **Show more** for the rest. It's hidden for a project with no datapacks.
 
 While the dedicated datapack has no memories and no knowledge (its counts from Meko, so not while
 Meko is off or doesn't answer) and no learn session is open on it (one launched on a datapack since

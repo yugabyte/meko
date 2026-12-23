@@ -14,7 +14,8 @@ while it's being created share the one `conversation_create`.
 - **Query.** The session's name and task, plus the title and first 600 characters of each GitHub
   issue the task names (`#N`, at most 3, through `gh issue view`; one that can't be read is left
   out), on one line of at most 1,500 characters.
-- **Picking.** Up to 3 knowledge-base items first, then memories scoring at least 0.75
+- **Picking.** The 3 most relevant knowledge-base items of all the datapacks first (by rerank score, since
+  Meko puts promoted memories before files), then memories scoring at least 0.75
   (`MIN_MEMORY_SCORE` in `mekosavings.ts`, the same bar Meko's [Context Gaps](#mekos-context-gaps)
   judge a search by; it was 0.55 until off-topic memories were seen scoring 0.74–0.76), best
   first. Conversation-cache hits are left out. Duplicates (same id or same text) are dropped; at

@@ -368,7 +368,7 @@ export class MekoClient {
       for (const it of items as Json[]) {
         const text = pickText(it);
         const id = typeof it.id === 'string' && it.id ? { id: it.id } : {};
-        if (text) out.push({ ...id, source, text, score: pickScore(it), datapackName: datapack.name, datapackId: datapack.id });
+        if (text) out.push({ ...id, source, text, score: source === 'knowledge_base' ? rerankScore(it) : pickScore(it), datapackName: datapack.name, datapackId: datapack.id });
       }
     };
     push('memory', results.memory);
@@ -482,9 +482,13 @@ function pickText(it: Json): string {
   return '';
 }
 
+/** A knowledge-base result's 0-1 relevance; null without one, not its distance, for which lower is closer. */
+function rerankScore(it: Json): number | null {
+  return typeof it.rerank_score === 'number' ? it.rerank_score : null;
+}
+
 function pickScore(it: Json): number | null {
-  // rerank_score: a knowledge-base hit's 0-1 relevance, which beats its distance (lower is closer).
-  for (const k of ['score', 'similarity', 'rerank_score', 'distance']) {
+  for (const k of ['score', 'similarity', 'distance']) {
     if (typeof it[k] === 'number') return it[k] as number;
   }
   return null;
