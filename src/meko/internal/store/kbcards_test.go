@@ -282,6 +282,12 @@ func TestDocumentWordsWeighWithinTheDatapack(t *testing.T) {
 	if got := search(); !reflect.DeepEqual(keys(got), keys(alone)) {
 		t.Errorf("another datapack changed the order: %v, was %v", keys(got), keys(alone))
 	}
+	// One word alone, and one beside a word the datapack doesn't have.
+	for _, q := range []string{"flange", "flange zebra"} {
+		if hits, err := s.SearchKBDocuments(ctx, "a", q, unit(1, 0, 0), 9); err != nil || len(hits) != 2 {
+			t.Errorf("%q: hits %+v %v", q, hits, err)
+		}
+	}
 	w, err := s.KBTermWeights(ctx, "a", "server flange")
 	if err != nil || w["flange"] <= w["server"] {
 		t.Errorf("weights %v %v", w, err)

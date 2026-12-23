@@ -238,8 +238,11 @@ func (s *Store) wordHits(ctx context.Context, datapack string, terms []string) (
 		parts = append(parts, "SELECT rowid, ? * "+ranked)
 		args = append(args, bm25Rarity(own, n)/bm25Rarity(all, everywhere), match)
 	}
-	if len(parts) == 0 {
+	switch len(parts) {
+	case 0:
 		return "", nil, nil
+	case 1: // SQLite would fold a lone part into the GROUP BY, where bm25() can't run
+		return parts[0], args, nil
 	}
 	return "SELECT rowid, sum(rank) AS rank FROM (" + strings.Join(parts, " UNION ALL ") + ") GROUP BY rowid", args, nil
 }
