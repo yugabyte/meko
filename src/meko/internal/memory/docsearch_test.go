@@ -89,7 +89,9 @@ func TestMergeRanksAndChoose(t *testing.T) {
 		t.Errorf("one list: %v", got)
 	}
 	// Memories passed on the way come first and take no file's place; those after the last file don't.
-	got = choose([]store.KBKey{file(1), promo(1), file(2), promo(2), file(3), promo(3)}, 3)
+	none := store.KBKey{}
+	ranking := []store.KBKey{file(1), promo(1), file(2), promo(2), file(3), promo(3)}
+	got = choose(ranking, none, 3)
 	if want := []store.KBKey{promo(1), promo(2), file(1), file(2), file(3)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("chose %v, want %v", got, want)
 	}
@@ -97,8 +99,34 @@ func TestMergeRanksAndChoose(t *testing.T) {
 	for i := range 9 {
 		many = append(many, promo(int64(i+1)))
 	}
-	if got = choose(append(many, file(1)), 8); len(got) != maxMemories+1 || got[maxMemories] != file(1) {
+	if got = choose(append(many, file(1)), none, 8); len(got) != maxMemories+1 || got[maxMemories] != file(1) {
 		t.Errorf("many memories: %v", got)
+	}
+	// The file with the best chunk leads the files, and takes the last one's place if it wasn't chosen.
+	for _, c := range []struct {
+		first store.KBKey
+		files int
+		want  []store.KBKey
+	}{
+		{file(3), 3, []store.KBKey{promo(1), promo(2), file(3), file(1), file(2)}},
+		{file(9), 3, []store.KBKey{promo(1), promo(2), file(9), file(1), file(2)}},
+		{file(9), 8, []store.KBKey{promo(1), promo(2), promo(3), file(9), file(1), file(2), file(3)}},
+		{file(2), 1, []store.KBKey{file(2)}},
+	} {
+		if got = choose(ranking, c.first, c.files); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("chose %v with %v first of %d, want %v", got, c.first, c.files, c.want)
+		}
+	}
+}
+
+func TestBestFile(t *testing.T) {
+	hit := func(k store.KBKey, score float64) KBResult { return KBResult{key: k, RerankScore: &score} }
+	got := bestFile([]KBResult{hit(file(1), 0.4), {key: file(2)}}, []KBResult{hit(promo(1), 0.9), hit(file(3), 0.7)})
+	if got != file(3) {
+		t.Errorf("best file %v", got)
+	}
+	if got = bestFile([]KBResult{{key: file(1)}}, nil); got != (store.KBKey{}) {
+		t.Errorf("without rerank scores: %v", got)
 	}
 }
 

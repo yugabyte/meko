@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/yugabyte/meko/src/meko/internal/store"
 )
 
-// Search by document ("Lite C4 + W" in docs/knowledge.md) ranks files and promoted memories by three
+// Search by document (docs/knowledge.md) ranks files and promoted memories by three
 // views of each: its chunks, its card, and the words of its whole text. The numbers are the ones it
 // was measured with; they work together, so change none without measuring again.
 const (
@@ -106,7 +107,7 @@ func (s *Service) searchDocuments(ctx context.Context, datapack, query string, v
 		}
 	}
 	var chosen []*docFind
-	for _, k := range choose(mergeRanks(orders), min(max(limit, 1), maxFiles)) {
+	for _, k := range choose(mergeRanks(orders), bestFile(wide, deep), min(max(limit, 1), maxFiles)) {
 		if f := found[k]; within <= 0 || f.relevant(within) {
 			chosen = append(chosen, f)
 		}
@@ -341,10 +342,25 @@ func mergeRanks(orders [][]store.KBKey) []store.KBKey {
 	return out
 }
 
+// bestFile is the file with the chunk the reranker scored highest; none without rerank scores.
+func bestFile(lists ...[]KBResult) store.KBKey {
+	var best store.KBKey
+	top := -1.0
+	for _, l := range lists {
+		for _, r := range l {
+			if r.key.Document != 0 && r.RerankScore != nil && *r.RerankScore > top {
+				best, top = r.key, *r.RerankScore
+			}
+		}
+	}
+	return best
+}
+
 // choose goes down a ranking until it has files files, and returns the promoted memories it passed, at
 // most maxMemories, then those files: a memory takes no file's place, and none ranked below the last
-// file comes back.
-func choose(ranking []store.KBKey, files int) []store.KBKey {
+// file comes back. first, if there is one, leads the files whatever its rank, in the last one's place
+// when it wasn't among them: a file can answer best by a chunk and still be low by its card and words.
+func choose(ranking []store.KBKey, first store.KBKey, files int) []store.KBKey {
 	var ms, fs []store.KBKey
 	for _, k := range ranking {
 		if len(fs) == files {
@@ -355,6 +371,10 @@ func choose(ranking []store.KBKey, files int) []store.KBKey {
 		} else if len(ms) < maxMemories {
 			ms = append(ms, k)
 		}
+	}
+	if first.Document != 0 {
+		fs = slices.DeleteFunc(fs, func(k store.KBKey) bool { return k == first })
+		fs = append([]store.KBKey{first}, fs[:min(len(fs), files-1)]...)
 	}
 	return append(ms, fs...)
 }
