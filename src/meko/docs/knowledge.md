@@ -12,7 +12,9 @@ records (the `.json` row below), where Meko Cloud chunks those files' text as it
 - **Ingestion** in Go: text extraction and chunking, then embedding in the context engine, into FTS5 and
   `vec0` indexes. It runs in the background and never holds up other requests. The same bytes
   uploaded twice to a datapack are stored once.
-- **Search**: vector and keyword candidates merged, then reranked to 0–1 by a cross-encoder.
+- **Search** by document: files ranked by their chunks (vectors and keywords, reranked by a cross-encoder),
+  a card describing each, and all their words; the best 8 come back with their text. Meko Cloud's
+  default returns chunks.
   `knowledgebase_search`, `knowledgebase_delete_document` and the three upload tools on MCP, and
   `context_search`'s `knowledge_base` bucket.
 - **Promoted memories** are in the knowledge base, as in Cloud: searchable beside file chunks with
@@ -35,9 +37,14 @@ Where Meko follows Cloud, the behavior is stated here and the code is written fr
 | **JSON read as records, within a value budget**: a file's values are decoded into a tree only up to 16 MiB and one value per 32 bytes of it (plus 1024); past either it's chunked as text. Records averaging under 400 characters share chunks, written out whole under one prefix, and a file whose records' chunks would pass the text cap is chunked as text | A decoded value costs about 100 bytes, so tiny values (`[{},{},...]`) would cost about 35 times the file. With the budget, chunking 16 MiB of JSON peaked at 170 MiB of heap (10.7 times) for records right at the budget and for an array of articles, against 100 MiB as text and 50 MiB for 16 MiB of plain text (Measured). A section per tiny record (`{"id": 1, "tag": "a"}`) would make a prefixed chunk per record, about 5 times the file, and the text cap would drop its last records. |
 | **Markdown's headings found by goldmark, parsing blocks only, a 1 MiB window at a time** | A window's blocks are trusted up to the last one a parse can start at (a heading, paragraph, list, quote or HTML block whose first line holds a `>` or list marker for each quote and list item it opens), and the next window starts there. A code or HTML block still open at a window's end (goldmark takes in a line of text added after it) carries its opening line into the next window, which is all goldmark needs to read on as that block; a list or quote that fills a window restarts at one of its items, and a paragraph carries a line of plain text into the next window, which keeps goldmark inside it whatever its lines look like; otherwise the window doubles. Whole-file goldmark holds its syntax tree, 1.6 GB for a 50 MiB list and 6.2 GB with tables (Measured); windowed, finding headings took 112–270 MB on 50 MiB files of every shape tried (prose, lists, tables, one giant code block, comment or `<pre>`, one paragraph of lines that could each open another block, such as `<b>x</b>`, `2. x` or indented lines), against 128–1,730 MB for a line scanner that tracks only code fences (Measured). The exception: a code or HTML block whose first line is over 512 KiB isn't carried, so its window grows to hold it, about 1.1 GB for a 50 MiB file with a 600 KiB first line (Measured); files are at most 50 MiB, and such lines are made, not written. Chosen over a hand-written line scanner with CommonMark's fence and HTML block rules (every rule ours to keep current), and over md4c through cgo (its inline pass can't be skipped and took 3.7 GB on 50 MiB of `[`; a crash in it takes the server down). The fuzz test checks windowed against whole-file parsing; on 5,514 real Markdown files the headings were the same with 8-byte to 1 MiB windows. |
 | **Where Markdown readers differ, CommonMark** | A heading right after a quote line (`> quote` then `## H`) is a heading, as CommonMark has it; Meko Cloud keeps it in the quote. Chunk ids are row ids, so a change to chunking breaks nothing, but a file indexed before it keeps its chunks until it's deleted and uploaded again: uploading the same bytes finds the document by its SHA-256 and queues it again only if it FAILED. |
-| **Hybrid search on FTS5 and `vec0`**, a cross-encoder (ms-marco-MiniLM-L-6-v2) run locally, and the best 20 candidates by reciprocal-rank fusion reranked | The cross-encoder costs about 11 ms a pair (Measured): 40 candidates would take 440 ms. Without the reranker, results come back in fused order, untrimmed and without `rerank_score`, as Cloud's do. |
-| **context_search keeps knowledge-base results within cosine distance 0.6** (`[knowledge_base] max_distance`), **and every keyword or hybrid match the reranker scored** | With MiniLM a paraphrase measured 0.37 to 0.51 from its chunk and unrelated chunks 0.87 to 0.99. The cutoff is for meaning alone: a name or an id matches on its words while its chunk's embedding sits far from a short query (a resume's name measured 0.65), so a match on the query's own words is kept, as Cloud keeps it. Only a reranked one: while the reranker is loading or down, a word match is any chunk sharing one of the query's words. |
-| **Promoted memories are chunks too**, with a new UUID, the conversation as `document_id`, and `metadata_filters` `{source: "memory", agent_id, memory_id}`; promotion copies the memory's vector | As Cloud stores them. The memory is searchable at once. |
+| **Search ranks documents, by three views of each**, with no planner or larger reranker | A chunk from the middle of a file often doesn't say what the file is, and among millions of chunks many look like the question. A file that's fair by its chunks, its card and its words beats one that's high in a single list. On a benchmark of 510,000 company documents (100 questions, one run each, the same answer prompt) it scored 81.3 against 71.6 for returning the whole documents of the best chunks; it trails chunk search by 3 to 4 points on DocBench's long PDFs and a small set of Markdown docs (Measured, on a prototype of this search). A planner would call a paid model with the question, and a larger reranker is too slow without a GPU |
+| **Two lists of candidate chunks** | At most 3 chunks of a file in the first gives variety for choosing files, but in a long file they may miss the answer. The second has no such limit, so it says better where in a file the question is discussed: 6.6 ± 3.4 points on DocBench (Measured) |
+| **Whole files' words, not the cards'** | Indexing only card text found 8.4 ± 2.9 points fewer of the needed documents (Measured). Only the index is kept, not the text, and of at most a file's first 4 MiB of text, so one file can't hold the database's writer long |
+| **40,000 characters in all, 20,000 for `context_search`** | 120,000 scored no better than 40,000 (80.4 against 81.8), and 20,000 lower (73.9; Measured). Agents call `context_search` often, even when a memory answers, so its cost repeats |
+| **A promoted memory has a card and words of its own** | With chunks alone it would be in one of the three rankings, and files would push it out. It's never grouped by its `document_id`, which is its conversation and shared by others |
+| **Reranking on the machine**: ms-marco-MiniLM-L-6-v2, about 60 candidates | It costs about 11 ms a pair (Measured). |
+| **`context_search` keeps knowledge-base results within cosine distance 0.6** (`[knowledge_base] max_distance`), **and every keyword or hybrid match the reranker scored** | With MiniLM a paraphrase measured 0.37 to 0.51 from its chunk and unrelated chunks 0.87 to 0.99. The cutoff is for meaning alone: a name or an id matches on its words while its chunk's embedding sits far from a short query (a resume's name measured 0.65), so a match on the query's own words is kept, as Cloud keeps it. Only a reranked one: while the reranker is loading or down, a word match is any chunk sharing one of the query's words. |
+| **Promoted memories are chunks too**, with a new UUID, the conversation as `document_id`, and `metadata_filters` `{source: "memory", agent_id, memory_id}`; promotion copies the memory's vector to the chunk and the card | As Cloud stores them. The memory is searchable at once. |
 | **Counts as Cloud's**: `knowledge_chunk_count` is every chunk, promoted memories' too; `knowledge_base_file_count` is 1 when the datapack has a knowledge base, else 0 | Cloud counts knowledge-base sources there, not files. The REST metrics' `kb_*` fields have real file, chunk and byte counts. |
 | **Conversation hits aren't reranked** | It would add the reranker's time to every `context_search`. |
 
@@ -49,21 +56,26 @@ flowchart LR
   caller -->|"POST the file to the ticket link"| sink["upload sink"]
   sink -->|"exact size and SHA-256, dedupe"| docs[("kb_documents and knowledgebase-files/")]
   idx["indexer"] -->|"claim the oldest QUEUED"| docs
-  idx -->|"extract and chunk in Go"| chunks[("kb_chunks, unembedded")]
+  idx -->|"extract and chunk in Go"| chunks[("kb_chunks and kb_cards, unembedded")]
   sweep["embedder sweep"] -->|"background batches"| emb["context engine: embedder worker"]
   sweep -->|"vectors, then FTS rows"| chunks
-  search["knowledgebase_search, context_search"] -->|"KNN and FTS5"| chunks
+  search["knowledgebase_search, context_search"] -->|"KNN and FTS5, over chunks and whole files"| chunks
   search -->|"query and chunk pairs"| rr["context engine: cross-encoder worker"]
 ```
 
 A file is `QUEUED` when its bytes arrive, `PROCESSING` once the indexer takes it, and `COMPLETED`
-in the transaction that stores its last chunk's vector, or `FAILED` with a reason (no text, a file
+in the transaction that stores the last vector of its card and chunks, or `FAILED` with a reason (no text, a file
 it can't read, a deadline of 2 minutes plus 1 a 10 MB, its bytes gone, or an error of Meko's own,
 which is logged). Meko never sets Cloud's `NOT_STARTED` or `RETRY`. A file stays `PROCESSING` while
 the context engine is down, since only embedding needs it. At start, `serve` puts `PROCESSING` files
-back in the queue without their chunks. A `FAILED` file asked an upload link for again is queued
+back in the queue without their chunks and card. A `FAILED` file asked an upload link for again is queued
 again; if its bytes are gone, the reply is a link to send them to (not `already_uploaded`), and
 they're queued once they arrive. `meko-cli upload` waits for a file already uploaded as for a new one.
+
+A file indexed before there were cards gets its own from the indexer while nothing is queued
+(`AddMissingCards`): it reads the stored file again, or when it can't, the file's name and chunks. Its
+chunks stay as they are, and it's found by them meanwhile. At most 128 cards wait for the embedder at
+once, so a new file isn't held up behind them.
 
 ## Storage (`0006_knowledge.sql`)
 
@@ -76,8 +88,13 @@ they're queued once they arrive. `meko-cli upload` waits for a file already uplo
   `embedded`. `kb_chunks_fts` (contentless FTS5, Porter-stemmed, the datapack a column so its
   filter runs inside MATCH) gets a chunk's terms when its vector lands in `kb_chunks_vec`, so a
   chunk is findable both ways at once.
-- `kb_chunks_vec` is a `vec0` table the store makes with the other vector tables, at the context
-  engine's next hello on an older database.
+  `prefix_bytes` and `overlap_bytes` say how its text was cut, for putting a file back together (NULL
+  when it was indexed before `0017_kb_cards.sql`: told by the text's looks).
+- `kb_cards` (`0017_kb_cards.sql`): a file's card (its title, facts and first 600 characters) or a
+  promoted memory's (its whole text), and `embedded`. `kb_docs_fts`, keyed by the card, indexes the title
+  and facts, and the whole text. Deleting a card takes its words and vector along.
+- `kb_chunks_vec` and `kb_cards_vec` are `vec0` tables the store makes with the other vector tables, at the
+  start after the update that adds them.
 - `promoted_memories.promoted_to_kb_at`: when a promoted memory's chunk became searchable.
 
 ## Ingestion (`internal/knowledge`)
@@ -104,20 +121,43 @@ the cap), and stops between windows once the file's deadline has passed.
 
 ## Search
 
-1. Embed the query, ahead of the sweeps' batches.
-2. Take the nearest `max(20, limit)` chunks by cosine, and as many keyword hits: the query's words
-   less stop words, OR'd, Porter-stemmed by FTS5; once the knowledge base holds 1000 chunks, words
-   in half or more of them are dropped, as BM25 weighs them at nothing. Each keyword hit gets its
-   distance too.
-3. Merge: `semantic`, `keyword`, or `hybrid` (found both ways), ordered by reciprocal-rank fusion,
-   which adds a hybrid's two ranks' shares, so it usually comes first (with a pool past about 60, a
-   hybrid ranked low in both lists can fall below one list's best).
-4. The cross-encoder scores the best `max(20, limit)`; `rerank_score` is the sigmoid of its logit.
-5. Keep results while each scores at least 0.3 of the one before and of the best, and at least one.
+A search ranks files and promoted memories, not chunks, and returns each one's text
+(`internal/memory/docsearch.go`, `passages.go`). A promoted memory is ranked as a short file is.
 
-As in Cloud, `limit` widens the pool but doesn't cap the reply. `context_search` then keeps the
-results within cosine distance 0.6, and past it any keyword or hybrid match the reranker scored
-(an unranked word match is any chunk sharing one of the query's words, so it isn't kept). Each search scan takes one of the store's search slots.
+1. Embed the query, ahead of the sweeps' batches.
+2. At the same time, search four ways, each in one of the store's search slots: the nearest 200 chunks
+   by cosine, the best 100 by keyword, and 50 files and memories each by their cards and by the words
+   of their whole text (BM25, a word in the title and facts counting 2.5 times). Keywords are the query's
+   words less stop words, OR'd, Porter-stemmed by FTS5; once an index holds 1000 rows, words in half
+   or more of them are dropped, as BM25 weighs them at nothing.
+3. Make two lists of candidate chunks, each merged by reciprocal-rank fusion (RRF): a *wide* one (36 from
+   each chunk search, at most 3 of one file, the best 56) and a *deep* one (the first 20 from each).
+4. The cross-encoder scores each candidate once, about 60 in all; `rerank_score` is the sigmoid of its
+   logit. A chunk's score blends its places in the merged and reranked orders (30/70 wide, 45/55
+   deep), and a file's is its best chunk's plus a fifth of its second's and third's.
+5. Merge three rankings of files by RRF, counting the same: by the wide list, by cards, by words. Go down
+   it until `limit` files, 8 at most, are chosen; the promoted memories passed on the way come back too,
+   5 at most, ahead of the files.
+6. Give each its text, up to 8,000 characters, until the search's room is spent (40,000 characters for
+   `knowledgebase_search`, 20,000 for `context_search`): all of it when it fits, else its first 350 and
+   passages, with `...` between. A file among the deep list's best 8 gets one passage around its deep
+   chunks; another, passages around its wide ones; one found with no candidate chunk, the 1,000
+   characters richest in the query's words, widened to fit.
+
+Text is put back together from the stored chunks: the prefix lines appear where they change, and the
+overlap once. A result's `id`, `distance`, `match_type` and `rerank_score` are its best chunk's; found
+with no candidate chunk, it has its first or densest chunk's id, its card's distance and no
+`rerank_score`. Scores may not descend, since the order is the merged one. Without the reranker, chunks
+keep their merged order.
+
+`context_search` keeps a file or memory whose card or a candidate chunk is within cosine distance 0.6,
+or with a keyword or hybrid match the reranker scored (an unranked word match is any chunk sharing one
+of the query's words, so it isn't kept).
+
+**`[knowledge_base] search = "chunks"`** searches as Meko Cloud's default does, and returns chunks: the
+nearest `max(20, limit)` by cosine and as many by keyword, merged by RRF, the best `max(20, limit)`
+reranked, kept while each scores at least 0.3 of the one before and of the best, and at least one. It's there while the two
+are compared, then goes.
 
 ## Context engine
 
@@ -144,8 +184,8 @@ On an 8-core Linux x64 machine, with the real models (`make bench`, `TestKnowled
 | What | Result |
 |---|---|
 | Indexing a 10 MB text file | 15,025 chunks; chunked in 0.9 s; embedded in 5 min 47 s, about 43 chunks a second (a 50 MiB file: about 30 minutes) |
-| `knowledgebase_search` with 10 MB of files | p50 433 ms, p95 735 ms |
-| `knowledgebase_search` with 50 MB (61,629 chunks) | p50 688 ms, p95 907 ms |
+| Search by chunks (`search = "chunks"`) with 10 MB of files | p50 433 ms, p95 735 ms |
+| Search by chunks with 50 MB (61,629 chunks) | p50 688 ms, p95 907 ms |
 | of which: vector scan (20 nearest) | p50 82 ms |
 | of which: keyword search (20) | p50 100 ms, p95 151 ms |
 | of which: reranking 20 generated chunks | p50 548 ms, p95 693 ms |

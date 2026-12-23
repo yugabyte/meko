@@ -87,17 +87,16 @@ func (s *Service) ContextSearch(ctx context.Context, r ContextSearch) (ContextRe
 		go func() {
 			defer wg.Done()
 			start := time.Now()
-			res, err := s.SearchKnowledge(ctx, r.DatapackID, r.Query, r.Limit)
+			res, err := s.searchKnowledge(ctx, r.DatapackID, r.Query, r.Limit, contextChars, s.kbMaxDistance)
 			if err != nil {
 				if s.sourceUnavailable("knowledge_base", err) {
 					return
 				}
 				res = []KBResult{}
 			}
-			kept := keptKB(res, s.kbMaxDistance)
-			step("knowledge_base_search", start, len(kept))
+			step("knowledge_base_search", start, len(res))
 			mu.Lock()
-			out.KnowledgeBase = kept
+			out.KnowledgeBase = res
 			mu.Unlock()
 		}()
 	}

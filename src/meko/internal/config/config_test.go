@@ -148,6 +148,19 @@ func TestConversationSearchDistance(t *testing.T) {
 	}
 }
 
+func TestKnowledgeBaseSearch(t *testing.T) {
+	for value, ok := range map[string]bool{"documents": true, "chunks": true, "": true, "files": false} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte("[knowledge_base]\nsearch = \""+value+"\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path, func(string) string { return "" }, Overrides{})
+		if ok != (err == nil) || ok && got.KnowledgeBase.Search != value {
+			t.Errorf("%q: %+v %v", value, got.KnowledgeBase, err)
+		}
+	}
+}
+
 func TestStorageLimit(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct {

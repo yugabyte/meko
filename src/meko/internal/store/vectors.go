@@ -49,6 +49,7 @@ var vecTables = []vecTable{
 	{"entities_vec", "entities", "user_id TEXT, agent_id TEXT, conversation_id TEXT"},
 	{"message_chunks_vec", "message_chunks", "conversation_id TEXT"},
 	{"kb_chunks_vec", "kb_chunks", "source TEXT"}, // on a database from before 0006, Migrate makes it
+	{"kb_cards_vec", "kb_cards", "source TEXT"},   // and from before 0017
 }
 
 // ensureRecordedVectors makes the vector tables that are missing once the embedding model is

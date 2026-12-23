@@ -274,10 +274,11 @@ func TestSplitTextAllocs(t *testing.T) {
 	refPack := func(text string) []string { return refPackLines(text, ChunkSize, ChunkOverlap) }
 	const csvPrefix = "Document: a\n\n"
 	csv := func(text string) []string {
-		chunks, err := extract(context.Background(), "a.csv", []byte(text))
+		d, err := extract(context.Background(), "a.csv", []byte(text))
 		if err != nil {
 			t.Fatal(err)
 		}
+		chunks := texts(d.Chunks)
 		for i, c := range chunks {
 			chunks[i] = strings.TrimPrefix(c, csvPrefix)
 		}
@@ -474,7 +475,7 @@ func TestChunkTextIsCapped(t *testing.T) {
 	if !strings.Contains(got[0], "…") {
 		t.Errorf("the heading wasn't cut: %.80q", got[0])
 	}
-	if c := capChunks([]string{"aa", "bb", "cc"}, 5); len(c) != 2 {
+	if c := capChunks([]Chunk{{Text: "aa"}, {Text: "bb"}, {Text: "cc"}}, 5); len(c) != 2 {
 		t.Errorf("capChunks kept %d", len(c))
 	}
 }

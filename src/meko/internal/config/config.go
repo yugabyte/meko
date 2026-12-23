@@ -144,6 +144,9 @@ type KnowledgeBase struct {
 	// alone may be from the query for context_search to keep it; a reranked keyword or hybrid match
 	// is kept past it. 0 means the default, tuned for the embedding model (internal/memory).
 	MaxDistance float64 `toml:"max_distance"`
+	// Search is what a knowledge-base search ranks and returns: "documents" (the default), files and
+	// promoted memories with as much of their text as fits, or "chunks", pieces of about 1000 characters.
+	Search string `toml:"search"`
 }
 
 // Update is the [update] table: how a release install updates itself.
@@ -510,6 +513,9 @@ func (c Config) validate() error {
 	}
 	if d := c.KnowledgeBase.MaxDistance; d < 0 || d > 2 {
 		return fmt.Errorf("knowledge_base.max_distance %g is out of range: use 0 to 2", d)
+	}
+	if k := c.KnowledgeBase.Search; k != "" && k != "documents" && k != "chunks" {
+		return fmt.Errorf("knowledge_base.search %q isn't one of \"documents\", \"chunks\"", k)
 	}
 	if u := c.CallHome.URL; u != "" {
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {

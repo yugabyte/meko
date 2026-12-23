@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+// Chunks is Read's chunks' texts.
+func Chunks(ctx context.Context, name string, data []byte) ([]string, error) {
+	d, err := Read(ctx, name, data)
+	return texts(d.Chunks), err
+}
+
+func texts(chunks []Chunk) []string {
+	out := make([]string, len(chunks))
+	for i, c := range chunks {
+		out[i] = c.Text
+	}
+	return out
+}
+
 // chunksOf is a file's chunks, failing the test on an error.
 func chunksOf(t *testing.T, name, data string) []string {
 	t.Helper()
@@ -199,7 +213,7 @@ func TestJSONSmallRecordsPacked(t *testing.T) {
 	if !strings.Contains(got[1], "id: 0\ntag: "+tag+"\n\nid: 1\ntag: "+tag) {
 		t.Errorf("records aren't packed: %.120q", got[1])
 	}
-	if n := total(got); n > 2*len(data) || len(got) > len(data)/ChunkSize*2 {
+	if n := len(strings.Join(got, "")); n > 2*len(data) || len(got) > len(data)/ChunkSize*2 {
 		t.Errorf("%d chunks, %d bytes, from a %d-byte file", len(got), n, len(data))
 	}
 	if last := got[len(got)-1]; !strings.Contains(last, "id: 4999") {
@@ -326,7 +340,7 @@ func TestJSONFallsBack(t *testing.T) {
 		"empty array":  `[]`,
 	} {
 		got := chunksOf(t, "f.json", data)
-		want := titledChunks("f", data)
+		want := texts(titledDocument("f", data).Chunks)
 		if strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("%s: %q, want the raw chunks %q", name, got, want)
 		}

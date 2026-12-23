@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yugabyte/meko/src/meko/internal/contextengine"
@@ -49,6 +50,12 @@ func TestSavings(t *testing.T) {
 	big := Savings(memory.ContextResults{KnowledgeBase: make([]memory.KBResult, 3), KnowledgeChunks: 2})
 	if big.Saved() != 0 || big.Baseline != 2000 {
 		t.Errorf("sending more than the baseline saves %d (baseline %d), want 0", big.Saved(), big.Baseline)
+	}
+	// A file's result counts by the chunks its text would be: 2,001 characters are three.
+	long := Savings(memory.ContextResults{KnowledgeBase: []memory.KBResult{{ChunkText: strings.Repeat("é", 2001)}, {}},
+		KnowledgeChunks: 14})
+	if long.Sent() != 4000 || long.Saved() != 10000 {
+		t.Errorf("a long result: sent %d, saved %d", long.Sent(), long.Saved())
 	}
 	if none := Savings(memory.ContextResults{KnowledgeChunks: 5}); none.TokensSaved != nil || none.Sent() != 0 {
 		t.Errorf("nothing sent: %+v", none)

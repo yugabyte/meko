@@ -18,8 +18,8 @@ import (
 // Answer limits.
 const (
 	answerTimeout      = 2 * time.Minute
-	answerPassages     = 10   // results an answer is written from
-	answerPassageChars = 2000 // of each result's text
+	answerPassages     = 10           // results an answer is written from
+	answerPassageChars = passageChars // of each result's text: a file's can be this long
 	answerQueryChars   = 1000
 )
 

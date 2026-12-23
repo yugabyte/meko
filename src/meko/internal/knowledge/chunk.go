@@ -232,8 +232,8 @@ const maxMeta = 200
 // "Section: h1 > h2", then the section's meta line if it has one. A blank title gives no
 // "Document:" line. The prefix counts toward the chunk's size and is repeated on every chunk of a
 // section that's cut.
-func sectionChunks(title string, sections []section) []string {
-	var out []string
+func sectionChunks(title string, sections []section) []Chunk {
+	var out []Chunk
 	if strings.TrimSpace(title) == "" {
 		title = ""
 	}
@@ -257,9 +257,7 @@ func sectionChunks(title string, sections []section) []string {
 			prefix += "\n"
 		}
 		size, overlap := room(prefix)
-		for _, c := range splitText(body, size, overlap) {
-			out = append(out, prefix+c)
-		}
+		out = append(out, layout(prefix, body, splitText(body, size, overlap))...)
 	}
 	return out
 }
@@ -271,26 +269,16 @@ func room(prefix string) (size, overlap int) {
 	return size, min(ChunkOverlap, size/4)
 }
 
-// titledChunks chunks a document with a title and no sections of its own (plain text, XML, a PDF):
-// one section, so every chunk says which document it's from.
-func titledChunks(title, text string) []string {
-	return sectionChunks(title, []section{{text: text}})
-}
-
 // titledLines chunks a CSV's lines (packLines) with "Document: <title>" on every chunk, or with no
 // prefix when the title is blank.
-func titledLines(title, text string) []string {
+func titledLines(title, text string) []Chunk {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return packLines(text, ChunkSize, ChunkOverlap)
+		return layout("", text, packLines(text, ChunkSize, ChunkOverlap))
 	}
 	prefix := "Document: " + shorten(title, maxHeading) + "\n\n"
 	size, overlap := room(prefix)
-	chunks := packLines(text, size, overlap)
-	for i, c := range chunks {
-		chunks[i] = prefix + c
-	}
-	return chunks
+	return layout(prefix, text, packLines(text, size, overlap))
 }
 
 // headings tracks the heading path while walking a document's headings.

@@ -1,0 +1,324 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+)
+
+// KBKey says which file or promoted memory a chunk or card belongs to: one of the two is set. (A
+// document id can't: a promoted memory's is its conversation, which others share.)
+type KBKey struct {
+	Document, Promoted int64
+}
+
+// Card is what a file's card row and whole-file keyword entry are made from.
+type Card struct {
+	Text  string // embedded
+	Title string // the title and facts, whose words count more
+	Body  string // the file's text
+}
+
+// AddCard gives a file that's being indexed, or that was finished without one, its card, to be
+// embedded, and indexes its words. A file that has one already keeps it. ErrNotFound when the file
+// is gone, or is waiting in the queue or FAILED.
+func (s *Store) AddCard(ctx context.Context, document int64, c Card) error {
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var dp string
+	err = tx.QueryRowContext(ctx, "SELECT datapack_id FROM kb_documents WHERE rowid = ? AND status IN (?, ?)",
+		document, DocProcessing, DocCompleted).Scan(&dp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = addCard(ctx, tx, dp, KBKey{Document: document}, c); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// addCard stores a card and its words, and returns its rowid, or 0 when key already has one.
+func addCard(ctx context.Context, tx *sql.Tx, datapack string, key KBKey, c Card) (int64, error) {
+	id := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: n != 0} }
+	res, err := tx.ExecContext(ctx, "INSERT INTO kb_cards(datapack_id, document_rowid, promoted_rowid, text) "+
+		"VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", datapack, id(key.Document), id(key.Promoted), c.Text)
+	if err != nil {
+		return 0, err
+	}
+	if n, rerr := res.RowsAffected(); rerr != nil || n == 0 {
+		return 0, rerr
+	}
+	rowid, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO kb_docs_fts(rowid, datapack_id, title, body) VALUES (?, ?, ?, ?)",
+		rowid, datapack, c.Title, c.Body)
+	return rowid, err
+}
+
+// embedCard stores a card's vector and marks it embedded.
+func embedCard(ctx context.Context, tx *sql.Tx, rowid int64, datapack string, file bool, blob []byte) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO kb_cards_vec(rowid, datapack_id, source, embedding) "+
+		"VALUES (?, ?, ?, ?)", rowid, datapack, kbSource(file), blob); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE kb_cards SET embedded = 1 WHERE rowid = ?", rowid)
+	return err
+}
+
+// PendingKBCards is up to limit cards that have no vector yet, oldest first.
+func (s *Store) PendingKBCards(ctx context.Context, limit int) ([]KBChunk, error) {
+	return s.pendingKB(ctx, "kb_cards", limit)
+}
+
+// PutKBCardVectors stores cards' vectors, and completes the files that were waiting only for theirs.
+// A card deleted meanwhile is skipped.
+func (s *Store) PutKBCardVectors(ctx context.Context, rowids []int64, vectors [][]float32) error {
+	dims, err := s.vectorDims(ctx)
+	if err != nil {
+		return err
+	}
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var docs []int64
+	for i, id := range rowids {
+		var blob []byte
+		if blob, err = vectorBlob(vectors[i], dims); err != nil {
+			return err
+		}
+		var dp string
+		var doc sql.NullInt64
+		err = tx.QueryRowContext(ctx, "SELECT datapack_id, document_rowid FROM kb_cards WHERE rowid = ? "+
+			"AND embedded = 0", id).Scan(&dp, &doc)
+		if errors.Is(err, sql.ErrNoRows) { // deleted meanwhile
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err = embedCard(ctx, tx, id, dp, doc.Valid, blob); err != nil {
+			return err
+		}
+		if doc.Valid {
+			docs = append(docs, doc.Int64)
+		}
+	}
+	if err = completeDocuments(ctx, tx, docs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// CardlessDocument is the first COMPLETED file after rowid after that has no card (it was indexed
+// before cards), or nil when there's none.
+func (s *Store) CardlessDocument(ctx context.Context, after int64) (*Document, error) {
+	d, err := s.documentWhere(ctx, s.r, "d.rowid > ? AND d.status = ? AND NOT EXISTS "+
+		"(SELECT 1 FROM kb_cards k WHERE k.document_rowid = d.rowid) ORDER BY d.rowid LIMIT 1", after, DocCompleted)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	return &d, err
+}
+
+// KBDocHit is a file or promoted memory found by its card or its words.
+type KBDocHit struct {
+	Key      KBKey
+	Distance float64 // its card's cosine distance from the query
+}
+
+// unfinishedRoom is how many times more rows a card or whole-file search takes than it was asked for,
+// since those of files still being indexed are dropped after it.
+const unfinishedRoom = 4
+
+// finishedCard keeps the cards of COMPLETED files, and promoted memories' that are embedded.
+const finishedCard = "JOIN kb_cards k ON k.rowid = hits.rowid AND k.embedded = 1 " +
+	"LEFT JOIN kb_documents d ON d.rowid = k.document_rowid WHERE (d.rowid IS NULL OR d.status = '" + DocCompleted + "')"
+
+// SearchKBCards is the datapack's k files and promoted memories whose cards are nearest to query,
+// nearest first.
+func (s *Store) SearchKBCards(ctx context.Context, datapack string, query []float32, k int) ([]KBDocHit, error) {
+	release, err := s.searchSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	dims, err := s.vectorDims(ctx)
+	if err != nil {
+		return nil, err
+	}
+	blob, err := vectorBlob(query, dims)
+	if err != nil {
+		return nil, err
+	}
+	return s.docHits(ctx, "WITH hits AS MATERIALIZED (SELECT rowid, distance FROM kb_cards_vec "+
+		"WHERE embedding MATCH ? AND k = ? AND datapack_id = ?) "+
+		"SELECT k.document_rowid, k.promoted_rowid, hits.distance FROM hits "+finishedCard+
+		" ORDER BY hits.distance, hits.rowid LIMIT ?", blob, min(max(k, 1)*unfinishedRoom, maxKNN), datapack, k)
+}
+
+// titleWeight is how much more a word in a file's title and facts counts than one in its text.
+const titleWeight = "2.5"
+
+// SearchKBDocuments is the datapack's k files and promoted memories whose whole text best matches any
+// of query's words, best first by BM25, leaving out the words SearchKBKeywords does. queryVector is
+// for their distances.
+func (s *Store) SearchKBDocuments(ctx context.Context, datapack, query string, queryVector []float32, k int) (
+	[]KBDocHit, error) {
+	release, err := s.searchSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	dims, err := s.vectorDims(ctx)
+	if err != nil {
+		return nil, err
+	}
+	blob, err := vectorBlob(queryVector, dims)
+	if err != nil {
+		return nil, err
+	}
+	terms, err := s.weighableKBTerms(ctx, kbDocsIndex, kbTerms(query))
+	if err != nil || len(terms) == 0 {
+		return nil, err
+	}
+	return s.docHits(ctx, "WITH hits AS (SELECT rowid, bm25(kb_docs_fts, 0.0, "+titleWeight+", 1.0) AS rank "+
+		"FROM kb_docs_fts WHERE kb_docs_fts MATCH ? ORDER BY rank LIMIT ?) "+
+		"SELECT k.document_rowid, k.promoted_rowid, "+
+		"vec_distance_cosine((SELECT v.embedding FROM kb_cards_vec v WHERE v.rowid = hits.rowid), ?) FROM hits "+
+		finishedCard+" ORDER BY hits.rank, hits.rowid LIMIT ?", kbDocsIndex.query(datapack, terms),
+		max(k, 1)*unfinishedRoom, blob, k)
+}
+
+// KBTermWeights is query's words, without stop words, each with how rare it is among all files (BM25's
+// inverse document frequency): the rarer, the more a passage holding it says.
+func (s *Store) KBTermWeights(ctx context.Context, query string) (map[string]float64, error) {
+	var rows float64
+	if err := s.r.QueryRowContext(ctx, kbDocsIndex.count).Scan(&rows); err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for _, t := range kbTerms(query) {
+		n, err := s.termRows(ctx, kbDocsIndex, t)
+		if err != nil {
+			return nil, err
+		}
+		out[t] = math.Log(1 + (rows-float64(n)+0.5)/(float64(n)+0.5))
+	}
+	return out, nil
+}
+
+// termRows is how many of the index's rows hold a term. MATCH counts them, so it's stemmed as they are.
+func (s *Store) termRows(ctx context.Context, x ftsIndex, term string) (n int, err error) {
+	// G202: fixed names, and the term is bound.
+	err = s.r.QueryRowContext(ctx, "SELECT count(*) FROM "+x.table+" WHERE "+x.table+" MATCH ?", //nolint:gosec
+		x.columns+":"+ftsQuote(term)).Scan(&n)
+	return n, err
+}
+
+func (s *Store) docHits(ctx context.Context, q string, args ...any) ([]KBDocHit, error) {
+	rows, err := s.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []KBDocHit
+	for rows.Next() {
+		var h KBDocHit
+		var doc, promoted sql.NullInt64
+		if err := rows.Scan(&doc, &promoted, &h.Distance); err != nil {
+			return nil, err
+		}
+		h.Key = KBKey{Document: doc.Int64, Promoted: promoted.Int64}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// KBPiece is one chunk of a file or promoted memory, for putting its text back together.
+type KBPiece struct {
+	Rowid int64
+	ID    string
+	Text  string
+	// Prefix and Overlap are ChunkText's; -1 when the chunk was indexed before they were kept.
+	Prefix, Overlap int
+}
+
+// KBSource is a file or promoted memory with its chunks, in order.
+type KBSource struct {
+	DocumentID string // as KBHit's
+	Metadata   map[string]any
+	Pieces     []KBPiece
+}
+
+// KBSourceOf is the datapack's file or promoted memory with its chunks, or ErrNotFound when it has
+// none (it was deleted meanwhile).
+func (s *Store) KBSourceOf(ctx context.Context, datapack string, key KBKey) (KBSource, error) {
+	where, id := "c.document_rowid = ?", key.Document
+	if key.Promoted != 0 {
+		where, id = "c.promoted_rowid = ?", key.Promoted
+	}
+	// G202: where is one of two fixed conditions, and every value is bound.
+	rows, err := s.r.QueryContext(ctx, "SELECT c.rowid, c.id, c.text, COALESCE(c.prefix_bytes, -1), "+ //nolint:gosec
+		"COALESCE(c.overlap_bytes, -1), COALESCE(d.id, p.conversation_id, ''), c.metadata FROM kb_chunks c"+kbHitJoins+
+		" WHERE "+where+" AND c.datapack_id = ? ORDER BY c.chunk_index, c.rowid", id, datapack)
+	if err != nil {
+		return KBSource{}, err
+	}
+	defer rows.Close()
+	var out KBSource
+	var meta string
+	for rows.Next() {
+		var p KBPiece
+		if err = rows.Scan(&p.Rowid, &p.ID, &p.Text, &p.Prefix, &p.Overlap, &out.DocumentID, &meta); err != nil {
+			return KBSource{}, err
+		}
+		out.Pieces = append(out.Pieces, p)
+	}
+	if err = rows.Err(); err != nil {
+		return KBSource{}, err
+	}
+	if len(out.Pieces) == 0 {
+		return KBSource{}, ErrNotFound
+	}
+	return out, json.Unmarshal([]byte(meta), &out.Metadata)
+}
+
+// ftsIndex is a keyword index of the knowledge base: its FTS5 table, the columns a query's words are
+// looked for in, and the count of its rows.
+type ftsIndex struct {
+	table, columns, count string
+}
+
+var (
+	kbChunksIndex = ftsIndex{"kb_chunks_fts", "text", "SELECT count(*) FROM kb_chunks WHERE embedded = 1"}
+	kbDocsIndex   = ftsIndex{"kb_docs_fts", "{title body}", "SELECT count(*) FROM kb_cards"}
+)
+
+// query is an FTS5 query for any of the terms within the datapack, each term quoted.
+func (x ftsIndex) query(datapack string, terms []string) string {
+	quoted := make([]string, len(terms))
+	for i, t := range terms {
+		quoted[i] = ftsQuote(t)
+	}
+	return "datapack_id:" + ftsQuote(datapack) + " AND " + x.columns + ":(" + strings.Join(quoted, " OR ") + ")"
+}
+
+func kbSource(file bool) string {
+	if file {
+		return "file"
+	}
+	return "memory"
+}

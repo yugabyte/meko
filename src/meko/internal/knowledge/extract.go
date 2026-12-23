@@ -30,17 +30,17 @@ func Deadline(size int64) time.Duration {
 	return 2*time.Minute + time.Duration(size/(10<<20))*time.Minute
 }
 
-// Chunks extracts a file's text and cuts it into chunks for embedding, by its type (its name's
-// extension). It returns ErrInvalid (wrapped, saying why) for bytes it can't read as their type,
-// ErrNoText when there's no text, and ctx's error when ctx ends first. A parser that panics on a
-// malformed file is an ErrInvalid too.
-func Chunks(ctx context.Context, filename string, data []byte) (chunks []string, err error) {
+// Read extracts a file's text and cuts it into chunks for embedding, by its type (its name's
+// extension), with its title and facts. It returns ErrInvalid (wrapped, saying why) for
+// bytes it can't read as their type, ErrNoText when there's no text, and ctx's error when ctx ends
+// first. A parser that panics on a malformed file is an ErrInvalid too.
+func Read(ctx context.Context, filename string, data []byte) (doc Document, err error) {
 	if _, err = TypeOf(filename); err != nil {
-		return nil, err
+		return Document{}, err
 	}
 	type result struct {
-		chunks []string
-		err    error
+		doc Document
+		err error
 	}
 	done := make(chan result, 1)
 	go func() {
@@ -51,93 +51,116 @@ func Chunks(ctx context.Context, filename string, data []byte) (chunks []string,
 			}
 			done <- r
 		}()
-		r.chunks, r.err = extract(ctx, filename, data)
+		r.doc, r.err = extract(ctx, filename, data)
 	}()
 	select {
 	case r := <-done:
-		chunks, err = r.chunks, r.err
+		doc, err = r.doc, r.err
 	case <-ctx.Done():
 		// PDF extraction checks ctx every 1024 operators and Markdown's heading finder between
 		// windows, so they mostly stop soon after; what runs meanwhile can't be stopped, and its
 		// result is dropped.
-		return nil, ctx.Err()
+		return Document{}, ctx.Err()
 	}
 	if err != nil {
-		return nil, err
+		return Document{}, err
 	}
-	chunks = capChunks(chunks, textCap(len(data)))
-	if len(chunks) == 0 {
-		return nil, ErrNoText
+	doc.Chunks = capChunks(doc.Chunks, textCap(len(data)))
+	if len(doc.Chunks) == 0 {
+		return Document{}, ErrNoText
 	}
-	return chunks, nil
+	return doc, nil
 }
 
 // total is how many bytes of text chunks hold.
-func total(chunks []string) int {
+func total(chunks []Chunk) int {
 	n := 0
 	for _, c := range chunks {
-		n += len(c)
+		n += len(c.Text)
 	}
 	return n
 }
 
 // capChunks keeps the chunks while their text adds up to at most limit bytes.
-func capChunks(chunks []string, limit int) []string {
+func capChunks(chunks []Chunk, limit int) []Chunk {
 	total := 0
 	for i, c := range chunks {
-		if total += len(c); total > limit {
+		if total += len(c.Text); total > limit {
 			return chunks[:i]
 		}
 	}
 	return chunks
 }
 
-func extract(ctx context.Context, filename string, data []byte) ([]string, error) {
+func extract(ctx context.Context, filename string, data []byte) (Document, error) {
 	ext := Ext(filename)
 	if ext == ".pdf" {
 		text, title, err := pdfDocument(ctx, data, textCap(len(data)))
 		if err != nil {
-			return nil, err
+			return Document{}, err
 		}
-		return titledChunks(titleOr(title, filename), text), nil
+		return titledDocument(titleOr(title, filename), text), nil
 	}
 	if !utf8.Valid(data) {
-		return nil, invalid("%s isn't UTF-8 text", filepath.Base(filename))
+		return Document{}, invalid("%s isn't UTF-8 text", filepath.Base(filename))
 	}
 	// Line ends become "\n": "\r\n", and a lone "\r" (classic Mac OS) too, or the file reads as one line.
 	text := strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(string(data), bom), "\r\n", "\n"), "\r", "\n")
 	switch ext {
 	case ".csv":
-		return titledLines(stem(filename), text), nil
+		d := Document{Title: stem(filename), Text: cutText(text, maxIndexedText)}
+		d.Chunks = titledLines(d.Title, text)
+		return d, nil
 	case ".md":
 		title, sections, err := markdownSections(ctx, text)
 		if err != nil {
-			return nil, err
+			return Document{}, err
 		}
-		return sectionChunks(titleOr(title, filename), sections), nil
+		return sectionedDocument(titleOr(title, filename), sections), nil
 	case ".html", ".htm":
 		title, sections, err := htmlSections(text)
 		if err != nil {
-			return nil, err
+			return Document{}, err
 		}
-		return sectionChunks(titleOr(title, filename), sections), nil
+		return sectionedDocument(titleOr(title, filename), sections), nil
 	case ".json":
 		title, sections, ok := jsonSections(text)
 		if !ok { // not JSON objects, or past jsonSections' limits: chunked as plain text is
-			return titledChunks(stem(filename), text), nil
+			return titledDocument(stem(filename), text), nil
 		}
-		chunks := sectionChunks(titleOr(title, filename), sections)
+		d := sectionedDocument(titleOr(title, filename), sections)
 		// No record has text ({"results": []}, [{}]): the file's text is all there is. Or its
 		// records' prefixes outweigh it, past the text cap: keep all its text.
-		if len(chunks) == 0 || total(chunks) > textCap(len(data)) {
-			return titledChunks(stem(filename), text), nil
+		if len(d.Chunks) == 0 || total(d.Chunks) > textCap(len(data)) {
+			return titledDocument(stem(filename), text), nil
 		}
-		return chunks, nil
+		return d, nil
 	case ".xml":
-		return titledChunks(stem(filename), text), nil
+		return titledDocument(stem(filename), text), nil
 	}
 	title, meta := textHeader(text)
-	return sectionChunks(titleOr(title, filename), []section{{meta: meta, text: text}}), nil
+	d := Document{Title: titleOr(title, filename), Meta: meta,
+		Text: cutText(afterOpening(text, title, meta), maxIndexedText)}
+	d.Chunks = sectionChunks(d.Title, []section{{meta: meta, text: text}})
+	return d, nil
+}
+
+// titledDocument is a document with a title and no sections of its own (plain text, XML, a PDF):
+// one section, so every chunk says which document it's from.
+func titledDocument(title, text string) Document {
+	return Document{Title: title, Text: cutText(text, maxIndexedText),
+		Chunks: sectionChunks(title, []section{{text: text}})}
+}
+
+// sectionedDocument is a document of sections. The facts of a document's only section are its own.
+func sectionedDocument(title string, sections []section) Document {
+	d := Document{Title: title, Chunks: sectionChunks(title, sections)}
+	if len(sections) == 1 && len(sections[0].path) == 0 {
+		d.Meta = sections[0].meta
+		sections = []section{{text: sections[0].text}}
+	}
+	d.Text = sectionsText(sections)
+	return d
 }
 
 // titleOr is title, or when it's blank, the file's name (stem).

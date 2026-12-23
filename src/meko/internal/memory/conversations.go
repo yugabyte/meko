@@ -519,7 +519,7 @@ func (s *Service) EmbedPending(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if kb < embedBatch {
+		if kb == 0 {
 			return nil
 		}
 	}

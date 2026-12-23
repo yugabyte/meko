@@ -17,7 +17,7 @@ func searchTools() []*tool {
 		params: []param{
 			{name: "query", typ: "string", required: true, desc: "What to find, in plain language."},
 			pConversation, pAgent, pDatapack,
-			{name: "limit", typ: "integer", def: 10, desc: "The most results per source."},
+			{name: "limit", typ: "integer", def: 10, desc: "The most results per source; of files, up to 8."},
 			{name: "force_source", typ: "string", def: "auto",
 				desc: "auto searches every source; conversation, memory or knowledge_base searches only that one."},
 			pFilters,
