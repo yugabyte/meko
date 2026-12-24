@@ -394,6 +394,25 @@ func TestShortLineAfterItsWords(t *testing.T) {
 	}
 }
 
+// A chunk that only repeats the one before stays a repeat, though its words come again far on: the
+// chunks between keep their place.
+func TestRepeatStaysInPlace(t *testing.T) {
+	closing := "that is how the night crew leaves it"
+	first, between, last := words(200, "step")+closing, words(150, "other")+"stop", closing+" once more"
+	body := first + "\n\n" + between + "\n\n" + between[100:] + "\n\n" + last
+	got := layout("", body, []string{first, closing, between, between[100:], last})
+	for i, want := range []int{0, len(closing), 0, 0, 0} {
+		if got[i].Overlap != want {
+			t.Errorf("chunk %d repeats %d bytes, want %d", i, got[i].Overlap, want)
+		}
+	}
+	// Its place decides what the next ones repeat.
+	got = layout("", body, []string{first, closing, between, between[len(between)-50:] + "\n\n" + between[100:]})
+	if got[3].Overlap != 50 {
+		t.Errorf("the chunk after a repeat repeats %d bytes, want 50", got[3].Overlap)
+	}
+}
+
 func TestLongTitleCut(t *testing.T) {
 	long := strings.Repeat("title ", 100_000)
 	for name, data := range map[string]string{
