@@ -197,9 +197,9 @@ func (p *packer) chunk() string {
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
-// packLines packs a CSV's lines into chunks of at most ChunkSize characters overlapping by
-// ChunkOverlap, as Meko Cloud's line splitter does (the header isn't repeated). A line longer than
-// a chunk is split like text.
+// packLines packs a CSV's lines into chunks of at most ChunkSize characters overlapping by ChunkOverlap, as
+// Meko Cloud's line splitter does (the header isn't repeated). A line longer than a chunk is split
+// like text.
 func packLines(text string) []string {
 	p := newPacker(text, "\n", ChunkSize, ChunkOverlap)
 	eachPiece(text, "\n", func(start, end int) {
@@ -216,18 +216,25 @@ func packLines(text string) []string {
 }
 
 // section is a run of a document's text under one heading path ("" for the text before the first
-// heading).
+// heading). meta, when set, is a line of short facts about it (a JSON record's source and date).
 type section struct {
 	path []string
+	meta string
 	text string
 }
 
+// maxMeta caps a section's meta line, in characters.
+const maxMeta = 200
+
 // sectionChunks chunks a document's sections, prefixing each chunk with the document's title and
 // its section's heading path, as Meko Cloud's Markdown chunker does: "Document: <title>" and
-// "Section: h1 > h2". The prefix counts toward the chunk's size and is repeated on every chunk of a
-// section that's cut.
-func sectionChunks(title string, sections []section) []string {
-	var out []string
+// "Section: h1 > h2". A blank title gives no "Document:" line. The prefix counts toward the chunk's
+// size and is repeated on every chunk of a section that's cut.
+func sectionChunks(title string, sections []section) []Chunk {
+	var out []Chunk
+	if strings.TrimSpace(title) == "" {
+		title = ""
+	}
 	title = shorten(title, maxHeading)
 	for _, s := range sections {
 		body := strings.TrimSpace(s.text)
@@ -244,10 +251,51 @@ func sectionChunks(title string, sections []section) []string {
 		if prefix != "" {
 			prefix += "\n"
 		}
-		room := max(ChunkSize-runes(prefix), minBody)
-		for _, c := range splitText(body, room, min(ChunkOverlap, room/4)) {
-			out = append(out, prefix+c)
+		size, overlap := room(prefix)
+		out = append(out, layout(prefix, body, splitText(body, size, overlap))...)
+	}
+	return out
+}
+
+// room is the chunk size and overlap a prefix leaves for text: the rest of ChunkSize, but at least
+// minBody, and an overlap of at most a quarter of it.
+func room(prefix string) (size, overlap int) {
+	size = max(ChunkSize-runes(prefix), minBody)
+	return size, min(ChunkOverlap, size/4)
+}
+
+// textChunks chunks text as it is, with no prefix: what the file is, its card says.
+func textChunks(text string) []Chunk {
+	text = strings.TrimSpace(text)
+	return layout("", text, splitText(text, ChunkSize, ChunkOverlap))
+}
+
+// recordChunks chunks a JSON file's sections with no prefix, each apart from the others. jsonSections
+// took the title, the records' names and their short fields out of the text, so each section starts
+// with its own, and the first with the file's title (or name): once, so a search still finds and
+// returns them.
+func recordChunks(title string, sections []section) []Chunk {
+	var out []Chunk
+	titled := title == ""
+	for _, s := range sections {
+		body := strings.TrimSpace(s.text)
+		if body == "" {
+			continue
 		}
+		var head []string
+		first, _, _ := strings.Cut(body, "\n")
+		if !titled && !strings.HasSuffix(first, title) { // short fields alone hold it already
+			head = append(head, title)
+		}
+		titled = true
+		head = append(head, s.path...)
+		if s.meta != "" {
+			head = append(head, s.meta)
+		}
+		if len(head) > 0 {
+			body = strings.Join(head, "\n") + "\n\n" + body
+		}
+		out = append(out, textChunks(body)...)
 	}
 	return out
 }

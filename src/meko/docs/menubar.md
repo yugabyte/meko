@@ -6,8 +6,8 @@ datapacks, this Meko's and the linked Meko Cloud's, as one list sorted by name:
 - **Filter** the list as you type, by name or description.
 - **Copy** a datapack's name.
 - **Open** one in Meko's web UI (or Meko Cloud's web app for one of Cloud's) with a double-click.
-- **Search** one: the results are memories, knowledge and conversation turns, and clicking one
-  copies its text.
+- **Search** one: the results are memories, knowledge and conversation turns, each cut to
+  the part around the question's words, and clicking one copies all its text.
 - **Chat** with one: each question is searched, and the user's own Claude Code writes an answer
   from the results, citing them, as the web UI's Search answers do
   ([memory-extraction.md](memory-extraction.md#search-answers)). Chat needs answers on

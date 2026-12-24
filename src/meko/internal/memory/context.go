@@ -87,17 +87,16 @@ func (s *Service) ContextSearch(ctx context.Context, r ContextSearch) (ContextRe
 		go func() {
 			defer wg.Done()
 			start := time.Now()
-			res, err := s.SearchKnowledge(ctx, r.DatapackID, r.Query, r.Limit)
+			res, err := s.searchKnowledge(ctx, r.DatapackID, r.Query, r.Limit, KnowledgeChars, s.kbMaxDistance)
 			if err != nil {
 				if s.sourceUnavailable("knowledge_base", err) {
 					return
 				}
 				res = []KBResult{}
 			}
-			kept := keptKB(res, s.kbMaxDistance)
-			step("knowledge_base_search", start, len(kept))
+			step("knowledge_base_search", start, len(res))
 			mu.Lock()
-			out.KnowledgeBase = kept
+			out.KnowledgeBase = res
 			mu.Unlock()
 		}()
 	}
@@ -170,12 +169,13 @@ func FilterRaw(ms []contextengine.Memory) []contextengine.Memory {
 // keptKB is the knowledge-base results context_search returns: those within maxDistance of the
 // query, and those the query's own words found (keyword or hybrid) however far their meaning is,
 // as Cloud keeps them, since a name or an id matches on its words while its chunk's embedding sits
-// far from a short query. Only a reranked word match is kept past the cutoff: unranked (the
-// reranker loading or down), word matches are every chunk sharing any one of the query's words.
+// far from a short query. Past the cutoff, a word match needs a rerank score of at least minWordScore:
+// unranked (the reranker loading or down) or below it, it's any chunk sharing one of the query's words.
 func keptKB(res []KBResult, maxDistance float64) []KBResult {
 	kept := []KBResult{}
 	for _, k := range res {
-		if k.Distance <= maxDistance || (k.MatchType != "semantic" && k.RerankScore != nil) {
+		if k.Distance <= maxDistance ||
+			(k.MatchType != "semantic" && k.RerankScore != nil && *k.RerankScore >= minWordScore) {
 			kept = append(kept, k)
 		}
 	}

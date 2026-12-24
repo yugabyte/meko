@@ -42,6 +42,9 @@ const (
 	// all-MiniLM-L6-v2 a paraphrased question measured 0.37 to 0.51 from the chunk that answered it,
 	// and unrelated chunks 0.87 to 0.99.
 	DefaultKBMaxDistance = 0.6
+	// minWordScore is the lowest rerank score that keeps a word match past that distance. Off-topic
+	// questions' word matches measured about 0.001 and less; a few files a question did need score as low.
+	minWordScore = 0.001
 	// chunkInsertBatch is how many chunks one write transaction stores, so indexing a large file
 	// never holds the writer for long.
 	chunkInsertBatch = 500
@@ -642,13 +645,17 @@ func (s *Service) kickIndexer() {
 }
 
 // RunIndexer indexes queued knowledge files until ctx ends: whenever one arrives, and every
-// indexSweep for any it missed. serve runs it, after RequeueInterrupted.
+// indexSweep for any it missed. In between it makes the cards of files indexed before there were any.
+// serve runs it, after RequeueInterrupted.
 func (s *Service) RunIndexer(ctx context.Context) {
 	tick := time.NewTicker(indexSweep)
 	defer tick.Stop()
 	for {
 		if err := s.IndexQueued(ctx); err != nil && ctx.Err() == nil && s.log != nil {
 			s.log.Warn("can't index knowledge files; retrying", "error", err)
+		}
+		if err := s.AddMissingCards(ctx); err != nil && ctx.Err() == nil && s.log != nil {
+			s.log.Warn("can't make knowledge files' cards; retrying", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -709,7 +716,7 @@ func (s *Service) index(ctx context.Context, d store.Document) error {
 	}
 	ectx, cancel := context.WithTimeout(ctx, knowledge.Deadline(d.SizeBytes))
 	defer cancel()
-	chunks, err := knowledge.Chunks(ectx, d.Filename, data)
+	doc, err := knowledge.Read(ectx, d.Filename, data)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err() // stopping: the next start queues it again
@@ -722,14 +729,25 @@ func (s *Service) index(ctx context.Context, d store.Document) error {
 	case err != nil:
 		return failInternal(err)
 	}
+	err = s.st.AddCard(ctx, d.Rowid, cardOf(doc))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil // deleted meanwhile, with its datapack
+	}
+	if err != nil {
+		return failInternal(err)
+	}
+	chunks := make([]store.ChunkText, len(doc.Chunks))
+	for i, c := range doc.Chunks {
+		chunks[i] = store.ChunkText(c)
+	}
 	for i := 0; i < len(chunks); i += chunkInsertBatch {
 		end := min(i+chunkInsertBatch, len(chunks))
 		err = s.st.AddChunks(ctx, d, i, chunks[i:end], end == len(chunks))
 		if errors.Is(err, store.ErrNotFound) {
-			return nil // deleted meanwhile, with its datapack
+			return nil
 		}
 		if err != nil {
-			return failInternal(err) // FailDocument drops the chunks already stored
+			return failInternal(err) // FailDocument drops the card and the chunks already stored
 		}
 		s.kickEmbedder()
 	}
@@ -740,12 +758,90 @@ func (s *Service) index(ctx context.Context, d store.Document) error {
 	return nil
 }
 
-// embedKnowledgeBatch embeds up to embedBatch knowledge-base chunks, behind any search's queries,
-// and says how many.
+func cardOf(d knowledge.Document) store.Card {
+	return store.Card{Text: d.Card(), Title: d.Heading(), Body: d.Text}
+}
+
+// maxWaitingCards is how many cards may wait for the embedder before the indexer stops adding them for
+// files indexed before cards: a new file's would wait behind them.
+const maxWaitingCards = 2 * embedBatch
+
+// AddMissingCards gives files indexed before cards theirs, oldest first, reading each file again; its
+// chunks stay as they are. It stops while a new file is indexed or enough cards wait for the embedder,
+// which wakes the indexer to go on.
+func (s *Service) AddMissingCards(ctx context.Context) error {
+	for n := 0; !s.cardsDone.Load(); n++ {
+		if n%embedBatch == 0 {
+			waiting, err := s.st.PendingKBCards(ctx, maxWaitingCards)
+			if err != nil || len(waiting)+embedBatch > maxWaitingCards { // the next embedBatch wouldn't fit
+				return err
+			}
+		}
+		if waiting, err := s.st.KBWaiting(ctx); err != nil || waiting {
+			return err
+		}
+		d, err := s.st.CardlessDocument(ctx, s.cardsAfter)
+		if err != nil {
+			return err
+		}
+		if d == nil { // none is ever added later: a new file gets its card with its chunks
+			s.cardsDone.Store(true)
+			return nil
+		}
+		card, err := s.missingCard(ctx, *d)
+		if err != nil {
+			return err
+		}
+		if err = s.st.AddCard(ctx, d.Rowid, card); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		s.cardsAfter = d.Rowid
+		s.kickEmbedder()
+	}
+	return nil
+}
+
+// missingCard is an indexed file's card, from the file, or when it can't be read any more from its name
+// and its chunks.
+func (s *Service) missingCard(ctx context.Context, d store.Document) (store.Card, error) {
+	data, err := s.files.Read(d.DatapackID, d.ContentHash)
+	if err == nil {
+		ectx, cancel := context.WithTimeout(ctx, knowledge.Deadline(d.SizeBytes))
+		defer cancel()
+		var doc knowledge.Document
+		if doc, err = knowledge.Read(ectx, d.Filename, data); err == nil {
+			return cardOf(doc), nil
+		}
+	}
+	if ctx.Err() != nil {
+		return store.Card{}, ctx.Err()
+	}
+	if s.log != nil {
+		s.log.Info("made a knowledge file's card from its chunks: the file can't be read", "document_id", d.ID)
+	}
+	src, err := s.st.KBSourceOf(ctx, d.DatapackID, store.KBKey{Document: d.Rowid}, nil)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return store.Card{}, err
+	}
+	return cardOf(knowledge.Untitled(d.Filename, string(rebuild(d.Filename, src.Pieces).text))), nil
+}
+
+// embedKnowledgeBatch embeds up to embedBatch cards, or when none waits knowledge-base chunks, behind
+// any search's queries, and says how many.
 func (s *Service) embedKnowledgeBatch(ctx context.Context) (int, error) {
-	pending, err := s.st.PendingKBChunks(ctx, embedBatch)
-	if err != nil || len(pending) == 0 {
+	pending, err := s.st.PendingKBCards(ctx, embedBatch)
+	if err != nil {
 		return 0, err
+	}
+	put := s.st.PutKBCardVectors
+	if !s.cardsDone.Load() {
+		defer s.kickIndexer()
+	}
+	if len(pending) == 0 {
+		put = s.st.PutKBChunkVectors
+		if pending, err = s.st.PendingKBChunks(ctx, embedBatch); err != nil || len(pending) == 0 {
+			return 0, err
+		}
 	}
 	texts := make([]string, len(pending))
 	ids := make([]int64, len(pending))
@@ -756,7 +852,7 @@ func (s *Service) embedKnowledgeBatch(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, s.contextEngineErr(err)
 	}
-	return len(pending), s.st.PutKBChunkVectors(ctx, ids, vecs)
+	return len(pending), put(ctx, ids, vecs)
 }
 
 // KBResult is a knowledge-base search result in Cloud's shape: a file's chunk, or a promoted memory
@@ -771,19 +867,22 @@ type KBResult struct {
 	// RerankScore is the cross-encoder's 0-1 score; absent when the reranker couldn't run, as in Cloud.
 	RerankScore *float64 `json:"rerank_score,omitempty"`
 	Rank        *float64 `json:"rank,omitempty"` // a keyword or hybrid match's BM25 score
+
+	rowid int64 // the chunk's
+	key   store.KBKey
 }
 
-// SearchKnowledge searches a datapack's knowledge base as Meko Cloud does:
-//   - The nearest max(20, limit) chunks by cosine, and as many by keyword (BM25), each with its
-//     distance, merged and tagged semantic, keyword or hybrid.
-//   - The cross-encoder scores the best of them (by reciprocal-rank fusion; at most
-//     max(maxReranked, limit)), sigmoid-mapped to 0-1, best first.
-//   - Results stay while each scores at least trimRatio of the one before and of the best, and at
-//     least one stays.
-//
-// limit widens the pool but doesn't cap the reply, as in Cloud. If the reranker can't run, the
-// candidates come back in fused order, untrimmed, without a rerank score, as Cloud falls back.
+// SearchKnowledge searches a datapack's knowledge base for knowledgebase_search: its files and promoted
+// memories that best answer query, best first, limit files at most, with up to KnowledgeChars of their
+// text in all. With [knowledge_base] search = "chunks" it ranks chunks instead (searchChunks).
 func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, limit int) ([]KBResult, error) {
+	return s.searchKnowledge(ctx, datapack, query, limit, KnowledgeChars, 0)
+}
+
+// searchKnowledge is SearchKnowledge with chars of text in all, and with within set only the results
+// context_search keeps at that distance.
+func (s *Service) searchKnowledge(ctx context.Context, datapack, query string, limit, chars int, within float64) (
+	[]KBResult, error) {
 	if strings.TrimSpace(query) == "" {
 		return nil, fmt.Errorf("%w: query must not be empty", ErrBadRequest)
 	}
@@ -794,12 +893,34 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	if err != nil {
 		return nil, s.contextEngineErr(err)
 	}
+	if !s.kbChunks {
+		return s.searchDocuments(ctx, datapack, query, vecs[0], limit, chars, within)
+	}
+	res, err := s.searchChunks(ctx, datapack, query, vecs[0], limit)
+	if err != nil || within <= 0 {
+		return res, err
+	}
+	return keptKB(res, within), nil
+}
+
+// searchChunks ranks chunks as Meko Cloud does:
+//   - The nearest max(20, limit) chunks by cosine, and as many by keyword (BM25), each with its
+//     distance, merged and tagged semantic, keyword or hybrid.
+//   - The cross-encoder scores the best of them (by reciprocal-rank fusion; at most
+//     max(maxReranked, limit)), sigmoid-mapped to 0-1, best first.
+//   - Results stay while each scores at least trimRatio of the one before and of the best, and at
+//     least one stays.
+//
+// limit widens the pool but doesn't cap the reply, as in Cloud. If the reranker can't run, the
+// candidates come back in fused order, untrimmed, without a rerank score, as Cloud falls back.
+func (s *Service) searchChunks(ctx context.Context, datapack, query string, vec []float32, limit int) (
+	[]KBResult, error) {
 	pool := max(kbPool, limit)
-	semantic, err := s.st.SearchKBVectors(ctx, datapack, vecs[0], pool)
+	semantic, err := s.st.SearchKBVectors(ctx, datapack, vec, pool)
 	if err != nil {
 		return nil, err
 	}
-	keyword, err := s.st.SearchKBKeywords(ctx, datapack, query, vecs[0], pool)
+	keyword, err := s.st.SearchKBKeywords(ctx, datapack, query, vec, pool)
 	if err != nil {
 		return nil, err
 	}
@@ -812,6 +933,22 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 	for i, c := range top {
 		texts[i] = c.ChunkText
 	}
+	scores, err := s.rerank(ctx, query, texts)
+	if err != nil {
+		return nil, err
+	}
+	if scores == nil {
+		return cands, nil
+	}
+	for i := range top {
+		top[i].RerankScore = &scores[i]
+	}
+	sort.SliceStable(top, func(i, j int) bool { return *top[i].RerankScore > *top[j].RerankScore })
+	return trimResults(top), nil
+}
+
+// rerank is the cross-encoder's 0-1 score of each text for query, or nil when it can't run now.
+func (s *Service) rerank(ctx context.Context, query string, texts []string) ([]float64, error) {
 	scores, err := s.eng.Rerank(ctx, query, texts)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -824,14 +961,13 @@ func (s *Service) SearchKnowledge(ctx context.Context, datapack, query string, l
 				s.log.Warn("couldn't rerank knowledge-base results; returning them unranked", "error", err)
 			}
 		}
-		return cands, nil
+		return nil, nil
 	}
-	for i := range top {
-		v := 1 / (1 + math.Exp(-scores[i]))
-		top[i].RerankScore = &v
+	out := make([]float64, len(scores))
+	for i, v := range scores {
+		out[i] = 1 / (1 + math.Exp(-v))
 	}
-	sort.SliceStable(top, func(i, j int) bool { return *top[i].RerankScore > *top[j].RerankScore })
-	return trimResults(top), nil
+	return out, nil
 }
 
 // fuse merges the vector and keyword candidates, ordered by reciprocal-rank fusion (ties by
@@ -853,7 +989,7 @@ func fuse(semantic, keyword []store.KBHit) []KBResult {
 			return
 		}
 		c := &cand{r: KBResult{ID: h.ID, ChunkText: h.Text, DocumentID: h.DocumentID, MetadataFilters: h.Metadata,
-			Distance: h.Distance, MatchType: kind, Rank: h.Rank}, fused: score}
+			Distance: h.Distance, MatchType: kind, Rank: h.Rank, rowid: h.Rowid, key: h.Key}, fused: score}
 		if c.r.MetadataFilters == nil {
 			c.r.MetadataFilters = map[string]any{}
 		}

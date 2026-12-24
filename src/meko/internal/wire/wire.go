@@ -4,8 +4,10 @@ package wire
 
 import (
 	"time"
+	"unicode/utf8"
 
 	"github.com/yugabyte/meko/src/meko/internal/contextengine"
+	"github.com/yugabyte/meko/src/meko/internal/knowledge"
 	"github.com/yugabyte/meko/src/meko/internal/memory"
 	"github.com/yugabyte/meko/src/meko/internal/store"
 )
@@ -225,14 +227,19 @@ func (t TokenSavings) Saved() int {
 }
 
 // Savings estimates a context_search's savings as Meko Cloud does. What it sent is 1000 tokens a
-// knowledge-base result, 200 a memory, and 1000 when past conversations matched. Its saving is
-// against the whole knowledge base (Baseline). Each source's own saving is against the knowledge
-// results' tokens when the knowledge base returned some (total_tokens), else the same baseline.
+// knowledge-base chunk's worth of text (a file's result can hold several), 200 a memory, and 1000
+// when past conversations matched. Its saving is against the whole knowledge base (Baseline). Each
+// source's own saving is against the knowledge results' tokens when the knowledge base returned some
+// (total_tokens), else the same baseline.
 func Savings(r memory.ContextResults) TokenSavings {
+	kbSent := 0
+	for _, k := range r.KnowledgeBase {
+		kbSent += kbChunkTokens * max(1, (utf8.RuneCountInString(k.ChunkText)+knowledge.ChunkSize-1)/knowledge.ChunkSize)
+	}
 	total := defaultBaselineTokens
 	switch {
 	case len(r.KnowledgeBase) > 0:
-		total = len(r.KnowledgeBase) * kbChunkTokens
+		total = kbSent
 	case r.KnowledgeChunks > 0:
 		total = r.KnowledgeChunks * kbChunkTokens
 	}
@@ -245,7 +252,7 @@ func Savings(r memory.ContextResults) TokenSavings {
 		return &SourceSavings{TokensSent: sent, TokensSaved: max(0, total-sent)}
 	}
 	if len(r.KnowledgeBase) > 0 {
-		out.KnowledgeBase = source(len(r.KnowledgeBase) * kbChunkTokens)
+		out.KnowledgeBase = source(kbSent)
 	}
 	if len(r.Memory) > 0 {
 		out.Memory = source(len(r.Memory) * memoryTokens)

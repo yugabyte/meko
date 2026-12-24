@@ -111,9 +111,9 @@ func TestKnowledgeBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var chunks []string
+		var chunks []store.ChunkText
 		for n := 0; n < 10<<20; n += 900 {
-			chunks = append(chunks, text(1000))
+			chunks = append(chunks, store.ChunkText{Text: text(1000)})
 		}
 		for i := 0; i < len(chunks); i += 500 {
 			end := min(i+500, len(chunks))

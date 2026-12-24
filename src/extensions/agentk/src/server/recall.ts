@@ -2,6 +2,7 @@ import type { MekoSearch, SearchResult } from '../shared/types.js';
 import { run, type Db } from './db.js';
 import type { IssueText } from './github.js';
 import { isDesignLine } from './design.js';
+import { clip, excerpt } from '../shared/excerpt.js';
 import { MIN_MEMORY_SCORE } from './mekosavings.js';
 import { mekoDatapackLineId } from './prompts.js';
 
@@ -60,15 +61,6 @@ export function withoutMekoLines(body: string): string {
     .trim();
 }
 
-/** Cuts text to at most `max` characters, at a word when there is one near the end. */
-export function clip(text: string, max: number): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  if (t.length <= max) return t;
-  const cut = t.slice(0, max - 1);
-  const space = cut.lastIndexOf(' ');
-  return `${space > max * 0.6 ? cut.slice(0, space) : cut}…`;
-}
-
 /** The search query, on one line: the session's name and task, and the title and start of each issue it names. */
 export function recallQuery(name: string, task: string, issues: ({ number: number } & IssueText)[]): string {
   const parts = [name.trim(), task.trim()].filter((p, i, all) => p && all.indexOf(p) === i);
@@ -80,13 +72,16 @@ export function recallQuery(name: string, task: string, issues: ({ number: numbe
 }
 
 /**
- * The results worth giving Claude: up to MAX_KB_ITEMS knowledge-base items first (promoted on
- * purpose), then memories scoring at least MIN_MEMORY_SCORE, best first. Conversation-cache hits
- * are left out: they're replies to other sessions' questions. Duplicates (same id, or same text)
- * are dropped, and the items are capped in number and in size.
+ * The results worth giving Claude: the MAX_KB_ITEMS most relevant knowledge-base items first, of all
+ * the datapacks (Meko puts promoted memories before files, whatever their relevance), in Meko's order,
+ * then memories scoring at least MIN_MEMORY_SCORE, best first. Conversation-cache hits are left out:
+ * they're replies to other sessions' questions. Duplicates (same id, or same text) are dropped, and the
+ * items are capped in number and in size. A longer knowledge-base item is cut around the query's words.
  */
-export function pickResults(results: SearchResult[]): SearchResult[] {
-  const kb = results.filter((r) => r.source === 'knowledge_base').slice(0, MAX_KB_ITEMS);
+export function pickResults(results: SearchResult[], query = ''): SearchResult[] {
+  const found = results.filter((r) => r.source === 'knowledge_base');
+  const best = new Set([...found].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, MAX_KB_ITEMS));
+  const kb = found.filter((r) => best.has(r)); // in Meko's order
   const memories = results
     .filter((r) => r.source === 'memory' && (r.score === null || r.score >= MIN_MEMORY_SCORE))
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -100,7 +95,7 @@ export function pickResults(results: SearchResult[]): SearchResult[] {
     if ((r.id && ids.has(r.id)) || texts.has(key)) continue;
     const room = Math.min(ITEM_CHARS, TOTAL_CHARS - total);
     if (flat.length > room && room < 40) break; // it would be cut to almost nothing
-    const text = clip(flat, room);
+    const text = r.source === 'knowledge_base' ? excerpt(flat, query, room) : clip(flat, room);
     if (r.id) ids.add(r.id);
     texts.add(key);
     out.push({ ...r, text });
@@ -146,7 +141,7 @@ export async function runRecall(name: string, task: string, src: RecallSource): 
     .filter((i): i is { number: number } & IssueText => !!i);
   const query = recallQuery(name, task, issues);
   const found = await src.search(query);
-  const items = pickResults(found.results);
+  const items = pickResults(found.results, query);
   return { text: formatRecall(items), results: items.length, tokensSaved: found.tokensSaved };
 }
 

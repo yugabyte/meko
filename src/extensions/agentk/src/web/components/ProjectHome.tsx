@@ -14,6 +14,7 @@ import {
   type SearchResult,
   type Session,
 } from '../../shared/types';
+import { excerpt } from '../../shared/excerpt';
 import { LOGIN_PLACEHOLDER, expandBranchPrefix } from '../../shared/branches';
 import { api, errorMessage } from '../api';
 import { useIsMobile, useTouch } from '../hooks/useMedia';
@@ -324,9 +325,31 @@ function fmt(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
 }
 
+/** How much of a result shows until it's opened, in characters: a knowledge-base one can be a file's text. */
+const RESULT_CHARS = 500;
+
+function Result({ result, query }: { result: SearchResult; query: string }) {
+  const [open, setOpen] = useState(false);
+  const long = result.text.length > RESULT_CHARS;
+  return (
+    <div className="result">
+      <div className="result-meta">
+        <span className="tag shared">{SOURCE_LABEL[result.source]}</span>
+        {result.datapackName && <span className="mono muted small">{result.datapackName}</span>}
+      </div>
+      <p>{long && !open ? excerpt(result.text, query, RESULT_CHARS) : result.text}</p>
+      {long && (
+        <button className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function SearchBox({ projectId }: { projectId: string }) {
   const [q, setQ] = useState('');
-  const [results, setResults] = useState<SearchResult[] | null>(null);
+  const [found, setFound] = useState<{ query: string; results: SearchResult[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -336,7 +359,8 @@ function SearchBox({ projectId }: { projectId: string }) {
     setBusy(true);
     setError(null);
     try {
-      setResults(await api.search(projectId, q.trim()));
+      const query = q.trim();
+      setFound({ query, results: await api.search(projectId, query) });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -359,18 +383,10 @@ function SearchBox({ projectId }: { projectId: string }) {
         </button>
       </form>
       <ErrorText error={error} />
-      {results && (
+      {found && (
         <div className="results">
-          {results.length === 0 && <p className="muted">No matches in this project’s datapacks.</p>}
-          {results.map((r, i) => (
-            <div className="result" key={i}>
-              <div className="result-meta">
-                <span className="tag shared">{SOURCE_LABEL[r.source]}</span>
-                {r.datapackName && <span className="mono muted small">{r.datapackName}</span>}
-              </div>
-              <p>{r.text}</p>
-            </div>
-          ))}
+          {found.results.length === 0 && <p className="muted">No matches in this project’s datapacks.</p>}
+          {found.results.map((r, i) => <Result key={`${found.query}:${i}`} result={r} query={found.query} />)}
         </div>
       )}
     </div>

@@ -231,7 +231,8 @@ func TestPackLinesMatchesReference(t *testing.T) {
 			b.WriteString(strings.Repeat("\r", rng.IntN(3)/2+rng.IntN(5)/4))
 		}
 		text := b.String()
-		if got, want := packLines(text), refPackLines(text); !slices.Equal(got, want) {
+		got, want := packLines(text), refPackLines(text, ChunkSize, ChunkOverlap)
+		if !slices.Equal(got, want) {
 			t.Errorf("packLines(%q):\n got %q\nwant %q", text, got, want)
 		}
 	}
@@ -252,7 +253,8 @@ func FuzzSplitText(f *testing.F) {
 func FuzzPackLines(f *testing.F) {
 	f.Add("name,city\nAda,London\r\nBob,Paris\r")
 	f.Fuzz(func(t *testing.T, text string) {
-		if got, want := packLines(text), refPackLines(text); !slices.Equal(got, want) {
+		got, want := packLines(text), refPackLines(text, ChunkSize, ChunkOverlap)
+		if !slices.Equal(got, want) {
 			t.Errorf("packLines(%q):\n got %q\nwant %q", text, got, want)
 		}
 	})
@@ -267,14 +269,18 @@ func FuzzPackLines(f *testing.F) {
 func TestSplitTextAllocs(t *testing.T) {
 	split := func(text string) []string { return splitText(text, ChunkSize, ChunkOverlap) }
 	refSplit := func(text string) []string { return refSplitText(text, ChunkSize, ChunkOverlap) }
+	pack := packLines
+	refPack := func(text string) []string { return refPackLines(text, ChunkSize, ChunkOverlap) }
 	csv := func(text string) []string {
-		chunks, err := extract(context.Background(), "a.csv", []byte(text))
+		d, err := extract(context.Background(), "a.csv", []byte(text))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return chunks
+		return texts(d.Chunks)
 	}
-	refCSV := func(text string) []string { return refPackLines(strings.ReplaceAll(text, "\r\n", "\n")) }
+	refCSV := func(text string) []string {
+		return refPack(strings.ReplaceAll(text, "\r\n", "\n"))
+	}
 	for _, c := range []struct {
 		name      string
 		unit      string // repeated to make the text
@@ -284,7 +290,7 @@ func TestSplitTextAllocs(t *testing.T) {
 		{"a character, then a space", "[ ", split, refSplit},
 		{"a character, then a newline", "[\n", split, refSplit},
 		{"short words", "abcd ", split, refSplit},
-		{"CSV of one-character lines", "[\n", packLines, refPackLines},
+		{"CSV of one-character lines", "[\n", pack, refPack},
 		{"CRLF CSV of one-character lines", "[\r\n", csv, refCSV},
 	} {
 		text := func(size int) string { return strings.Repeat(c.unit, size/len(c.unit)) }
@@ -362,9 +368,11 @@ func TestChunksByType(t *testing.T) {
 		t.Errorf("scripts or styles leaked into the text:\n%s", joined)
 	}
 
-	// JSON and XML are chunked as they are; text loses its BOM and CRs.
+	// Text, XML and JSON chunks have no prefix, and JSON's start with its title; text loses
+	// its BOM and CRs, and JSON that isn't objects is chunked as text is.
 	for name, c := range map[string]struct{ data, want string }{
-		"a.json": {`{"k": "v"}`, `{"k": "v"}`},
+		"a.json": {`{"k": "v"}`, "a\n\nk: v"},
+		"b.json": {`[1, 2]`, "[1, 2]"},
 		"a.xml":  {"<a>b</a>", "<a>b</a>"},
 		"a.txt":  {"\ufeffhi\r\nthere", "hi\nthere"},
 	} {
@@ -456,7 +464,7 @@ func TestChunkTextIsCapped(t *testing.T) {
 	if !strings.Contains(got[0], "…") {
 		t.Errorf("the heading wasn't cut: %.80q", got[0])
 	}
-	if c := capChunks([]string{"aa", "bb", "cc"}, 5); len(c) != 2 {
+	if c := capChunks([]Chunk{{Text: "aa"}, {Text: "bb"}, {Text: "cc"}}, 5); len(c) != 2 {
 		t.Errorf("capChunks kept %d", len(c))
 	}
 }

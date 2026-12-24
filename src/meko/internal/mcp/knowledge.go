@@ -20,9 +20,11 @@ func knowledgeTools() []*tool {
 		{
 			name: "knowledgebase_search", title: "Search Knowledge Base", kind: readOnly, failCode: "search_failed",
 			desc: "Search the datapack's knowledge base: its uploaded files and its promoted memories, by meaning " +
-				"and keywords, reranked by relevance. Results carry chunk_text, document_id, distance, match_type " +
-				"and a 0-1 rerank_score; a promoted memory's metadata_filters has source \"memory\" and its " +
-				"memory_id. Hits carry no filename.",
+				"and keywords, best first, promoted memories before files. Each result is one of them: chunk_text " +
+				"holds all of its text, or a long file's start and the passages that fit the query, with \"...\" " +
+				"where text is left out (up to 8,000 characters each, 40,000 in all). It also carries " +
+				"document_id, distance, match_type and usually a 0-1 rerank_score; a promoted memory's " +
+				"metadata_filters has source \"memory\" and its memory_id. Hits carry no filename." + answerRules,
 			params: []param{
 				{name: "query", typ: "string", required: true, desc: "What to find, in plain language."},
 				pConversation,
@@ -30,7 +32,7 @@ func knowledgeTools() []*tool {
 					desc: "The datapack (UUID). Blank uses the default datapack."},
 				pAgent,
 				{name: "limit", typ: "integer", def: 10,
-					desc: "Widens the candidates searched; how many results come back depends on how well they match."},
+					desc: "The most files to return, up to 8. Fewer send less text."},
 				{name: "skip_conversation", typ: "boolean", def: false, desc: "Ignored; kept for clients that send it."},
 			},
 			run: knowledgeSearch,

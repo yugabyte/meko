@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yugabyte/meko/src/meko/internal/config"
@@ -39,6 +40,9 @@ type Service struct {
 	kbMaxDistance   float64
 	kick            chan struct{}
 	indexKick       chan struct{}
+	cardsAfter      int64       // the last file AddMissingCards looked at; the indexer's alone
+	cardsDone       atomic.Bool // no file indexed before cards is left without one
+	kbChunks        bool
 	files           *knowledge.Files
 	fileMu          sync.Mutex // a file's bytes and its row change together: storing one, deleting one
 	tickets         *tickets
@@ -75,6 +79,8 @@ type Options struct {
 	// KBMaxDistance is context_search's cutoff for knowledge-base results; 0 means
 	// DefaultKBMaxDistance.
 	KBMaxDistance float64
+	// KBChunks makes knowledge-base search rank and return chunks ([knowledge_base] search = "chunks").
+	KBChunks bool
 	// FilesDir is where knowledge files' bytes live (paths.Layout.KnowledgeFiles).
 	FilesDir string
 	// BaseURL is this server's, http://127.0.0.1:<port>, for the upload and download links it gives.
@@ -101,7 +107,7 @@ func New(st *store.Store, eng *contextengine.Client, o Options) *Service {
 		o.MaxContentBytes = config.Default().Storage.MaxContentBytes()
 	}
 	return &Service{st: st, eng: eng, userID: o.UserID, log: o.Log, noContextEngine: o.NoContextEngine,
-		child: o.ContextEngineChild, maxDistance: o.MaxDistance, kbMaxDistance: o.KBMaxDistance,
+		child: o.ContextEngineChild, maxDistance: o.MaxDistance, kbMaxDistance: o.KBMaxDistance, kbChunks: o.KBChunks,
 		kick: make(chan struct{}, 1), indexKick: make(chan struct{}, 1), files: knowledge.NewFiles(o.FilesDir),
 		tickets: &tickets{m: map[string]*ticket{}}, baseURL: strings.TrimSuffix(o.BaseURL, "/"),
 		keepDeleted: o.KeepDeletedFiles, extractKick: make(chan struct{}, 1), testHarness: o.ExtractorHarness,

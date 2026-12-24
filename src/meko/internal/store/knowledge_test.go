@@ -23,6 +23,14 @@ func addDoc(t *testing.T, s *Store, dp, hash, name string) Document {
 
 func hashOf(c byte) string { return strings.Repeat(string(c), 64) }
 
+func chunkTexts(texts ...string) []ChunkText {
+	out := make([]ChunkText, len(texts))
+	for i, t := range texts {
+		out[i] = ChunkText{Text: t}
+	}
+	return out
+}
+
 // indexDoc claims the next queued file, chunks it and embeds the chunks with vecs.
 func indexDoc(t *testing.T, s *Store, texts []string, vecs [][]float32) Document {
 	t.Helper()
@@ -31,7 +39,7 @@ func indexDoc(t *testing.T, s *Store, texts []string, vecs [][]float32) Document
 	if err != nil || d == nil {
 		t.Fatalf("claim: %v %v", d, err)
 	}
-	if err = s.AddChunks(ctx, *d, 0, texts, true); err != nil {
+	if err = s.AddChunks(ctx, *d, 0, chunkTexts(texts...), true); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := s.PendingKBChunks(ctx, len(texts))
@@ -76,10 +84,10 @@ func TestDocumentsLifecycle(t *testing.T) {
 	if err != nil || c.ID != d.ID || c.Status != DocProcessing {
 		t.Fatalf("claim %+v %v", c, err)
 	}
-	if err = s.AddChunks(ctx, *c, 0, []string{"alpha beta", "gamma delta"}, false); err != nil {
+	if err = s.AddChunks(ctx, *c, 0, chunkTexts([]string{"alpha beta", "gamma delta"}...), false); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.AddChunks(ctx, *c, 2, []string{"epsilon"}, true); err != nil {
+	if err = s.AddChunks(ctx, *c, 2, chunkTexts([]string{"epsilon"}...), true); err != nil {
 		t.Fatal(err)
 	}
 	pending, _ := s.PendingKBChunks(ctx, 2)
@@ -171,7 +179,7 @@ func TestDocumentsFailRequeueAndRecover(t *testing.T) {
 	s := openMem(t)
 	d := addDoc(t, s, "a", hashOf('1'), "bad.pdf")
 	c, _ := s.ClaimDocument(ctx)
-	if err := s.AddChunks(ctx, *c, 0, []string{"partial"}, false); err != nil {
+	if err := s.AddChunks(ctx, *c, 0, chunkTexts([]string{"partial"}...), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.FailDocument(ctx, c.Rowid, "the PDF is encrypted"); err != nil {
@@ -185,7 +193,7 @@ func TestDocumentsFailRequeueAndRecover(t *testing.T) {
 		t.Errorf("a failed file's chunks stayed: %+v", p)
 	}
 	// AddChunks refuses a file that isn't PROCESSING.
-	if err := s.AddChunks(ctx, *c, 1, []string{"late"}, true); !errors.Is(err, ErrNotFound) {
+	if err := s.AddChunks(ctx, *c, 1, chunkTexts([]string{"late"}...), true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("chunks for a failed file: %v", err)
 	}
 	// Uploaded again, a failed file is queued again.
@@ -195,7 +203,7 @@ func TestDocumentsFailRequeueAndRecover(t *testing.T) {
 	}
 	// A server stopped part way: PROCESSING goes back to QUEUED without its chunks.
 	c, _ = s.ClaimDocument(ctx)
-	_ = s.AddChunks(ctx, *c, 0, []string{"half"}, false)
+	_ = s.AddChunks(ctx, *c, 0, chunkTexts([]string{"half"}...), false)
 	n, err := s.RequeueProcessing(ctx)
 	if err != nil || n != 1 {
 		t.Fatalf("requeue %d %v", n, err)

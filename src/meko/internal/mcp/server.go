@@ -49,10 +49,10 @@ shared by every agent that uses the same datapack. This server is Meko running o
 
 Start with context_search: it searches memories, the knowledge base and past conversations at
 once. knowledgebase_search searches only the knowledge base: uploaded files and promoted
-memories. To add a file on this machine, pass its path to knowledgebase_upload_file; for one
-that isn't, use knowledgebase_upload_document. Save a fact
-with memory_add. Store a chat with conversation_create, then conversation_add_message for each
-turn. Pass the same conversation_id to every call of a session.
+memories. Their descriptions say how to answer from what they find. To add a file on this machine,
+pass its path to knowledgebase_upload_file; for one that isn't, use knowledgebase_upload_document.
+Save a fact with memory_add. Store a chat with conversation_create, then conversation_add_message
+for each turn. Pass the same conversation_id to every call of a session.
 
 agent_id says who is calling: <client>:<project> for a coding agent (claude_code:myrepo), a
 client name otherwise. Blank means meko_agent.
@@ -62,6 +62,15 @@ and files. Blank uses the default one. When the user hasn't said which to use, a
 shows them all) before your first call, and tell them you'll use the default datapack if they don't
 pick one. datapack_metrics shows how a datapack's context is doing: its size, how much context_search
 saves sending, and how relevant its results are.`
+
+// answerRules ends the descriptions of the searches that return files: how to answer from what they
+// find. They're the rules of the answer prompt the searches were measured with (docs/knowledge.md).
+const answerRules = " When you answer from the results, use only what they say, and keep every fact in them that " +
+	"answers any part of the question, exactly: numbers, percentages, thresholds, dates and time zones, owners and " +
+	"approvers, ids, commands, names, caveats and exceptions. Answer a question about one fact briefly; for one with " +
+	"several parts or documents, combine all the results that bear on it in clear bullets. Where results " +
+	"disagree, give the latest or authoritative one and say what it replaces. If nothing in them relates to the " +
+	"question, say so."
 
 // NewHandler is the /mcp handler.
 func NewHandler(o Options) http.Handler {

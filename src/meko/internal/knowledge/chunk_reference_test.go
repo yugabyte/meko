@@ -75,20 +75,20 @@ func refMerge(pieces []string, sep string, size, overlap int) []string {
 	return out
 }
 
-func refPackLines(text string) []string {
+func refPackLines(text string, size, overlap int) []string {
 	var out, fit []string
 	flush := func() {
-		out = append(out, refMerge(fit, "\n", ChunkSize, ChunkOverlap)...)
+		out = append(out, refMerge(fit, "\n", size, overlap)...)
 		fit = nil
 	}
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimRight(line, "\r")
-		if runes(line) <= ChunkSize {
+		if runes(line) <= size {
 			fit = append(fit, line)
 			continue
 		}
 		flush()
-		out = append(out, refSplitText(line, ChunkSize, ChunkOverlap)...)
+		out = append(out, refSplitText(line, size, overlap)...)
 	}
 	flush()
 	return out

@@ -482,7 +482,7 @@ func toolSearch(ctx context.Context, t *tools, f toolFlags, stdout io.Writer) er
 			if k.RerankScore != nil {
 				score = *k.RerankScore
 			}
-			fmt.Fprintf(stdout, "  %.2f  %s  (document %s)\n", score, oneLine(k.ChunkText), k.DocumentID)
+			fmt.Fprintf(stdout, "  %.2f  %s  (document %s)\n", score, excerpt(k.ChunkText, f.text), k.DocumentID)
 		}
 	}
 	if len(r.Results.Memory) > 0 {

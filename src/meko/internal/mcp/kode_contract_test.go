@@ -118,8 +118,8 @@ func TestAgentKContract(t *testing.T) {
 
 	// search(query, datapack, agentId, conversationId): context_search, limit 8: reads results.memory,
 	// results.knowledge_base and results.conversation.hits, each item's id, text and score (pickText:
-	// memory, text, content, chunk, chunk_text, ...; pickScore: score, similarity, rerank_score,
-	// distance).
+	// memory, text, content, chunk, chunk_text, ...; rerankScore: a knowledge-base item's rerank_score
+	// only; pickScore: another's score, similarity or distance).
 	r = ok(t, e, "context_search", map[string]any{"query": "migrations", "conversation_id": conv, "datapack_id": dp,
 		"agent_id": agent, "limit": 8})
 	res := obj(r.JSON["results"])

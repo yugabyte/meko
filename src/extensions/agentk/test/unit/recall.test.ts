@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SearchResult } from '../../src/shared/types.js';
 import {
-  ITEM_CHARS, MAX_ITEMS, QUERY_MAX, RecallStore, TOTAL_CHARS, clip, formatRecall, issueRefs, pickResults, recallQuery, runRecall, withoutMekoLines,
+  ITEM_CHARS, MAX_ITEMS, QUERY_MAX, RecallStore, TOTAL_CHARS, formatRecall, issueRefs, pickResults, recallQuery, runRecall, withoutMekoLines,
   type PreloadRecord, type RecallRun,
 } from '../../src/server/recall.js';
+import { clip, excerpt } from '../../src/shared/excerpt.js';
 
 const mem = (text: string, score: number | null, id?: string, datapackId?: string): SearchResult => ({ id, source: 'memory', text, score, datapackName: 'adlc/proj/demo', datapackId });
 const kb = (text: string): SearchResult => ({ source: 'knowledge_base', text, score: 0.2, datapackName: 'adlc/repo/demo' });
@@ -60,6 +61,15 @@ describe('picking what to give Claude', () => {
     expect(picked.map((r) => r.text)).toEqual(['design note 0', 'design note 1', 'design note 2', 'a relevant memory']);
   });
 
+  it('takes the most relevant knowledge-base items of all the datapacks, in Meko’s order', () => {
+    const at = (text: string, score: number | null): SearchResult => ({ ...kb(text), score });
+    const picked = pickResults([
+      at('promoted memory 1', 0.02), at('promoted memory 2', 0.01), at('promoted memory 3', null), at('the design doc', 0.9),
+      at('another datapack’s doc', 0.7),
+    ]);
+    expect(picked.map((r) => r.text)).toEqual(['promoted memory 1', 'the design doc', 'another datapack’s doc']);
+  });
+
   it('drops duplicates by id and by text', () => {
     const picked = pickResults([mem('one fact', 0.9, 'a'), mem('the same id', 0.8, 'a'), mem('One  fact', 0.8, 'b'), mem('two', 0.8, 'c')]);
     expect(picked.map((r) => r.text)).toEqual(['one fact', 'two']);
@@ -72,6 +82,22 @@ describe('picking what to give Claude', () => {
     const picked = pickResults(long);
     expect(picked.every((r) => r.text.length <= ITEM_CHARS)).toBe(true);
     expect(picked.reduce((n, r) => n + r.text.length, 0)).toBeLessThanOrEqual(TOTAL_CHARS);
+  });
+
+  it('cuts a long file around the words of the query, and at its start without any', () => {
+    const pad = 'The team wrote notes on many things. '.repeat(60);
+    const answer = 'Rollback takes ten minutes in staging.';
+    const query = 'How long does a rollback in staging take?';
+    for (const text of [`${pad}${answer} ${pad}`, `${pad}${answer}`]) {
+      const [picked] = pickResults([kb(text)], query);
+      expect(picked.text).toContain(answer);
+      expect(picked.text.startsWith('…')).toBe(true);
+      expect(picked.text.length).toBeLessThanOrEqual(ITEM_CHARS);
+    }
+    expect(excerpt(`${answer} ${pad}`, query, 100).startsWith(answer)).toBe(true);
+    expect(excerpt(pad, 'zebra', 100)).toBe(clip(pad, 100));
+    expect(excerpt('a  b', 'zebra', 100)).toBe('a b');
+    expect(pickResults([mem(`${pad}${answer}`, 0.9)], query)[0].text.startsWith('The team')).toBe(true);
   });
 
   it('formats a block naming each source and its id, and nothing when nothing was found', () => {

@@ -117,7 +117,7 @@ In `0002_memory.sql` (memories, entities, history) and `0003_conversations.sql`,
   conversation and id, so a repeated seed is the same turn), `message_chunks` (a turn's windows,
   `embedded` 0 until searchable), and `datapacks.conversation_search_opt_out`.
 - Vector tables `memories_vec`, `entities_vec` and `message_chunks_vec` (and the knowledge base's
-  `kb_chunks_vec`):
+  `kb_chunks_vec` and `kb_cards_vec`):
   `vec0(datapack_id TEXT partition key, <metadata columns>, embedding float[D] distance_metric=cosine)`,
   keyed by the owner's rowid. They're made at the context engine's first hello, when D is known (and
   the model recorded in `settings`), with a delete trigger on each owner table, since vec0 takes no

@@ -123,9 +123,8 @@ func (s *Store) AddDocument(ctx context.Context, d Document) (Document, Added, e
 		}
 		if n == 1 {
 			what = AddedRequeued
-			if _, err = tx.ExecContext(ctx, "DELETE FROM kb_chunks WHERE document_rowid = "+
-				"(SELECT rowid FROM kb_documents WHERE datapack_id = ? AND content_hash = ?)",
-				d.DatapackID, d.ContentHash); err != nil {
+			if err = dropIndexed(ctx, tx, "datapack_id = ? AND content_hash = ?", d.DatapackID,
+				d.ContentHash); err != nil {
 				return Document{}, 0, err
 			}
 		}
@@ -181,6 +180,13 @@ func (s *Store) HasDocumentFile(ctx context.Context, datapack, hash string) (boo
 	return err == nil, err
 }
 
+// KBWaiting says whether a file waits to be indexed, or a chunk of one to be embedded.
+func (s *Store) KBWaiting(ctx context.Context) (waiting bool, err error) {
+	err = s.r.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM kb_documents WHERE status = 'QUEUED') OR "+
+		"EXISTS (SELECT 1 FROM kb_chunks WHERE embedded = 0)").Scan(&waiting)
+	return waiting, err
+}
+
 // ClaimDocument marks the oldest QUEUED file PROCESSING and returns it, or nil when none waits.
 func (s *Store) ClaimDocument(ctx context.Context) (*Document, error) {
 	var rowid int64
@@ -200,16 +206,15 @@ func (s *Store) ClaimDocument(ctx context.Context) (*Document, error) {
 	return &d, nil
 }
 
-// RequeueProcessing puts every PROCESSING file back in the queue and drops its chunks: a server
-// stopped part way through them. serve calls it at start, before the indexer runs.
+// RequeueProcessing puts every PROCESSING file back in the queue and drops its chunks and card: a
+// server stopped part way through them. serve calls it at start, before the indexer runs.
 func (s *Store) RequeueProcessing(ctx context.Context) (int, error) {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "DELETE FROM kb_chunks WHERE document_rowid IN "+
-		"(SELECT rowid FROM kb_documents WHERE status = ?)", DocProcessing); err != nil {
+	if err = dropIndexed(ctx, tx, "status = ?", DocProcessing); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, "UPDATE kb_documents SET status = ?, chunks_total = NULL WHERE status = ?",
@@ -224,10 +229,29 @@ func (s *Store) RequeueProcessing(ctx context.Context) (int, error) {
 	return int(n), tx.Commit()
 }
 
+// dropIndexed deletes the chunks and cards of the files where says, with their vectors and words.
+func dropIndexed(ctx context.Context, tx *sql.Tx, where string, args ...any) error {
+	for _, table := range []string{"kb_chunks", "kb_cards"} {
+		// G202: fixed names and conditions, and every value is bound.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE document_rowid IN "+ //nolint:gosec
+			"(SELECT rowid FROM kb_documents WHERE "+where+")", args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ChunkText is a file's chunk to store: its text, and how many of its first bytes are the lines
+// naming its document (Prefix) and how many after them repeat the chunk before (Overlap).
+type ChunkText struct {
+	Text            string
+	Prefix, Overlap int
+}
+
 // AddChunks stores a PROCESSING file's chunks from index first on, unembedded. With last set they
-// are its final ones: its chunk count is recorded, and it's COMPLETED once they're all embedded. A
-// file that isn't PROCESSING any more (deleted, or its datapack) is ErrNotFound.
-func (s *Store) AddChunks(ctx context.Context, d Document, first int, texts []string, last bool) error {
+// are its final ones: its chunk count is recorded, and it's COMPLETED once they and its card are
+// embedded. A file that isn't PROCESSING any more (deleted, or its datapack) is ErrNotFound.
+func (s *Store) AddChunks(ctx context.Context, d Document, first int, chunks []ChunkText, last bool) error {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -242,15 +266,16 @@ func (s *Store) AddChunks(ctx context.Context, d Document, first int, texts []st
 	if err != nil {
 		return err
 	}
-	for i, t := range texts {
-		if _, err = tx.ExecContext(ctx, "INSERT INTO kb_chunks(id, datapack_id, document_rowid, chunk_index, text) "+
-			"VALUES (?, ?, ?, ?, ?)", uuid.NewString(), d.DatapackID, d.Rowid, first+i, t); err != nil {
+	for i, c := range chunks {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO kb_chunks(id, datapack_id, document_rowid, chunk_index, text, "+
+			"prefix_bytes, overlap_bytes) VALUES (?, ?, ?, ?, ?, ?, ?)", uuid.NewString(), d.DatapackID, d.Rowid, first+i,
+			c.Text, c.Prefix, c.Overlap); err != nil {
 			return err
 		}
 	}
 	if last {
 		if _, err = tx.ExecContext(ctx, "UPDATE kb_documents SET chunks_total = ? WHERE rowid = ?",
-			first+len(texts), d.Rowid); err != nil {
+			first+len(chunks), d.Rowid); err != nil {
 			return err
 		}
 		if err = completeDocuments(ctx, tx, []int64{d.Rowid}); err != nil {
@@ -261,28 +286,29 @@ func (s *Store) AddChunks(ctx context.Context, d Document, first int, texts []st
 }
 
 // completeDocuments marks COMPLETED those of the files that are PROCESSING, chunked and fully
-// embedded.
+// embedded, card and all.
 func completeDocuments(ctx context.Context, tx *sql.Tx, rowids []int64) error {
 	now := time.Now().UTC().Format(timeLayout)
 	for _, r := range rowids {
 		if _, err := tx.ExecContext(ctx, "UPDATE kb_documents SET status = ?, completed_at = ? WHERE rowid = ? "+
 			"AND status = ? AND chunks_total IS NOT NULL AND NOT EXISTS "+
-			"(SELECT 1 FROM kb_chunks WHERE document_rowid = ? AND embedded = 0)",
-			DocCompleted, now, r, DocProcessing, r); err != nil {
+			"(SELECT 1 FROM kb_chunks WHERE document_rowid = ? AND embedded = 0) AND NOT EXISTS "+
+			"(SELECT 1 FROM kb_cards WHERE document_rowid = ? AND embedded = 0)",
+			DocCompleted, now, r, DocProcessing, r, r); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// FailDocument marks a file FAILED, saying why (never with its text), and drops its chunks.
+// FailDocument marks a file FAILED, saying why (never with its text), and drops its chunks and card.
 func (s *Store) FailDocument(ctx context.Context, rowid int64, reason string) error {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "DELETE FROM kb_chunks WHERE document_rowid = ?", rowid); err != nil {
+	if err = dropIndexed(ctx, tx, "rowid = ?", rowid); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE kb_documents SET status = ?, error = ?, chunks_total = NULL, "+
@@ -425,7 +451,7 @@ func (s *Store) KnowledgeCounts(ctx context.Context, datapack string) (chunks in
 	return chunks, hasBase, err
 }
 
-// KBChunk is a knowledge-base chunk waiting for its vector.
+// KBChunk is a knowledge-base chunk, or a card, waiting for its vector.
 type KBChunk struct {
 	Rowid int64
 	Text  string
@@ -433,8 +459,13 @@ type KBChunk struct {
 
 // PendingKBChunks is up to limit chunks that have no vector yet, oldest first.
 func (s *Store) PendingKBChunks(ctx context.Context, limit int) ([]KBChunk, error) {
-	rows, err := s.r.QueryContext(ctx, "SELECT rowid, text FROM kb_chunks WHERE embedded = 0 ORDER BY rowid LIMIT ?",
-		limit)
+	return s.pendingKB(ctx, "kb_chunks", limit)
+}
+
+func (s *Store) pendingKB(ctx context.Context, table string, limit int) ([]KBChunk, error) {
+	// G202: table is a fixed name.
+	rows, err := s.r.QueryContext(ctx, "SELECT rowid, text FROM "+table+ //nolint:gosec
+		" WHERE embedded = 0 ORDER BY rowid LIMIT ?", limit)
 	if err != nil {
 		return nil, err
 	}
@@ -502,12 +533,8 @@ func (s *Store) PutKBChunkVectors(ctx context.Context, rowids []int64, vectors [
 
 // searchable stores a chunk's vector and its terms and marks it embedded.
 func searchable(ctx context.Context, tx *sql.Tx, rowid int64, datapack, text string, file bool, blob []byte) error {
-	source := "memory"
-	if file {
-		source = "file"
-	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO kb_chunks_vec(rowid, datapack_id, source, embedding) "+
-		"VALUES (?, ?, ?, ?)", rowid, datapack, source, blob); err != nil {
+		"VALUES (?, ?, ?, ?)", rowid, datapack, kbSource(file), blob); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO kb_chunks_fts(rowid, datapack_id, text) VALUES (?, ?, ?)",
@@ -518,9 +545,9 @@ func searchable(ctx context.Context, tx *sql.Tx, rowid int64, datapack, text str
 	return err
 }
 
-// addPromotedChunk gives a just-promoted memory its knowledge-base chunk, copying the memory's
-// vector when it has one (the engine deletes the memory, vector and all, once the promotion
-// commits). Without one, the chunk waits for the embedder sweep.
+// addPromotedChunk gives a just-promoted memory its knowledge-base chunk and its card, both its whole
+// text, copying the memory's vector when it has one (the engine deletes the memory, vector and all,
+// once the promotion commits). Without one, they wait for the embedder sweep.
 func (s *Store) addPromotedChunk(ctx context.Context, tx *sql.Tx, p Promoted, promotedRowid int64) error {
 	meta, err := json.Marshal(map[string]string{"source": "memory", "agent_id": p.AgentID, "memory_id": p.ID})
 	if err != nil {
@@ -532,6 +559,10 @@ func (s *Store) addPromotedChunk(ctx context.Context, tx *sql.Tx, p Promoted, pr
 		return err
 	}
 	chunk, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	card, err := addCard(ctx, tx, p.DatapackID, KBKey{Promoted: promotedRowid}, Card{Text: p.Text, Body: p.Text})
 	if err != nil {
 		return err
 	}
@@ -552,6 +583,9 @@ func (s *Store) addPromotedChunk(ctx context.Context, tx *sql.Tx, p Promoted, pr
 	if err = searchable(ctx, tx, chunk, p.DatapackID, p.Text, false, blob); err != nil {
 		return err
 	}
+	if err = embedCard(ctx, tx, card, p.DatapackID, false, blob); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, "UPDATE promoted_memories SET promoted_to_kb_at = promoted_at WHERE rowid = ?",
 		promotedRowid)
 	return err
@@ -560,6 +594,7 @@ func (s *Store) addPromotedChunk(ctx context.Context, tx *sql.Tx, p Promoted, pr
 // KBHit is a knowledge-base chunk a search found.
 type KBHit struct {
 	Rowid      int64
+	Key        KBKey
 	ID         string
 	Text       string
 	DocumentID string // the file's id, or a promoted memory's conversation id, as Cloud gives it
@@ -568,7 +603,8 @@ type KBHit struct {
 	Rank       *float64 // a keyword hit's BM25 score (positive, higher is better); nil for a vector hit
 }
 
-const kbHitCols = "c.rowid, c.id, c.text, COALESCE(d.id, p.conversation_id, ''), c.metadata"
+const kbHitCols = "c.rowid, COALESCE(c.document_rowid, 0), COALESCE(c.promoted_rowid, 0), c.id, " +
+	"c.text, COALESCE(d.id, p.conversation_id, ''), c.metadata"
 
 const kbHitJoins = " LEFT JOIN kb_documents d ON d.rowid = c.document_rowid " +
 	"LEFT JOIN promoted_memories p ON p.rowid = c.promoted_rowid"
@@ -576,7 +612,8 @@ const kbHitJoins = " LEFT JOIN kb_documents d ON d.rowid = c.document_rowid " +
 func scanKBHit(rows *sql.Rows, extra ...any) (KBHit, error) {
 	var h KBHit
 	var meta string
-	if err := rows.Scan(append([]any{&h.Rowid, &h.ID, &h.Text, &h.DocumentID, &meta}, extra...)...); err != nil {
+	if err := rows.Scan(append([]any{&h.Rowid, &h.Key.Document, &h.Key.Promoted, &h.ID, &h.Text,
+		&h.DocumentID, &meta}, extra...)...); err != nil {
 		return KBHit{}, err
 	}
 	if err := json.Unmarshal([]byte(meta), &h.Metadata); err != nil {
@@ -640,11 +677,11 @@ func (s *Store) SearchKBKeywords(ctx context.Context, datapack, query string, qu
 	if err != nil {
 		return nil, err
 	}
-	terms, err := s.weighableKBTerms(ctx, kbTerms(query))
+	terms, err := s.weighableKBTerms(ctx, kbChunksIndex, kbTerms(query))
 	if err != nil || len(terms) == 0 {
 		return []KBHit{}, err
 	}
-	match := kbFTSQuery(datapack, terms)
+	match := kbChunksIndex.query(datapack, terms)
 	// The datapack column's weight is 0: matching it says nothing about relevance.
 	rows, err := s.r.QueryContext(ctx, "WITH hits AS (SELECT rowid, -bm25(kb_chunks_fts, 0.0, 1.0) AS rank "+
 		"FROM kb_chunks_fts WHERE kb_chunks_fts MATCH ? ORDER BY rank DESC LIMIT ?) "+
@@ -671,9 +708,7 @@ func (s *Store) SearchKBKeywords(ctx context.Context, datapack, query string, qu
 
 // stopWords are the English words a keyword query leaves out, standing in for Cloud's choice of
 // nouns and verbs (spaCy, which Meko doesn't have), and the verbs Cloud drops too.
-var stopWords = func() map[string]bool {
-	m := map[string]bool{}
-	for _, w := range strings.Fields(`a about above after again against all am an and any are aren't as at be
+var stopWords = wordSet(`a about above after again against all am an and any are aren't as at be
 because been before being below between both but by can can't cannot could couldn't did didn't do does
 doesn't doing don't down during each few for from further had hadn't has hasn't have haven't having he
 her here hers herself him himself his how i if in into is isn't it it's its itself let's me more most
@@ -682,11 +717,15 @@ shan't she should shouldn't so some such than that that's the their theirs them 
 there's these they this those through to too under until up very was wasn't we were weren't what what's
 when when's where where's which while who who's whom why why's with won't would wouldn't you your yours
 yourself yourselves get got make made go goes went come came also just like will shall may might must
-does done`) {
+does done`)
+
+func wordSet(words string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(words) {
 		m[w] = true
 	}
 	return m
-}()
+}
 
 // kbTerms is a query's distinct words, lowercased, without stop words, at most maxTerms, cut where
 // FTS5's tokenizer cuts (anything but letters and digits).
@@ -706,20 +745,19 @@ func kbTerms(query string) []string {
 	return terms
 }
 
-// minWeighableRows is how many chunks the knowledge base must hold before keyword search drops
-// common terms. Below it, matching every chunk costs nothing, and in a small knowledge base a
+// minWeighableRows is how many rows a keyword index must hold before a search drops common terms.
+// Below it, matching every row costs nothing, and in a small knowledge base a
 // file's every chunk can share a word the query needs (one chunk holds all its words).
 const minWeighableRows = 1000
 
-// weighableKBTerms drops the terms in half or more of all embedded chunks: FTS5's bm25() weighs
-// them at nothing, and matching them would make nearly every chunk a candidate. A term's rows are
-// counted with MATCH, so it's stemmed as the index is.
-func (s *Store) weighableKBTerms(ctx context.Context, terms []string) ([]string, error) {
+// weighableKBTerms drops the terms in half or more of all the index's rows: FTS5's bm25() weighs them
+// at nothing, and matching them would make nearly every row a candidate.
+func (s *Store) weighableKBTerms(ctx context.Context, x ftsIndex, terms []string) ([]string, error) {
 	if len(terms) == 0 {
 		return nil, nil
 	}
 	var rows int
-	if err := s.r.QueryRowContext(ctx, "SELECT count(*) FROM kb_chunks WHERE embedded = 1").Scan(&rows); err != nil {
+	if err := s.r.QueryRowContext(ctx, x.count).Scan(&rows); err != nil {
 		return nil, err
 	}
 	if rows < minWeighableRows {
@@ -727,9 +765,8 @@ func (s *Store) weighableKBTerms(ctx context.Context, terms []string) ([]string,
 	}
 	keep := terms[:0:0]
 	for _, t := range terms {
-		var docs int
-		if err := s.r.QueryRowContext(ctx, "SELECT count(*) FROM kb_chunks_fts WHERE kb_chunks_fts MATCH ?",
-			"text:"+ftsQuote(t)).Scan(&docs); err != nil {
+		docs, err := s.termRows(ctx, x, t)
+		if err != nil {
 			return nil, err
 		}
 		if docs*2 < rows {
@@ -740,15 +777,6 @@ func (s *Store) weighableKBTerms(ctx context.Context, terms []string) ([]string,
 }
 
 func ftsQuote(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
-
-// kbFTSQuery is an FTS5 query for any of the terms within the datapack, each term quoted.
-func kbFTSQuery(datapack string, terms []string) string {
-	quoted := make([]string, len(terms))
-	for i, t := range terms {
-		quoted[i] = ftsQuote(t)
-	}
-	return "datapack_id:" + ftsQuote(datapack) + " AND text:(" + strings.Join(quoted, " OR ") + ")"
-}
 
 // Activity is one event of a datapack's knowledge base: a file uploaded or a memory promoted.
 type Activity struct {
