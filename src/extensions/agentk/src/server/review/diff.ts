@@ -11,7 +11,7 @@ import { lstat, open, readFile, readlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { diffBase, matchPatches, newFilePatch, parseNameStatus, parseNumstat, splitPatch } from '../changes.js';
 import { GIT_MAX_OUTPUT, gitRaw } from '../git.js';
-import type { Diff, FileChange, Withheld } from './types.js';
+import type { Diff, FileChange, PassReport, Withheld } from './types.js';
 
 /** The cloud's REVIEW_INLINE_DIFF_BYTES: a patch up to this goes in the prompt whole. */
 export const INLINE_MAX = 256 * 1024;
@@ -180,6 +180,41 @@ export function readHunks(f: FileChange): void {
 /** The line is inside one of the file's hunks: a finding may anchor there. */
 export function anchorsLine(f: FileChange, line: number): boolean {
   return f.anchors.includes(line);
+}
+
+/**
+ * The reports with the lines of the files they cite. A step reads the diff with Read, which numbers
+ * the lines of the prompt or patch it reads, and some passes cite that number for the file's: Validate
+ * then drops a sound finding as outside the diff. So a line no hunk of its file has, but which is a
+ * line of that file's patch where the pass read it (`base`, the prompt with the diff inline, else the
+ * file's own patch), becomes the line of the file it shows. Any other is left as it is.
+ */
+export function withFileLines(reports: PassReport[], diff: Diff, base: string): PassReport[] {
+  return reports.map((r) => ({
+    ...r,
+    findings: r.findings.map((x) => {
+      const path = x.file.trim().replace(/^(\.\/)+/, '');
+      const f = diff.files.find((c) => c.path === path);
+      if (!f?.patch || anchorsLine(f, x.line)) return x;
+      const at = diff.inline ? base.lastIndexOf(f.patch) : 0;
+      if (at < 0) return x;
+      const line = patchLine(f.patch, x.line - (base.slice(0, at).split('\n').length - 1));
+      return line !== null && anchorsLine(f, line) ? { ...x, line } : x;
+    }),
+  }));
+}
+
+/** The line of the new file that line `n` of its patch, from 1, shows (for a removed one, the line after it); null outside its hunks. */
+function patchLine(patch: string, n: number): number | null {
+  const lines = patch.split('\n');
+  if (n < 1 || n > lines.length) return null;
+  let next: number | null = null;
+  for (let i = 0; i < n - 1; i++) {
+    const m = HUNK.exec(lines[i]);
+    if (m) next = Number(m[3]);
+    else if (next !== null && /^[ +]/.test(lines[i])) next++;
+  }
+  return /^[ +-]/.test(lines[n - 1]) ? next : null;
 }
 
 /** An untracked file as an added one, with its whole text as the patch (none for a binary or large file). */

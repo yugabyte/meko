@@ -216,7 +216,9 @@ called with the step id and a report its schema checks (`checkReport`, `checkSco
 what to fix, and the step calls again. A required ledger is a field the model can't skip.
 
 **After a turn** of the review session (`CodeReviews.onTurnEnd`): a step that didn't report is
-asked for once more (`asked`), then the review goes on without it. A sweep merges its reports into
+asked for once more (`asked`), then the review goes on without it. A line a pass took from Read's
+numbering of the prompt or patch it read the diff in, where the file has no hunk, becomes the
+file's own (`withFileLines`), or Validate would drop the finding. A sweep merges its reports into
 the round's candidates (`mergeSweep`: on file and line, more passes on one line are
 corroboration, the worst severity and the longer comment win). Another sweep follows while the
 depth allows and, from MinSweeps (min(2, depth)) on, the last sweep added something new. Then the

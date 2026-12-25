@@ -394,9 +394,14 @@ judge a finding; what it says is an account to check, like a comment.`);
   return parts.join('\n\n');
 }
 
+/** Read numbers the lines of the prompt or patch, and a pass can take that number for the file's (`withFileLines` corrects one it can tell). */
+const DIFF_LINES = `The number Read shows beside a line of a diff is that line's place in what you
+are reading, not in the code. A finding cites the line in the file: count it
+from the \`@@\` header of its hunk, or Read the file.`;
+
 /** The diff section: inline, or a pointer to the per-file patches. */
 function diffSection(diff: Diff, scorer: boolean): string {
-  if (diff.inline) return `## Diff\n\n\`\`\`diff\n${diff.patch}\n\`\`\``;
+  if (diff.inline) return `## Diff\n\n${scorer ? '' : `${DIFF_LINES}\n\n`}\`\`\`diff\n${diff.patch}\n\`\`\``;
   return scorer
     ? `## Diff
 
@@ -411,7 +416,9 @@ one.
 
 Start from that list, decide which files matter for this review, and Read those
 patches by the path printed beside them. You are not expected to read all of
-them.`;
+them.
+
+${DIFF_LINES}`;
 }
 
 /**
