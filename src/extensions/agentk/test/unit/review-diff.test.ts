@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { anchorsLine, generatedByName, readDiff, secretPath } from '../../src/server/review/diff.js';
+import { anchorsLine, generatedByName, readDiff, secretPath, withFileLines } from '../../src/server/review/diff.js';
 import { readChange } from '../../src/server/review/context.js';
+import { basePrompt } from '../../src/server/review/prompt.js';
 import { findGuides, findMekoMds } from '../../src/server/review/guides.js';
 import { readCommits, readHistory } from '../../src/server/review/history.js';
 import { pickBase } from '../../src/server/reviewcli.js';
@@ -148,6 +149,34 @@ describe('the change a review reads', () => {
     const app = d.files.find((f) => f.path === 'src/app.ts')!;
     expect(app.patchPath).toBe(join(runDir, 'patches', 'src__app.ts.patch'));
     expect(readFileSync(app.patchPath!, 'utf8')).toContain('+  serveTwice();');
+  });
+
+  it("turns a line cited by its place in the prompt or patch into the file's, and leaves any other", async () => {
+    write('src/review/x.ts', 'export const x = 1;\n');
+    const cite = (d: Awaited<ReturnType<typeof readDiff>>, base: string, file: string, line: number) =>
+      withFileLines([{ pass: 'guide', round: 1, sweep: 1, summary: '', findings: [{ file, line, severity: 'major', comment: 'c', gotchas: [] }] }], d, base)[0].findings[0].line;
+    // As Read numbers them.
+    const at = (text: string, line: string) => text.split('\n').indexOf(line) + 1;
+    const served = readFileSync(join(dir, 'src/app.ts'), 'utf8').split('\n').indexOf('  serveTwice();') + 1;
+
+    const inline = await readDiff(dir, 'main', runDir);
+    const { ctx } = await readChange({
+      folder: dir, repo: dir, base: 'main', dir: runDir, branch: 'feat', title: 'feat', prDescription: null, description: '', design: null,
+      meko: false, conversation: '', issues: async () => [], prior: [],
+    });
+    const base = basePrompt(ctx, inline);
+    expect(at(base, '+  serveTwice();')).toBeGreaterThan(20);
+    expect(cite(inline, base, 'src/app.ts', at(base, '+  serveTwice();'))).toBe(served);
+    // A removed line: the one after it, as it was before the change.
+    expect(cite(inline, base, './src/app.ts', at(base, '-  serve();'))).toBe(served);
+    // Another file's lines, a hunk header, a line past the diff, and one already in a hunk stay.
+    for (const n of [at(base, '+export const x = 1;'), at(base, '+++ b/src/app.ts'), 100_000, served]) expect(cite(inline, base, 'src/app.ts', n)).toBe(n);
+
+    const split = await readDiff(dir, 'main', runDir, { inlineMax: 10 });
+    const app = split.files.find((f) => f.path === 'src/app.ts')!;
+    const place = at(readFileSync(app.patchPath!, 'utf8'), '+  serveTwice();');
+    expect(anchorsLine(app, place)).toBe(false);
+    expect(cite(split, 'no diff here', 'src/app.ts', place)).toBe(served);
   });
 
   it('gives the history the commits that last wrote the rewritten lines, and the branch its commits', async () => {

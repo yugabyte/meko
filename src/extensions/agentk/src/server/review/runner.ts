@@ -23,6 +23,7 @@ import type { FixAfter } from '../prompts.js';
 import { parseSettings, projectDatapacks, projectRow, sessionRepo, sessionReview, sessionRow, type SessionRow } from '../store.js';
 import { TOOLS_SERVER } from '../tooldefs.js';
 import { readChange, reviewConversation, writeIssue } from './context.js';
+import { withFileLines } from './diff.js';
 import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, countsOf, findingCredits, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
 import { basePrompt, passPrompt, scoreBase, scorePrompt, stepList, sweepContext } from './prompt.js';
 import { checkOutcomes, checkReport, checkScore } from './schemas.js';
@@ -970,7 +971,8 @@ export class CodeReviews {
       if (r.sweep === 1) throw new Error('no review pass reported');
       return this.afterSweeps(id);
     }
-    const { candidates, added } = mergeSweep(before, reports, r.sweep);
+    const { base, diff } = this.loadRound(r);
+    const { candidates, added } = mergeSweep(before, withFileLines(reports, diff, base), r.sweep);
     this.set(id, { candidates_json: JSON.stringify(candidates), asked: 0 });
     this.addNotes(id, r.round, mergeNotes(reports));
     if (moreSweeps(r.depth, r.sweep, added)) {

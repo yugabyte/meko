@@ -18,6 +18,7 @@ import { listenPrivate } from '../hooks.js';
 import { claudePath } from '../paths.js';
 import { TOOLS_SERVER } from '../tooldefs.js';
 import { reviewStepArgs } from '../claude.js';
+import { withFileLines } from './diff.js';
 import { ASK_AGAIN, SCORE_BATCH, SCORER_TIER, countsOf, judgeRound, mergeNotes, mergeSweep, moreSweeps } from './merge.js';
 import { passPrompt, scoreBase, scorePrompt, sweepContext } from './prompt.js';
 import { checkReport, checkScore } from './schemas.js';
@@ -197,7 +198,7 @@ export class HeadlessReview {
           error: report ? null : this.stepError.get(id) ?? null,
         });
       });
-      const reports = steps.map((s) => this.reports.get(s.id)).filter((r): r is PassReport => !!r);
+      const reports = withFileLines(steps.map((s) => this.reports.get(s.id)).filter((r): r is PassReport => !!r), this.o.diff, this.o.base);
       if (!reports.length) {
         // Nothing from this sweep: a later one ends the sweeping; the first fails the review.
         if (sweep === 1) throw new ReviewFailed(`no review pass reported${this.lastError ? ` (${this.lastError})` : ''}`);
