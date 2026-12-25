@@ -113,6 +113,11 @@ describe('meko kode review', () => {
       repo: 'demo-repo', branch: 'feat/login', base: 'main', strategy: 'sagittarius-3.0', depth: 1, files: 2, counts: { blocker: 0, major: 1, minor: 0 },
       findings: [{ key: '1:1', file: 'src/a.ts', line: 2, severity: 'major', comment: 'Returns a number where a session is expected.', confidence: 90, passes: ['diff'] }],
     });
+    // What it didn't keep, and why, though the scorer confirmed it.
+    expect(r.dropped).toEqual([{
+      key: '1:2', file: 'README.md', line: 1, severity: 'minor', comment: 'Not this change.', confidence: 90, passes: ['history'], credits: [],
+      verdict: 'confirmed', dropped: 'file is not changed by this change', reason: expect.any(String),
+    }]);
     // Each pass's run and the scorers', what each spent ($0.25 a step here).
     expect(r.passes).toEqual(['guide', 'diff', 'dependents', 'history', 'claims'].map((name) => ({
       name, sweep: 1, reported: true, findings: name === 'diff' || name === 'history' ? 1 : 0, costUsd: 0.25, error: null,

@@ -445,6 +445,9 @@ const jsonFinding = (f: CodeReviewFinding) => ({
   key: f.key, file: f.file, line: f.line, severity: f.severity, comment: f.comment, confidence: f.confidence, passes: f.passes, credits: f.credits,
 });
 
+/** A finding the review didn't keep, as `--json` gives it: `dropped` says which check dropped it, `reason` what its scorer said (null unscored). */
+const jsonDropped = (f: CodeReviewFinding) => ({ ...jsonFinding(f), verdict: f.verdict, dropped: f.dropped, reason: f.reason });
+
 /** A linked issue as `--json` gives it: `read` when the passes got its text, not only its link. */
 const jsonIssue = (i: ReviewIssue) => ({ url: i.url, title: i.title, read: !!i.path });
 
@@ -585,7 +588,7 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     if (!diff.files.length) {
       finish('done', { detail: 'nothing changed against the base' });
       summarize({
-        repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: 0, counts: noCounts(), findings: [], notes: '',
+        repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: 0, counts: noCounts(), findings: [], dropped: [], notes: '',
         issues: ctx.issues.map(jsonIssue), passes: [], scoring: { steps: 0, reported: 0, costUsd: 0 }, seconds: Math.round((io.now() - started) / 1000), costUsd: 0,
         reviewLine: null, reviewLineAsk: null,
       });
@@ -642,7 +645,7 @@ export async function runReview(paths: Paths, args: string[], io: ReviewIo = pro
     const reviewLine = whole ? cliReviewLine(result.counts, prior, strategy.id) : null;
     summarize({
       repo: rec.repo, branch, base, head: sha, strategy: strategy.id, depth, models, files: diff.files.length, counts: result.counts,
-      findings: result.kept.map(jsonFinding), notes: result.notes, issues: ctx.issues.map(jsonIssue), passes: result.passes.map(jsonPass),
+      findings: result.kept.map(jsonFinding), dropped: result.findings.filter((f) => !f.kept).map(jsonDropped), notes: result.notes, issues: ctx.issues.map(jsonIssue), passes: result.passes.map(jsonPass),
       scoring: { steps: result.scoring.steps, reported: result.scoring.reported, costUsd: cents(result.scoring.usage.costUsd) }, seconds, costUsd: cents(result.usage.costUsd),
       // The ask too: an agent that reads only the JSON is still asked to put the line in the PR description.
       reviewLine, reviewLineAsk: reviewLine ? reviewLineAsk(reviewLine, totalCount(result.counts)) : null,

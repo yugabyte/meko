@@ -462,10 +462,12 @@ meko kode review [--base <branch>] [--pr <pr> | --description <text>] [--issue <
   of a fix-and-run-again loop gives the line for all of it. A review a pass dropped out of (exit 2)
   gives none, since it doesn't vouch for the change, and neither does one with nothing changed. `--json`
   gives `{ repo, branch, base, head, strategy, depth, models, files, counts, findings: [{ key, file, line,
-  severity, comment, confidence, passes, credits }], notes, issues: [{ url, title, read }], passes: [{ name, sweep, reported,
+  severity, comment, confidence, passes, credits }], dropped: [{ …a finding's, verdict, dropped, reason }], notes, issues: [{ url, title, read }], passes: [{ name, sweep, reported,
   findings, costUsd, error }], scoring: { steps, reported, costUsd }, seconds, costUsd, reviewLine, reviewLineAsk }` instead (`reviewLine` the
   line and `reviewLineAsk` the ask in the same words, so an agent that reads only the JSON is asked
-  too; both null when there's no line):
+  too; both null when there's no line; `dropped` the candidates the review didn't keep, each with
+  what dropped it, `refuted`, `confidence below 50` or one of Validate's reasons, and what its scorer
+  said, so a script can look at them again; they aren't in `counts`, the line or the text output):
   each sweep's passes with what each raised and spent, its ask-again included, and why one that
   failed didn't report (`PassRun`), then the scorers together (with `files: 0`, no findings and no
   passes when nothing changed). stderr gets what it's reviewing and its
